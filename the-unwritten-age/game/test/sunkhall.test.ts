@@ -91,3 +91,22 @@ test("the song dies with the last who keep it, and the other way in differs betw
   const sides = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((s) => hall(newWorld(s))!.side));
   assert.ok(sides.size >= 2, [...sides].join(","));
 });
+
+test("seen going out to the hall, the player is named under the Charter's ban and the stall shuts to them", () => {
+  const { g, w, p, until } = setup(6);
+  advanceExactly(g.engine, w, DAY + 9 * HOUR);
+  p.facts["hist.way"] = { s: 2, how: "seen", t: w.core.now };
+  p.facts["hist.terms"] = { s: 2, how: "seen", t: w.core.now };
+  p.items.push({ id: "ph", form: "phial", mats: ["glass"], q: 2, cond: 100, max: 100, mana: 10 });
+  [p.x, p.y, p.path, p.act, p.activity, p.pending] = [28, 32, [], null, null, null];
+  const wit = w.ents.wynn as any;
+  [wit.x, wit.y, wit.path] = [27, 31, []];
+  assert.equal(g.engine.exec(w, { type: "hall", way: "door" }).ok, true);
+  assert.equal(until("hall", 2 * HOUR), "hall");
+  const reeve = holderOf(w, "reeve");
+  if (reeve) {
+    assert.ok(region(w).com!.chron.some((e) => e.text.includes("Charter's ban")));
+    assert.ok(((holderOf(w, "stall") as any)?.refuses ?? Infinity) > w.core.now + 20 * DAY);
+  }
+  assert.ok(wit.mem.some((m: any) => m.deed === "dug-hall"));
+});

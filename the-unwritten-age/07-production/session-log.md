@@ -65,3 +65,4 @@
 - 2026-12-15: carriers of knowledge and the three-routes rule as a test (DEC-0051): teachers in the towns who die or leave apprentices, the Lector's primer that can rot, a Flow route by observation. 101 game and 16 engine tests pass; eleven sandbox checks pass (Chromium only).
 - 2026-12-15: event rules as a table, twelve new ones across the vale and the two towns (DEC-0052). 103 game and 16 engine tests pass; eleven sandbox checks pass (Chromium only).
 - 2026-12-15: the changer at Sallowmouth (DEC-0053) and the first mystery, the Sunk Hall, playable through its carriers (DEC-0054). 107 game and 16 engine tests pass; eleven sandbox checks pass (Chromium only). Card 399 KB.
+- 2026-12-15: the Charter's ban enforced when an expedition to the Sunk Hall is witnessed (DEC-0055).

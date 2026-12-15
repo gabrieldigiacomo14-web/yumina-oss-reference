@@ -1008,10 +1008,12 @@ export function createGame(): Game {
       const p = player(w);
       p.path = [];
       say(w, "You go out along the eel-paths toward the Standing Pool, south of it to where the reed grows thin.");
-      space.begin(w, p, "expedition", 4 * HOUR, { way: c.way });
+      // Whoever is near enough to see which way you go is a witness under the Charter (DEC-0055).
+      const seen = (Object.values(w.ents) as any[]).filter((e) => e.kind === "npc" && !e.dead && !e.sick && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 6).map((e) => e.id);
+      space.begin(w, p, "expedition", 4 * HOUR, { way: c.way, seen });
     },
   });
-  function hallDone(w: World, p: Player, way: string, ctx: Ctx): void {
+  function hallDone(w: World, p: Player, way: string, ctx: Ctx, seen: string[] = []): void {
     const h = hall(w)!;
     const day = Math.floor(w.core.now / DAY);
     p.wet = 100;
@@ -1040,7 +1042,19 @@ export function createGame(): Game {
     say(w, `Inside: dry air, shelves of ledgers, a reading-desk with one book left open, and racks of sealed stores, row on row, still full. You take ${take}. You read what you can of the open book before the light fails.`);
     const com = region(w).com as any;
     if (first) com.chron.push({ day, text: "Someone has been out to the thin reed south of the Standing Pool. The fen families say the hall has been opened." });
-    for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && !e.dead && (e.id === "mira" || (e.pe === "oshen"))) deed(w, e, "dug-hall", true);
+    // The fen families know soon enough who it was if anyone saw; the Charter makes it the reeve's matter.
+    const witnesses = seen.map((id) => w.ents[id] as any).filter((e) => e && !e.dead);
+    if (witnesses.length) {
+      for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && !e.dead && (e.id === "mira" || e.pe === "oshen" || witnesses.includes(e))) deed(w, e, "dug-hall", true);
+      const reeve = holderOf(w, "reeve");
+      if (reeve) {
+        for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && !e.dead) deed(w, e, "shamed", true);
+        const keeper = holderOf(w, "stall") as any;
+        if (keeper) keeper.refuses = Math.max(keeper.refuses ?? 0, w.core.now + 30 * DAY);
+        com.chron.push({ day, text: `${witnesses[0].name} saw the newcomer go out to the drowned hall. ${reeve.name} has read the Charter's ban aloud at the crossroads and named them under it.` });
+        say(w, `When you come back to Withy End, people are waiting. ${witnesses[0].name} saw which way you went. By evening ${reeve.name} has read the Charter's ban at the crossroads, with your name after it.`);
+      }
+    } else if (first) for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && !e.dead && e.id === "mira") deed(w, e, "dug-hall", true); // she can tell
     ctx.halt("hall", { found: true });
   }
 
@@ -1453,7 +1467,7 @@ export function createGame(): Game {
       return landed(w, a, ctx);
     } else if (a && act && a.kind === "player" && act.k === "expedition") {
       a.act = null;
-      return hallDone(w, a, act.way as string, ctx);
+      return hallDone(w, a, act.way as string, ctx, (act.seen as string[]) ?? []);
     } else if (a && act && a.kind === "player" && act.k === "read") {
       a.act = null;
       const b = BOOKS[act.book as string];
