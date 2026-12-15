@@ -345,7 +345,7 @@ export default function App() {
       <div style={S.card}>
         <div style={S.h}>Dorn's second anvil</div>
         <div style={S.dim}>Smithing {skillOf(p, "smithing")} ({rankOf(skillOf(p, "smithing"))}). You have {money(p.coins)}{p.metal ? `, ${kg(p.metal)} of iron offcuts` : ""}{p.inv.iron ? `, ${p.inv.iron} bar iron` : ""}. Two operations decide a piece: the forging and the quench. The worse of the two sets its quality.</div>
-        {p.unfinished ? <div style={S.bar}>{btn(`Take up the half-made ${FORMS[p.unfinished.form].name}`, () => { setForge(null); exec({ type: "resume-make" }); }, "resume")}</div> : null}
+        {p.unfinished ? <div style={S.bar}>{btn(`Take up the half-made ${FORMS[p.unfinished.form].name} (${p.unfinished.done}/${p.unfinished.parts})`, () => { setForge(null); exec({ type: "resume-make" }); }, "resume")}{btn("Scrap it", () => exec({ type: "scrap" }), "scrap")}</div> : null}
         <div style={S.bar}>
           {FORGE_FORMS.map((f) => btn(FORMS[f].name, () => setForge(f), "f" + f, forge === f))}
         </div>
@@ -354,7 +354,7 @@ export default function App() {
           return (
             <div key={intent}>
               <div style={S.row}>
-                <span style={S.grow}>{INTENTS[intent].name}: {plan.parts * 10} min, {money(plan.fee + plan.metalCost)}{plan.usesBar ? " and a bar from your pack" : ""}; at best {QUALITY[plan.cap]}</span>
+                <span style={S.grow}>{INTENTS[intent].name}: {plan.parts >= 60 ? `${Math.round(plan.parts / 6)} hours` : `${plan.parts * 10} min`}, {money(plan.fee + plan.metalCost)}{plan.usesBar ? " and a bar from your pack" : ""}; at best {QUALITY[plan.cap]}</span>
                 {btn("Begin", () => { setForge(null); exec({ type: "make", form: forge, intent }); }, "m" + intent)}
               </div>
               <div style={S.dim}>each operation: {pct(plan.odds)}</div>

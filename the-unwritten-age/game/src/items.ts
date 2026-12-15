@@ -49,7 +49,7 @@ export interface Form {
   parts: [string, string, number][];
   weapon?: { force: number; type: DamageType; ticks: number; charge?: number };
   wear?: { slot: string; zones: string[]; /** percent of the material's resistance against cut, pierce, crush */ k: [number, number, number]; /** percent of the material's warmth */ warm: number };
-  /** making it: skill, difficulty, labour in ten-minute parts */
+  /** making it: skill, difficulty, labour in ten-minute parts (a knife is most of a day; a sword, nine days) */
   make?: { skill: string; difficulty: number; parts: number };
 }
 
@@ -60,14 +60,14 @@ const LEGS = ["right leg", "left leg"];
 export const FORMS: Record<string, Form> = Object.fromEntries(
   (
     [
-      { id: "hedge-knife", name: "hedge-knife", group: "tool", parts: [["blade", "iron", 25], ["grip", "ash", 60]], weapon: { force: 8, type: "cut", ticks: 12 }, make: { skill: "smithing", difficulty: 22, parts: 6 } },
-      { id: "knife", name: "knife", group: "tool", parts: [["blade", "iron", 15], ["grip", "ash", 40]], weapon: { force: 7, type: "cut", ticks: 10 }, make: { skill: "smithing", difficulty: 25, parts: 6 } },
-      { id: "sickle", name: "sickle", group: "tool", parts: [["blade", "iron", 20], ["grip", "ash", 50]], weapon: { force: 7, type: "cut", ticks: 13 }, make: { skill: "smithing", difficulty: 28, parts: 7 } },
-      { id: "hatchet", name: "hatchet", group: "tool", parts: [["head", "iron", 80], ["haft", "ash", 300]], weapon: { force: 13, type: "cut", ticks: 17 }, make: { skill: "smithing", difficulty: 30, parts: 9 } },
-      { id: "hammer", name: "hammer", group: "tool", parts: [["head", "iron", 120], ["haft", "ash", 250]], weapon: { force: 11, type: "crush", ticks: 16 }, make: { skill: "smithing", difficulty: 24, parts: 6 } },
+      { id: "hedge-knife", name: "hedge-knife", group: "tool", parts: [["blade", "iron", 25], ["grip", "ash", 60]], weapon: { force: 8, type: "cut", ticks: 12 }, make: { skill: "smithing", difficulty: 22, parts: 36 } },
+      { id: "knife", name: "knife", group: "tool", parts: [["blade", "iron", 15], ["grip", "ash", 40]], weapon: { force: 7, type: "cut", ticks: 10 }, make: { skill: "smithing", difficulty: 25, parts: 36 } },
+      { id: "sickle", name: "sickle", group: "tool", parts: [["blade", "iron", 20], ["grip", "ash", 50]], weapon: { force: 7, type: "cut", ticks: 13 }, make: { skill: "smithing", difficulty: 28, parts: 42 } },
+      { id: "hatchet", name: "hatchet", group: "tool", parts: [["head", "iron", 80], ["haft", "ash", 300]], weapon: { force: 13, type: "cut", ticks: 17 }, make: { skill: "smithing", difficulty: 30, parts: 48 } },
+      { id: "hammer", name: "hammer", group: "tool", parts: [["head", "iron", 120], ["haft", "ash", 250]], weapon: { force: 11, type: "crush", ticks: 16 }, make: { skill: "smithing", difficulty: 24, parts: 30 } },
       { id: "staff", name: "staff", group: "weapon", parts: [["shaft", "ash", 1400]], weapon: { force: 12, type: "crush", ticks: 14 } },
-      { id: "spear", name: "spear", group: "weapon", parts: [["head", "iron", 35], ["shaft", "ash", 900]], weapon: { force: 14, type: "pierce", ticks: 15, charge: 130 }, make: { skill: "smithing", difficulty: 30, parts: 8 } },
-      { id: "short-sword", name: "short sword", group: "weapon", parts: [["blade", "iron", 110], ["grip", "ash", 60]], weapon: { force: 13, type: "cut", ticks: 15 }, make: { skill: "smithing", difficulty: 45, parts: 18 } },
+      { id: "spear", name: "spear", group: "weapon", parts: [["head", "iron", 35], ["shaft", "ash", 900]], weapon: { force: 14, type: "pierce", ticks: 15, charge: 130 }, make: { skill: "smithing", difficulty: 30, parts: 84 } },
+      { id: "short-sword", name: "short sword", group: "weapon", parts: [["blade", "iron", 110], ["grip", "ash", 60]], weapon: { force: 13, type: "cut", ticks: 15 }, make: { skill: "smithing", difficulty: 45, parts: 540 } },
       { id: "shirt", name: "shirt", group: "clothing", parts: [["cloth", "linen", 900]], wear: { slot: "body", zones: [...TORSO, ...ARMS], k: [6, 0, 6], warm: 100 } },
       { id: "tunic", name: "tunic", group: "clothing", parts: [["cloth", "wool", 1800]], wear: { slot: "over", zones: [...TORSO, ...ARMS], k: [8, 3, 8], warm: 100 } },
       { id: "hose", name: "hose", group: "clothing", parts: [["cloth", "wool", 1200]], wear: { slot: "legs", zones: LEGS, k: [6, 0, 6], warm: 100 } },
@@ -77,7 +77,7 @@ export const FORMS: Record<string, Form> = Object.fromEntries(
       { id: "padded-jack", name: "padded jack", group: "armour", parts: [["quilting", "linen", 7000]], wear: { slot: "armour", zones: [...TORSO, ...ARMS], k: [31, 19, 31], warm: 300 } },
       { id: "jerkin", name: "leather jerkin", group: "armour", parts: [["hide", "leather", 1800]], wear: { slot: "armour", zones: TORSO, k: [20, 15, 20], warm: 100 } },
       { id: "cap", name: "leather cap", group: "armour", parts: [["hide", "leather", 350]], wear: { slot: "helm", zones: ["head"], k: [20, 15, 20], warm: 50 } },
-      { id: "mail-shirt", name: "mail shirt", group: "armour", parts: [["rings", "iron", 1150]], wear: { slot: "armour", zones: [...TORSO, ...ARMS], k: [28, 19, 14], warm: 0 }, make: { skill: "smithing", difficulty: 55, parts: 240 } },
+      { id: "mail-shirt", name: "mail shirt", group: "armour", parts: [["rings", "iron", 1150]], wear: { slot: "armour", zones: [...TORSO, ...ARMS], k: [28, 19, 14], warm: 0 }, make: { skill: "smithing", difficulty: 55, parts: 4000 } },
     ] as Form[]
   ).map((f) => [f.id, f]),
 );
@@ -176,7 +176,8 @@ export function valueOf(it: Item): number {
   const f = FORMS[it.form];
   let milli = 0;
   f.parts.forEach((p, i) => (milli += Math.floor((p[2] * MATERIALS[it.mats[i]].dens) / 10) * MATERIALS[it.mats[i]].cost));
-  const labour = (f.make?.parts ?? 8) * 5;
+  // A master's shop earns about a farthing for ten minutes' work, fuel and premises included (SYS-ECON §1).
+  const labour = f.make?.parts ?? 40;
   return Math.max(1, Math.floor(((Math.floor(milli / 1000) + labour) * QF[it.q] * (50 + Math.floor(it.cond / 2))) / 10000));
 }
 

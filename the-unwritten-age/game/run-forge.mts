@@ -46,7 +46,7 @@ const drive = async (host: any) => {
   out.coinsAfter = me().coins;
   out.activity = me().activity && me().activity.kind;
   // An hour of game time passes quickly while working.
-  for (let i = 0; i < 40 && me().activity; i++) await wait(250);
+  for (let i = 0; i < 200 && me().activity; i++) await wait(250);
   out.done = !me().activity;
   out.items = me().items.map((i: any) => i.form + ":" + i.q);
   out.metal = me().metal || 0;

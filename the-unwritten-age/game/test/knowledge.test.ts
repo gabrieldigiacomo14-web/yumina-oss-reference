@@ -131,15 +131,14 @@ test("knowledge by doing: three pieces at the anvil make the method understood; 
   p.y = 4;
   (w.ents.dorn as any).rel.fam = 10;
   p.skills.smithing = 60;
-  w.core.now = 8 * HOUR;
   assert.equal(stageOf(p, "method.forging"), 1);
   let made = 0;
   for (let i = 0; i < 12 && made < 3; i++) {
     p.coins = 100;
     p.fatigue = 0;
     const n = p.items.length;
-    assert.equal(g.engine.exec(w, { type: "make", form: "knife", intent: "quick" }).error, undefined);
-    run(g, w, w.core.now + 55 * MINUTE);
+    assert.equal(g.engine.exec(w, { type: "make", form: "hammer", intent: "quick" }).error, undefined);
+    run(g, w, w.core.now + 3 * HOUR + 35 * MINUTE);
     if (p.items.length > n) made++;
   }
   assert.equal(made, 3);

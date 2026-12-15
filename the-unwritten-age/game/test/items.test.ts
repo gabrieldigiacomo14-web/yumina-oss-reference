@@ -40,6 +40,12 @@ test("items: force, protection, weight, warmth and value follow from form, mater
   assert.equal(describe(makeItem("a", "knife", 3)), "good knife of bog iron, sound");
   assert.equal(describe(makeItem("a", "knife", 3), false), "good knife of a grey metal, sound");
   assert.equal(metalFor("knife"), 128);
+  // Values agree with the valley's price list (economy-and-professions.md §1): knife 10c, cloak 2s, spear 2s, sword 12s.
+  const near = (form: string, farthings: number) => assert.ok(Math.abs(valueOf(makeItem("v", form)) - farthings) <= farthings * 0.2, `${form}: ${valueOf(makeItem("v", form))} against ${farthings}`);
+  near("knife", 40);
+  near("cloak", 96);
+  near("spear", 96);
+  near("short-sword", 576);
   assert.deepEqual([qualityCap(12, "careful"), qualityCap(30, "careful"), qualityCap(45, "masterwork"), qualityCap(12, "quick")], [2, 3, 5, 1]);
 });
 
@@ -125,12 +131,12 @@ test("making: a knife at Dorn's second anvil takes money, metal, an hour and two
     (w.ents.dorn as any).rel.fam = 10;
     p.coins = 40;
     const plan = makePlan(w, "knife", "careful");
-    assert.deepEqual([plan.parts, plan.fee, plan.cap], [6, 18, 2]);
+    assert.deepEqual([plan.parts, plan.fee, plan.cap], [36, 12, 2]);
     assert.ok(plan.metalCost >= 3 && plan.metalCost <= 6, "iron by weight: " + plan.metalCost);
     assert.equal(plan.odds.reduce((a, b) => a + b, 0), 100);
     assert.equal(g.engine.exec(w, { type: "make", form: "knife", intent: "careful" }).ok, true);
     assert.equal(p.coins, 40 - plan.fee - plan.metalCost);
-    run(g, w, w.core.now + 61 * MINUTE);
+    run(g, w, w.core.now + 6 * HOUR + MINUTE);
     assert.equal(p.activity, null);
     const it = p.items.find((i) => i.form === "knife");
     if (it) {
@@ -147,7 +153,7 @@ test("making: a knife at Dorn's second anvil takes money, metal, an hour and two
   assert.ok(ruined >= 1 && ruined <= 20, "ruined " + ruined);
 });
 
-test("making: skill and intent set the ceiling; a piece can be left and taken up; a bar in the pack is used first", () => {
+test("making: skill and intent set the ceiling; a piece can be set aside, taken up or scrapped; a bar in the pack is used first", () => {
   const g = createGame();
   const w = newWorld(8);
   const p = player(w);
@@ -156,21 +162,32 @@ test("making: skill and intent set the ceiling; a piece can be left and taken up
   p.coins = 400;
   p.skills.smithing = 95;
   p.inv.iron = 1;
-  assert.deepEqual([makePlan(w, "short-sword", "masterwork").parts, makePlan(w, "short-sword", "quick").cap], [36, 4]);
-  const plan = makePlan(w, "short-sword", "careful");
-  assert.deepEqual([plan.parts, plan.cap, plan.usesBar, plan.metalCost], [18, 5, true, 0]);
-  assert.equal(g.engine.exec(w, { type: "make", form: "short-sword", intent: "careful" }).ok, true);
+  // A sword is nine days' work; a hatchet is one.
+  assert.deepEqual([makePlan(w, "short-sword", "careful").parts, makePlan(w, "hatchet", "masterwork").parts, makePlan(w, "hatchet", "quick").cap], [540, 96, 4]);
+  const plan = makePlan(w, "hatchet", "careful");
+  assert.deepEqual([plan.parts, plan.fee, plan.cap, plan.usesBar, plan.metalCost], [48, 16, 5, true, 0]);
+  assert.equal(g.engine.exec(w, { type: "make", form: "hatchet", intent: "careful" }).ok, true);
   assert.equal(p.inv.iron, 0);
-  assert.equal(p.metal, 2000 - metalFor("short-sword"));
+  assert.equal(p.metal, 2000 - metalFor("hatchet"));
   run(g, w, w.core.now + 2 * HOUR);
   assert.equal(g.engine.exec(w, { type: "halt-activity" }).ok, true);
-  assert.equal(g.engine.exec(w, { type: "make", form: "knife", intent: "quick" }).ok, true, "another piece may be begun");
-  run(g, w, w.core.now + 50 * MINUTE);
+  assert.equal(p.unfinished!.done, 12);
+  assert.equal(g.engine.exec(w, { type: "make", form: "knife", intent: "quick" }).error, "a-half-made-piece-is-on-the-anvil");
   assert.equal(g.engine.exec(w, { type: "resume-make" }).ok, true);
   p.fatigue = 0;
-  run(g, w, w.core.now + 5 * HOUR);
-  const sword = p.items.find((i) => i.form === "short-sword");
-  assert.ok(sword && sword.q >= 3, "a master's careful sword is good or better: " + sword?.q);
+  run(g, w, w.core.now + 7 * HOUR);
+  const axe = p.items.find((i) => i.form === "hatchet");
+  assert.ok(axe && axe.q >= 3, "a master's careful hatchet is good or better: " + axe?.q);
+  // A long piece stops when the arms give out and waits; scrapping it gives back half the metal.
+  p.fatigue = 80;
+  assert.equal(g.engine.exec(w, { type: "make", form: "spear", intent: "careful" }).ok, true);
+  run(g, w, w.core.now + 3 * HOUR);
+  assert.equal(p.activity, null);
+  assert.ok(p.unfinished && p.unfinished.done >= 9 && p.unfinished.done < 84, "set aside part-way");
+  const metal = p.metal!;
+  assert.equal(g.engine.exec(w, { type: "scrap" }).ok, true);
+  assert.equal(p.metal, metal + Math.floor(metalFor("spear") / 2));
+  assert.equal(p.unfinished, null);
 });
 
 test("items at the stall and the forge: a bought cloak is a thing to wear, a spare knife sells by its state, a worn blade can be mended", () => {
@@ -212,7 +229,7 @@ test("items at the stall and the forge: a bought cloak is a thing to wear, a spa
   const hk = p.items.find((i) => i.form === "hedge-knife")!;
   assert.equal(hk.cond, 80);
   assert.equal(g.engine.exec(w, { type: "mend", item: hk.id }).error, undefined);
-  run(g, w, w.core.now + 30 * MINUTE);
+  run(g, w, w.core.now + 90 * MINUTE);
   assert.ok(hk.cond > 80 && hk.max < 100, `mended to ${hk.cond} of ${hk.max}`);
   assert.equal(g.engine.exec(w, { type: "mend", item: "i2" }).error, "not-forge-work");
 });

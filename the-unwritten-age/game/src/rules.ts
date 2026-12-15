@@ -228,8 +228,10 @@ export function sellPrice(w: World, good: string): number {
 
 /** Market goods that are items rather than counted stock. */
 export const ITEM_GOODS: Record<string, string> = { knife: "knife", cloak: "cloak" };
-/** Farthings a ten-minute part at Dorn's forge costs: his fire, his charcoal, his tools. */
-export const FORGE_FEE = 3;
+/** What Dorn's forge costs to use: two farthings the hour, for his fire, his charcoal and his tools. */
+export function forgeFee(parts: number): number {
+  return Math.ceil(parts / 3);
+}
 export const BAR_GRAMS = 2000;
 
 export function makeSpec(form: string, intent: Intent, serial: number, op: number): CheckSpec {
@@ -244,7 +246,7 @@ export function makePlan(w: World, form: string, intent: Intent): { parts: numbe
   const need = Math.max(0, metalFor(form) - (p.metal ?? 0));
   const usesBar = need > 0 && (p.inv.iron ?? 0) > 0;
   const metalCost = need > 0 && !usesBar ? Math.ceil((need * quote(w, "iron", Math.floor(w.core.now / DAY)).buy) / BAR_GRAMS) : 0;
-  return { parts, fee: parts * FORGE_FEE, metal: metalFor(form), metalCost, usesBar, cap: qualityCap(skillOf(p, FORMS[form].make!.skill), intent), odds: odds(w, makeSpec(form, intent, p.itemSeq, 1)) };
+  return { parts, fee: forgeFee(parts), metal: metalFor(form), metalCost, usesBar, cap: qualityCap(skillOf(p, FORMS[form].make!.skill), intent), odds: odds(w, makeSpec(form, intent, p.itemSeq, 1)) };
 }
 
 /** Forms the player can make at a forge. */
@@ -348,10 +350,12 @@ export function createGame(): Game {
         if (q >= 3) deed(w, dorn(w), "good-piece");
         return ctx.halt("activity-ended");
       }
-      if (p.fatigue >= 90) {
+      // Long pieces are the work of days: when the arms or the daylight give out, the piece waits on the anvil.
+      const night = calendar(w.core.now).slot === "night";
+      if (p.fatigue >= 90 || night) {
+        p.unfinished = act;
         p.activity = null;
-        p.metal = (p.metal ?? 0) + Math.floor(metalFor(act.form!) / 2);
-        say(w, "Your arms give out with the piece half made. It goes back in the scrap; half the metal can be used again.");
+        say(w, `${night ? "Dorn banks the fire for the night" : "Your arms give out"}. You set the half-made ${form.name} aside (${act.done} of ${act.parts} parts done).`);
         return ctx.halt("activity-ended");
       }
       return void space.begin(w, p, "make", 10 * MINUTE);
@@ -439,7 +443,7 @@ export function createGame(): Game {
     validate: (w, c) => {
       if (!FORGE_FORMS.includes(c.form) || !INTENTS[c.intent as Intent]) return "no-such-recipe";
       const plan = makePlan(w, c.form, c.intent);
-      return free(w) ?? atForge(w) ?? (player(w).coins < plan.fee + plan.metalCost ? "cannot-afford" : null);
+      return free(w) ?? atForge(w) ?? (player(w).unfinished ? "a-half-made-piece-is-on-the-anvil" : player(w).coins < plan.fee + plan.metalCost ? "cannot-afford" : null);
     },
     apply: (w, c) => {
       const p = player(w);
@@ -468,6 +472,15 @@ export function createGame(): Game {
       space.begin(w, p, "make", 10 * MINUTE);
     },
   });
+  engine.command("scrap", {
+    validate: (w) => free(w) ?? (!player(w).unfinished ? "nothing-half-made" : null),
+    apply: (w) => {
+      const p = player(w);
+      p.metal = (p.metal ?? 0) + Math.floor(metalFor(p.unfinished!.form!) / 2);
+      say(w, `You knock the half-made ${FORMS[p.unfinished!.form!].name} apart for scrap. Half the metal can be used again.`);
+      p.unfinished = null;
+    },
+  });
   const mendParts = (it: Item) => Math.max(1, Math.ceil((FORMS[it.form].make?.parts ?? 5) / 5));
   engine.command("mend", {
     validate: (w, c) => {
@@ -475,13 +488,13 @@ export function createGame(): Game {
       if (!it) return "no-such-item";
       if (!MATERIALS[it.mats[0]].metal) return "not-forge-work";
       if (it.cond >= it.max) return "nothing-to-mend";
-      return free(w) ?? atForge(w) ?? (player(w).coins < mendParts(it) * FORGE_FEE ? "cannot-afford" : null);
+      return free(w) ?? atForge(w) ?? (player(w).coins < forgeFee(mendParts(it)) ? "cannot-afford" : null);
     },
     apply: (w, c) => {
       const p = player(w);
       const it = itemOf(w, c.item)!;
-      p.coins -= mendParts(it) * FORGE_FEE;
-      region(w).purse += mendParts(it) * FORGE_FEE;
+      p.coins -= forgeFee(mendParts(it));
+      region(w).purse += forgeFee(mendParts(it));
       p.path = [];
       space.begin(w, p, "mend", mendParts(it) * 10 * MINUTE, { item: it.id });
     },
