@@ -12,6 +12,8 @@ import { GOODS, money, price, scarcity, region } from "./market.ts";
 import { recentNews } from "./region.ts";
 import { learnFact, mislearn, stageOf, TOPICS } from "./knowledge.ts";
 import { hopeOf } from "./folk.ts";
+import { holderOf } from "./offices.ts";
+import { hall } from "./sunkhall.ts";
 
 export interface Rel {
   /** familiarity 0–100; the rest −100…100 */
@@ -75,6 +77,7 @@ export const DEEDS: Record<string, { text: string; weight: number; d: Partial<Re
   stole: { text: "you were seen stealing from the crossroads stall", weight: 8, d: { trust: -25, resp: -10, aff: -5 } },
   "made-good": { text: "you paid for what you took, when you were caught", weight: 5, d: { trust: 6, resp: 4 } },
   shamed: { text: "you were named a thief at the crossroads", weight: 7, d: { trust: -15, resp: -10 } },
+  "dug-hall": { text: "you went into the drowned hall under the fen", weight: 9, d: { trust: -15, aff: -20, resp: 5 } },
   beat: { text: "you beat someone who caught you stealing", weight: 9, d: { trust: -20, aff: -25, resp: -5 } },
   parted: { text: "they had to pull you out of a brawl at the stall", weight: 5, d: { trust: -6, resp: -4 } },
   seized: { text: "they caught hold of you for a thief", weight: 7, d: { trust: -12, aff: -8 } },
@@ -228,12 +231,19 @@ export function topicsFor(w: World, n: Person): Topic[] {
   ];
   if (n.heals) t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" }, { id: "weather", label: "Reading the sky" });
   if (n.id === "wynn") t.push({ id: "stone", label: "The Leaning Stone" }, { id: "sow", label: "The fen" }, { id: "weather", label: "Reading the sky" });
+  if (holderOf(w, "reeve")?.id === n.id) t.push({ id: "charter", label: "The Charter Roll" });
+  if (n.id === "mira" && n.rel.aff >= 25) t.push({ id: "song", label: "The pool-keepers' song" });
   if (n.mem.length > 1) t.push({ id: "you", label: "What they make of you" });
   return t;
 }
 
 /** The reply to a topic, composed from the world as it is at this moment. */
 export function answer(w: World, n: Person, topic: string): string {
+  if (topic === "charter") {
+    if (!hall(w)?.roll) return `${n.name} shakes their head. "The Roll burned with the moot-hall. What it said is gone, except what people remember of it."`;
+    return n.rel.trust < 10 ? `"The Roll stays in the chest," says ${n.name}. "I don't open it for anyone who asks."` : `${n.name} unlocks the chest and unrolls the Charter for you. Among the weir clauses, in old brown ink: "And no man shall dig nor delve at the drowned hall of the ledger-men in the Greyfen, on pain of outlawry."`;
+  }
+  if (topic === "song") return `Mira is quiet a while, then sings it low, the way the pool-keepers sing it at the eel-traps: "Thessane shut the counting door, / stopped the wheels that drank the shore; / south of the Pool where the reed grows thin, / nothing sings and none goes in." She does not sing the last verse. "That is not for the town," she says.`;
   if (topic === "work") return n.sick ? `${n.name} is grey in the face and wrapped in a blanket. "Not today. Ask me when I can stand."` : n.line;
   // A child repeats what her gran says, and her gran is not always right (DEC-0045).
   if (n.id === "wynn" && topic === "weather") return `"Gran says when the gnats dance thick at dusk it'll rain the next day," says Wynn. "Gran's always right about rain."`;
@@ -335,6 +345,11 @@ export function installPeople(engine: Engine, space: Space) {
       if (c.topic === "stone") {
         told("place.stone", 1);
         told("law.exchange.price", 1);
+      } else if (c.topic === "charter" && hall(w)?.roll && n.rel.trust >= 10) learnFact(w, p as any, "hist.hall", 2, "read", "the Hollin Charter Roll");
+      else if (c.topic === "song") {
+        learnFact(w, p as any, "hist.keeper", 2, "told", n.name);
+        learnFact(w, p as any, "hist.way", 1, "told", n.name);
+        learnFact(w, p as any, "hist.hall", 1, "told", n.name);
       } else if (n.id === "wynn" && c.topic === "sow") mislearn(w, p as any, "sp.fen-boar", n.name);
       else if (n.id === "wynn" && c.topic === "weather") mislearn(w, p as any, "sign.gnats", n.name);
       else if (c.topic === "sow") {

@@ -53,6 +53,8 @@ export const RULES: Rule[] = [
     act: (_w, r) => { r.stock.store += 2; r.stock.knife += 5; return "A pedlar from over the Kelders is selling at the crossroads: knives, needles, and two sealed phials."; } },
   { id: "landing-theft", where: REGION_ID, chance: 6,
     act: (_w, r) => { r.stock.iron = Math.floor((r.stock.iron * 92) / 100); return "Bar iron has gone missing from the landing overnight. The bargemen blame the town and the town blames the bargemen."; } },
+  { id: "moot-hall-fire", where: REGION_ID, chance: 2, when: (_w, r) => !!r.com?.hall?.roll,
+    act: (_w, r) => { r.com.hall.roll = false; return "The moot-hall burned in the night. The reeve's chest went with it, and the Charter Roll inside."; } },
   // ----- Ansel's Weir -----
   { id: "weir-breach", where: "ansels-weir", months: [0, 1, 10, 11], chance: 15, when: (_w, r) => !has(r, "grain"),
     act: (w, r, day) => { fx(r, "grain", 0, day + 40); for (const f of fleets(w)) if (f.far === "ansels-weir") f.arrive += 6; return "The great weir at Ansel's Weir has breached. The mills stand idle and the barges wait above the break."; } },

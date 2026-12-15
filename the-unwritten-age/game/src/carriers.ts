@@ -7,6 +7,7 @@
 import { worldDraw } from "../../uwe/src/resolve.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { LESSONS } from "./people.ts";
+import { songKept } from "./sunkhall.ts";
 
 /** What a book teaches, to what stage, and the hours it takes to read it through once. */
 export const BOOKS: Record<string, { topics: Record<string, number>; hours: number; title: string }> = {
@@ -63,6 +64,12 @@ const lesson = (who: string, fact: string) => (w: World) => alive(w, who) && (LE
 
 /** Every way each major capability can be had. An experiment route is never closed: laws are never lost. */
 export const ROUTES: Record<string, Route[]> = {
+  // A mystery's carriers (history.md §6.2): these can all be lost but the site and its Trace.
+  "hist.hall": [
+    { kind: "text", how: "the Hollin Charter Roll in the reeve's chest", open: (w) => !!(w.regions["sallow-mid"] as any)?.com?.hall?.roll },
+    { kind: "told", how: "Thessane's Shutting, the pool-keepers' song", open: (w) => songKept(w) },
+    { kind: "experiment", how: "Thessane's Trace at the Pool, and the hall itself", open: () => true },
+  ],
   "principle.flow": [
     { kind: "experiment", how: "rain turned aside over open water at the fen's edge, seen twice", open: () => true },
     { kind: "teacher", how: "Mira shows the Quenching Palm; Brother Callan in Sallowmouth", open: (w) => alive(w, "mira") || portTeacher("principle.flow")(w) },

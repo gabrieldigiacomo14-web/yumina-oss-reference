@@ -18,6 +18,7 @@ import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
 import { changerCut, FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay, VALE_MAKE } from "./trade.ts";
 import { eventsDay, makeWith } from "./events.ts";
 import { BOOKS } from "./carriers.ts";
+import { hall, hallYear, newHall, sideWayBar } from "./sunkhall.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
@@ -274,6 +275,7 @@ export function upgrade(w: World): World {
     for (const n of NPCS) if (w.ents[n.id] && (w.ents[n.id] as any).born === undefined) (w.ents[n.id] as any).born = -(n.age * 360 + worldDraw(w, 360, "born", n.id));
   }
   if (r) installTrade(w, Math.floor(w.core.now / DAY));
+  if (r?.com && !r.com.hall) r.com.hall = newHall(w);
   return w;
 }
 
@@ -701,6 +703,7 @@ export function createGame(): Game {
     for (const it of player(w).items) if (it.form === "phial" && leak(it) && it.mana === 0) say(w, "The phial in your pack has leaked itself empty.");
     pruneLight(w, map(w));
     // The Greyfen fills with what the broken drain cannot carry off.
+    if (day % 360 === 0) hallYear(w, day, (text) => com.chron.push({ day, text }));
     const fenNews = fenDay(com, com.wx.kind, day);
     if (fenNews) {
       com.chron.push({ day, text: fenNews });
@@ -981,6 +984,65 @@ export function createGame(): Game {
       }
     },
   });
+
+  // ----- the drowned hall (DEC-0054) -----
+  const FEN_EDGE: [number, number] = [28, 32];
+  engine.command("hall", {
+    validate: (w, c) => {
+      const p = player(w);
+      const h = hall(w);
+      if (!h) return "no-hall";
+      if (!near(p, FEN_EDGE[0], FEN_EDGE[1], 3)) return "not-at-the-fen-edge";
+      if (calendar(w.core.now).slot === "night") return "not-in-the-dark";
+      if (stageOf(p, "hist.way") < 1) return "you-do-not-know-where";
+      if (c.way === "door") {
+        if (stageOf(p, "hist.terms") < 2) return "you-do-not-know-the-terms";
+        if (!p.items.some((i) => i.form === "phial" && (i.mana ?? 0) >= STORE_CAP)) return "you-have-no-full-store";
+      } else if (c.way === "side") {
+        const bar = sideWayBar(w, p.skills, (region(w).com as any)?.fen?.level ?? 6000);
+        if (bar) return bar;
+      } else return "unknown-way";
+      return free(w);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      p.path = [];
+      say(w, "You go out along the eel-paths toward the Standing Pool, south of it to where the reed grows thin.");
+      space.begin(w, p, "expedition", 4 * HOUR, { way: c.way });
+    },
+  });
+  function hallDone(w: World, p: Player, way: string, ctx: Ctx): void {
+    const h = hall(w)!;
+    const day = Math.floor(w.core.now / DAY);
+    p.wet = 100;
+    p.fatigue = Math.min(100, p.fatigue + 15);
+    // Half-remembered landmarks find it one day in two; the Trace's are sure.
+    if (stageOf(p, "hist.way") < 2 && worldDraw(w, 2, "hall-find", day) === 0) {
+      say(w, "You find thin reed and silent water, and wade it for hours, but no door. The song's landmarks are not quite right.");
+      return void ctx.halt("hall", { found: false });
+    }
+    if (way === "door") {
+      const st = p.items.find((i) => i.form === "phial" && (i.mana ?? 0) >= STORE_CAP)!;
+      st.mana = 0;
+      say(w, "Under a skin of peat your hands find stone, and a door-face of it, lettered. You break the phial's seal against the threshold and pour. The mana goes into the stone like water into sand, and the door unlatches.");
+    } else say(w, h.side === "culvert" ? "You lean on the culvert's grate with all the Motion you have, and it grinds aside." : h.side === "drain" ? "You hold the water back from the drain's mouth long enough to crawl through." : "Where the fen has fallen, a rib of the old roof shows through the peat, and there is a gap.");
+    const first = h.opened === undefined;
+    if (first) h.opened = day;
+    learnFact(w, p, "hist.hall", 2, "seen");
+    learnFact(w, p, "hist.closing", 2, "read", "a book in the Ledger-house of Sevrin");
+    const take = Math.min(2, h.stores);
+    h.stores -= take;
+    for (let i = 0; i < take; i++) {
+      const it = makeItem("i" + ++p.itemSeq, "phial");
+      it.mana = STORE_CAP;
+      p.items.push(it);
+    }
+    say(w, `Inside: dry air, shelves of ledgers, a reading-desk with one book left open, and racks of sealed stores, row on row, still full. You take ${take}. You read what you can of the open book before the light fails.`);
+    const com = region(w).com as any;
+    if (first) com.chron.push({ day, text: "Someone has been out to the thin reed south of the Standing Pool. The fen families say the hall has been opened." });
+    for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && !e.dead && (e.id === "mira" || (e.pe === "oshen"))) deed(w, e, "dug-hall", true);
+    ctx.halt("hall", { found: true });
+  }
 
   engine.command("read", {
     validate: (w, c) => {
@@ -1389,6 +1451,9 @@ export function createGame(): Game {
     else if (a && act && a.kind === "player" && act.k === "journey") {
       a.act = null;
       return landed(w, a, ctx);
+    } else if (a && act && a.kind === "player" && act.k === "expedition") {
+      a.act = null;
+      return hallDone(w, a, act.way as string, ctx);
     } else if (a && act && a.kind === "player" && act.k === "read") {
       a.act = null;
       const b = BOOKS[act.book as string];
@@ -1580,14 +1645,21 @@ export function createGame(): Game {
       if (p.strain === 0) say(w, "The hollow ache behind your breastbone is gone. Your reserve begins to fill again.");
     } else if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && (p.act.k === "cast" || p.act.k === "working"))) p.mana++;
     // Still nights at the fen's edge: the lights over the Greyfen are held light, and can be learned from (DEC-0044).
-    if (index % 30 === 0 && !resting && !p.skills.light && calendar(w.core.now).slot === "night" && !["rain", "storm"].includes(region(w).com?.wx.kind ?? "")) {
+    const seekingTrace = stageOf(p, "hist.keeper") >= 2 && stageOf(p, "hist.terms") < 2;
+    if (index % 30 === 0 && !resting && (!p.skills.light || seekingTrace) && calendar(w.core.now).slot === "night" && !["rain", "storm"].includes(region(w).com?.wx.kind ?? "")) {
       const m = map(w);
       let fen = false;
       for (let dy = -3; dy <= 3 && !fen; dy++) for (let dx = -3; dx <= 3; dx++) {
         const x = p.x + dx, y = p.y + dy;
         if (x >= 0 && y >= 0 && x < m.w && y < m.h && TERRAINS[m.tiles[y * m.w + x]].name === "marsh water") fen = true;
       }
-      if (fen && observe(w, p, "principle.light", "n" + Math.floor(w.core.now / DAY), 2, "seen")) {
+      // One who knows her name and calls it over the water on a still night may see Thessane's Trace (DEC-0054).
+      if (fen && stageOf(p, "hist.keeper") >= 2 && stageOf(p, "hist.terms") < 2) {
+        say(w, "You say her name over the water, as the song does. Out by the Pool one of the lights stands up into the shape of a woman, and for a while you see what she saw: the last ledger-men gone east, the recall order on the desk, her hand on the sluice. Then the door, and what she set on it.");
+        learnFact(w, p, "hist.terms", 2, "seen", "Thessane's Trace");
+        learnFact(w, p, "hist.way", 2, "seen", "Thessane's Trace");
+      }
+      if (fen && !p.skills.light && observe(w, p, "principle.light", "n" + Math.floor(w.core.now / DAY), 2, "seen")) {
         if (stageOf(p, "principle.light") >= 2) {
           p.skills.light = 1;
           say(w, "You watch the lights over the fen until you are sure: nothing is burning out there. The light is being held. You think you could hold some yourself, a little.");
@@ -1696,6 +1768,7 @@ export function newWorld(seed: number): World {
   addFolk(w);
   fillOpenOffices(w, 0);
   installTrade(w, 0);
+  (w.regions[REGION_ID_] as any).com.hall = newHall(w);
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
   say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have twenty coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;

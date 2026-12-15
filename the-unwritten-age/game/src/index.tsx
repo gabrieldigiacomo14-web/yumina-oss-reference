@@ -560,6 +560,10 @@ export default function App() {
       for (const t of movables(w)) if (Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) === 1) acts.push(btn("Push " + t.name.replace(/^a /, "the "), () => exec({ type: "push", thing: t.id }), "push" + t.id));
       if (Math.abs(p.x - 1) <= 2 && Math.abs(p.y - 8) <= 2)
         for (const f of trade(w)?.fleets ?? []) if (f.lastIn === Math.floor(w.core.now / 864000) && w.core.now % 864000 < 14 * 36000) acts.push(btn(`Take passage with ${f.name} (${money(FARE[f.far])})`, () => exec({ type: "passage", to: f.far }), "pass" + f.far));
+      if (Math.abs(p.x - 28) <= 3 && Math.abs(p.y - 32) <= 3 && stageOf(p, "hist.way") >= 1) {
+        if (stageOf(p, "hist.terms") >= 2) acts.push(btn("Go out to the drowned hall: the door (pour a full store)", () => exec({ type: "hall", way: "door" }), "hall-door"));
+        acts.push(btn("Go out to the drowned hall: another way in", () => exec({ type: "hall", way: "side" }), "hall-side"));
+      }
       for (const b of p.items.filter((i: any) => i.form === "primer" && i.cond > 0)) acts.push(btn("Read the primer (6 h)", () => exec({ type: "read", item: b.id }), "read" + b.id));
       acts.push(btn("Compose a working", () => setSpell({ verb: "heat", form: "touch", n: 1 }), "compose"));
       acts.push(btn("Ember Hand", () => setTarget(target === "cast-ember" ? null : "cast-ember"), "ember", target === "cast-ember"));
