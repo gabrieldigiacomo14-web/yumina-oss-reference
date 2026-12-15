@@ -2,7 +2,7 @@
 
 An original open-world fantasy sandbox RPG, designed first for Yumina and kept portable to a future standalone release.
 
-**Current state (branch `claude/unwritten-age-autonomous`):** foundations decided (DEC-0001 to DEC-0022); the UWE simulation core exists with passing tests (`uwe/`); experiment TE-11 passed locally. World and systems documents are partly written; no playable prototype yet. **Read [`07-production/continuation-plan.md`](07-production/continuation-plan.md) first.**
+**Current state (branch `claude/unwritten-age-autonomous`):** decisions DEC-0001 to DEC-0031; all foundation, world and systems documents written; the UWE simulation core (`uwe/`, 15 tests) and prototype P0 (`game/`, 6 tests) pass locally; an importable P0 card and the director's hosted and iPhone test steps are in `07-production/hosted-tests/`. Nothing has yet run on hosted Yumina or an iPhone. **Read [`07-production/continuation-plan.md`](07-production/continuation-plan.md) first.**
 
 ## Start here
 

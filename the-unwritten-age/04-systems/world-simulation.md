@@ -1,9 +1,9 @@
 ---
-id: SYS-WORLD
+id: SYS-SIM
 title: World simulation and time
 status: decision (delegated)
 version: 1.0
-depends_on: [FND-SIM, DEC-0005, DEC-0009, DEC-0019, SYS-INST, SYS-ECON, WLD-ECO, TEC-ARCH]
+depends_on: [FND-SIM, DEC-0005, DEC-0009, DEC-0019, SYS-INST, SYS-ECON, WLD-ECOLOGY, TEC-ARCH]
 affects: [all systems]
 ---
 

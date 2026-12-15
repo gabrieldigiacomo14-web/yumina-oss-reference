@@ -3,7 +3,7 @@ id: SYS-ECON
 title: Economy and professions
 status: decision (delegated)
 version: 1.0
-depends_on: [SYS-WORLD, SYS-ITEMS, SYS-PROG, WLD-ECO, WLD-GEO, DEC-0008]
+depends_on: [SYS-SIM, SYS-ITEMS, SYS-PROG, WLD-ECOLOGY, WLD-GEO, DEC-0008]
 affects: [SYS-INST, SYS-SOCIAL, SYS-LAW]
 ---
 

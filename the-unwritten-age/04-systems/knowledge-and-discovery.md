@@ -4,7 +4,7 @@ title: Knowledge and discovery
 status: decision (delegated)
 version: 1.0
 depends_on: [FND-META, FND-SIM, SYS-PROG, DEC-0001, DEC-0019]
-affects: [SYS-MAGIC, SYS-ITEMS, SYS-SOCIAL, SYS-WORLD, WLD-HIST]
+affects: [SYS-MAGIC, SYS-ITEMS, SYS-SOCIAL, SYS-SIM, WLD-HIST]
 ---
 
 # Knowledge and discovery

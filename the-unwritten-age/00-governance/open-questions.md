@@ -16,8 +16,8 @@ updated: 2026-12-15 (after Group A)
 | Q-0002 | What is the core loop at three scales: one session, one season, one lifetime? | Every system | Direction set by DEC-0002 (mixed-control interactive RPG). The loop at each scale depends on the time model (Group B) and childhood (Q-0005) | 1B, then core-loop document |
 | ~~Q-0003~~ | ~~Time model~~ **Decided:** DEC-0005 to DEC-0009 | — | — | Closed |
 | ~~Q-0004~~ | ~~Resolution model~~ **Decided:** DEC-0010, DEC-0011 | — | — | Closed |
-| Q-0005 | How is childhood played? Compare: detailed playable childhood, accelerated childhood, selectively playable formative years, optional accelerated character creation. Development defined by stages per race, not human ages | Progression (Pillar I), races, content safety, slice scope | Open by the director's decision (2026-12-15). Proposed: a dedicated "Childhood and Development" group after races and the time model; see group-a-review.md A5 | Later group |
-| Q-0006 | What happens when the player character dies? Heir or successor play? | Legacy, institutions, exchange | Successor play (heir, apprentice or member of your institution) plus game-over option | 3 |
+| ~~Q-0005~~ | ~~How is childhood played?~~ **Decided:** DEC-0023 | — | — | Closed |
+| ~~Q-0006~~ | ~~What happens when the player character dies?~~ **Decided:** successor play (heir, apprentice or member of one's institution) or end of the chronicle; `character-progression.md` §10 | — | — | Closed |
 | ~~Q-0007~~ | ~~What is mana?~~ **Decided:** DEC-0014 | — | — | Closed |
 | ~~Q-0008~~ | ~~Possible futures~~ **Decided:** DEC-0016 | — | — | Closed |
 | ~~Q-0009~~ | ~~Why "unwritten"?~~ **Decided:** DEC-0018 | — | — | Closed |
@@ -28,7 +28,7 @@ updated: 2026-12-15 (after Group A)
 | Q-0014 | Yumina terms of service: who owns card content and assets; can a card later become a standalone product? | Commercial path | Legal reading before publishing anything | Before publishing |
 | Q-0015 | Must a future be reachable to be borrowed from? Can impossible futures exist? Can borrowing diminish a future? | Temporal borrowing | Open by the director's request | Metaphysics session |
 | Q-0016 | Caps and diminishing returns for permanent trial rewards | Balance | Reward breadth more than height; per-trial-type caps | Exchange session |
-| Q-0017 | Challenge rating for encounters ("qualifying" encounters for trials) | Trials, combat, difficulty | Derived from enemy strength vs. character strength at the time | Combat session |
+| ~~Q-0017~~ | ~~Challenge rating for trials~~ **Decided:** no ratings; trials name deeds measured by the engine (for example "hard workings" at a stated difficulty against current skill); `law-of-exchange.md`, `combat-and-interaction.md` §11 | — | — | Closed |
 | Q-0018 | Player character control of companions | Combat, social | Discuss | Combat session |
 | Q-0019 | Starting race options for the player | Races, character creation | Humans only in the first slice | World sessions |
 | Q-0020 | Visual perspective (top-down, side, isometric 2.5D) and art style | Interface, assets, performance | Now an art decision more than a technical one: PixiJS 2D works in the sandbox (R); 3D/2.5D available through Yumina's built-in Three.js. Pending iPhone test TE-07 | Presentation session |

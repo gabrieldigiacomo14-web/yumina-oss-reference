@@ -1,10 +1,10 @@
 ---
-id: WLD-ECO
+id: WLD-ECOLOGY
 title: Ecology and bestiary
 status: decision (delegated)
 version: 1.0
 depends_on: [FND-META, FND-LIFE, FND-PHYS, WLD-GEO]
-affects: [SYS-COMBAT, SYS-ECON, SYS-ITEMS, SYS-WORLD, SYS-KNOW]
+affects: [SYS-COMBAT, SYS-ECON, SYS-ITEMS, SYS-SIM, SYS-KNOW]
 ---
 
 # Ecology and bestiary

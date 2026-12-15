@@ -4,7 +4,7 @@ title: Historical encyclopedia
 status: decision (delegated)
 version: 1.0
 depends_on: [FND-META, FND-TIME, FND-LIFE, WLD-GEO]
-affects: [WLD-BIBLE, WLD-CIV, WLD-LANG, WLD-RACES, SYS-KNOW, SYS-ITEMS, SYS-WORLDSIM]
+affects: [WLD-BIBLE, WLD-CIV, WLD-LANG, WLD-RACES, SYS-KNOW, SYS-ITEMS, SYS-SIM]
 ---
 
 # Historical encyclopedia

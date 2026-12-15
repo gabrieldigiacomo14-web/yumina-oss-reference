@@ -4,7 +4,7 @@ title: Combat and physical interaction
 status: decision (delegated)
 version: 1.0
 depends_on: [FND-PHYS, FND-SIM, SYS-PROG, SYS-ITEMS, DEC-0007, DEC-0010, DEC-0011]
-affects: [SYS-MAGIC, SYS-SOCIAL, SYS-LAW, SYS-WORLD, TEC-ARCH]
+affects: [SYS-MAGIC, SYS-SOCIAL, SYS-LAW, SYS-SIM, TEC-ARCH]
 ---
 
 # Combat and physical interaction

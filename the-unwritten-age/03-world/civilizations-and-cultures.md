@@ -4,7 +4,7 @@ title: Civilizations and cultures
 status: decision (delegated)
 version: 1.0
 depends_on: [WLD-HIST, WLD-GEO, WLD-RACES, FND-META]
-affects: [SYS-INST, SYS-LAW, SYS-ECON, SYS-SOCIAL, SYS-WORLD]
+affects: [SYS-INST, SYS-LAW, SYS-ECON, SYS-SOCIAL, SYS-SIM]
 ---
 
 # Civilizations and cultures

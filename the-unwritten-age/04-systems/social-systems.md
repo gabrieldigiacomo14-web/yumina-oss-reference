@@ -3,7 +3,7 @@ id: SYS-SOCIAL
 title: Social systems
 status: decision (delegated)
 version: 1.0
-depends_on: [SYS-PROG, SYS-WORLD, DEC-0010, DEC-0012, WLD-CIV, WLD-LANG]
+depends_on: [SYS-PROG, SYS-SIM, DEC-0010, DEC-0012, WLD-CIV, WLD-LANG]
 affects: [SYS-INST, SYS-LAW, SYS-ECON, SYS-KNOW]
 ---
 
@@ -17,7 +17,7 @@ affects: [SYS-INST, SYS-LAW, SYS-ECON, SYS-KNOW]
 
 Every named person (L1 and L0 in `world-simulation.md`) has:
 
-- **Traits:** eight axes, each −100 to +100 (`character-progression.md` §12): for example bold–cautious, warm–reserved, honest–devious, generous–grasping, steady–volatile, dutiful–wilful, curious–settled, forgiving–grudging. Traits drift slowly with experience.
+- **Traits:** the ten axes of `character-progression.md` §12 (Courage, Discipline, Patience, Ambition, Composure, Curiosity, Generosity, Candour, Mercy, Fidelity), each −100 to +100, emerging from behaviour and drifting slowly. NPCs start with seeded values and change by the same rule as the player.
 - **Needs** (as the player has) and **goals:** one to three current aims with a reason ("marry my daughter well", "be Reeve", "pay the debt before the Count").
 - **Roles:** kin ties, trade, offices, faith, memberships.
 - **Culture and faith:** attitude tables (`civilizations-and-cultures.md` §9).
@@ -46,7 +46,7 @@ Dimensions are independent, which gives real texture: a feared and respected lor
 
 - People remember **deeds**, not numbers: `{ who, did what, to whom, when, where, witnessed how, weight }`. A deed changes relationship dimensions when it happens and remains as a memory that can be recalled in conversation and judgment.
 - Each named person keeps a bounded list (about 12) of their most significant memories of the player and of others, thinned by weight and age. A saved life, a public humiliation, a kept oath are never thinned away while the person lives.
-- **Forgiving–grudging** sets how fast the effect of a bad deed fades. Some never do.
+- **Mercy** (merciful ↔ hard) sets how fast the effect of a bad deed fades. Some never do.
 - **Memories are inherited as stories:** a family remembers who ruined their grandfather, at reduced weight, for two generations.
 - Memories are what make consequences persist across decades and make the death of someone who knew you a real loss: with them goes their version of you.
 
@@ -145,4 +145,3 @@ The tone is serious, not grim. The same systems produce friendship, comic misund
 
 - State size for relationships at L1 (8 × about 14 B per person is affordable; memories are the larger cost).
 - How the AI's mapping of free text to moves is validated when it is unsure (proposal: show the interpreted move for confirmation when confidence is low).
-- The eight trait axes need one review against the progression document's list for exact names.
