@@ -113,3 +113,40 @@ Each entry is approved by the director. "Notes" record limits on what was approv
 ### Not decided in Group A
 - **A5, childhood:** open by the director's decision (Q-0005).
 
+
+## Decisions under delegated authority (from 2026-12-15)
+
+The director transferred creative and technical authority (`01-vision/autonomous-handoff-directive-2026-12-15.md`). Entries below are made by the studio (Claude) under that authority. **The director may overturn any of them**; an overturned entry is superseded, not deleted. Numbers in the referenced documents are tunable placeholders unless an entry says otherwise.
+
+| ID | Decision | Where specified |
+|---|---|---|
+| DEC-0005 | Common clock: integer ticks of 0.1 game second; **event-scheduled**, not fixed-step; time slots are schedule labels only | `07-production/session-1/group-b-decisions.md` |
+| DEC-0006 | Local movement: tile steps with durations, smooth on screen; live by default; automatic stop for decisions; step mode and danger assist as settings | same |
+| DEC-0007 | Personal encounters: time-cost actions on the same map; mass battles aggregated | same |
+| DEC-0008 | Activities: scheduled progress events with durations; interruptible; partial progress kept | same |
+| DEC-0009 | Three simulation tiers in one event queue; order invariance required; no game time while closed | same |
+| DEC-0010 | Resolution: certain / uncertain / opposed; five-band scale from a two-draw spread; skill scale 0–100 | same |
+| DEC-0011 | Draws are keyed (seed, stream, actor, verb, target, attempt, time window); circumstances change odds not keys; AI never decides mechanics | same |
+| DEC-0012 | Narration classes (always / summary / log only); fully playable with AI off | same |
+| DEC-0013 | Simulation grammar: quantities, materials, tags, states, verbs, rules, spread rules, events; numbers inside and words outside; rules as data plus three specialised algorithms; rule set v1 | `02-foundations/simulation-grammar.md`, `physical-laws.md` |
+| DEC-0014 | Mana is unspent possibility (the Unwritten present in a place or being); magic chooses an outcome and pays for its unlikelihood (Law of Tendency); five hard limits | `02-foundations/metaphysics.md` |
+| DEC-0015 | The Law of Exchange is conservation of possibility; three forms as three ways of paying; four kinds of binding; the Unbegun | `02-foundations/metaphysics.md`, `04-systems/law-of-exchange.md` |
+| DEC-0016 | Future selves are real as possibilities, not as other worlds; open or closed; borrowing priced by distance, depth, thinness and repetition; debts survive a closed future; no time travel; the future is readable only as odds | `02-foundations/metaphysics.md`, `time-and-causality.md` |
+| DEC-0017 | Threads and Traces; the Setting (about a day) as the only window for revival; no resurrection after it; undead cannot change or exchange; Trace-reading | `02-foundations/life-and-death.md` |
+| DEC-0018 | Why the age is Unwritten: Inscription, the Ivathi, the Closing, the Written Lands, the survivors' oath. Supersedes the open "fixed fate, then broken" candidate: fate was never universal | `02-foundations/metaphysics.md` §8–9 |
+| DEC-0019 | Emergent-world rules (below) | this entry; `04-systems/world-simulation.md` |
+| DEC-0020 | Magic structure: five-part working, nine principles, techniques and composition, sources and overdraw, mishaps as physics | `04-systems/magic.md` |
+| DEC-0021 | Technology: the UWE core is plain TypeScript with **no runtime dependencies** (own small validators instead of Zod), integer arithmetic for everything authoritative, tests on Node's built-in runner. Supersedes the Zod choice in the architecture proposal | `06-technical/architecture.md`, `uwe/README.md` |
+| DEC-0022 | Workspace: framework code in `the-unwritten-age/uwe/`, game code and data in `the-unwritten-age/game/`, both outside Yumina's workspace packages. Yumina's files stay untouched. Moving UWE to its own repository still needs the director | `07-production/repository-organization.md` |
+
+### DEC-0019 — Emergent-world rules
+
+1. **Everyone is mortal.** From the first moment of play, every authored person can die, fall, flee or change sides. There is no protected-character flag. (Answers Q-0033: rejected.)
+2. **Stories attach to offices, institutions, places and situations, not to one person's survival.** Every role that matters (ruler, guild head, keeper of an archive, a teacher of a technique) is an *office* with succession rules. When the holder dies, the simulation fills the office, leaves it contested, or lets it lapse, and each case is playable.
+3. **Laws of nature can always be rediscovered; history can truly be lost.** Any layer-1 truth is reachable by experiment, because it is how the world actually works. Layer-2 facts (who built the ruin) live in **carriers**: texts, living memory, sites, Traces. Carriers can be destroyed. Losing the last one loses the fact, and the chronicle records that something was lost.
+4. **No progression gate depends on a single carrier.** Every capability the player can gain has at least three routes of different kinds (a text or teacher, a place or object, an experiment or a trial or an exchange). This is a content rule checked by an automated test, not a runtime rescue. (Answers Q-0034.)
+5. **Lore is written from state.** The narrator's knowledge of anything in layers 3 and 4 is generated from the current world. Static lore covers only layers 1 and 2, and is phrased as of the start date. (Answers Q-0035.)
+6. **Stability comes from the world's own causes.** Size brings cost (supply, corruption, distance), success breeds rivals (coalitions form against the strongest), legitimacy must be kept, populations depend on food. These pressures are tuned by long automated runs over many seeds, with measured targets (no single power above a set share for too long in most runs; no extinction of trade; prices bounded).
+7. **The world is not hostile on purpose.** Nothing in the simulation targets the player. Large harms (war, famine, plague) have causes, build over time and **show signs first**: prices, rumours, troop movements, omens that divination can read. The player's home gets no immunity and no malice.
+8. **The player's deeds enter history** by the same rules as anyone's, and appear in the chronicle.
+9. **Institutions are entities** that can be founded, split, merged, captured, dissolved or forgotten, by the player or by anyone.
