@@ -738,7 +738,7 @@ export function createGame(): Game {
     for (const def of NPCS) {
       const n = w.ents[def.id] as unknown as Person | undefined;
       if (!n || n.dead) continue;
-      const band = bandOf("human", day - (n.born ?? -40 * 360));
+      const band = bandOf(def.pe ?? "human", day - (n.born ?? -40 * 360));
       const cond = { fever: day % 360 >= 120 && day % 360 < 270, healer: healer && def.id !== wise?.id };
       const what = personDay(w, "npc.day." + def.id, !!n.sick, band, cond, day);
       let dead: string | null = null;

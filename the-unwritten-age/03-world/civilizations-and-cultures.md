@@ -181,11 +181,11 @@ A character has one home culture and can learn others; attitudes are a character
 | Office | Held by (starting state; all mortal, all replaceable) |
 |---|---|
 | Weir-warden | Edda Marrin, 58, of Tolbridge; fourth year of five |
-| Reeve of Hollin | Josse Tarn, 44, cloth-dealer; first term ends 813 |
+| Reeve of Hollin | Josse Tarn, 44, cloth-dealer; first term ends 813. In P1 the reeve is drawn from the town's households by the trades' custom (DEC-0043): Josse is the canon holder, and a seeded world may differ |
 | Oathward of the Sallow circuit | Brother Hale, 67; ailing |
-| Tallier | Mira of Withy End (Oshen), 31; in P0 as "Mira" |
+| Tallier, and wise-woman of Withy End | Mira of Withy End (Oshen), 57, an elder of her people (Oshen are old at 50); in P0 and P1 as "Mira" |
 | Clerk of the Charter Roll | Anwe (Sett), 96; not yet in the prototype |
-| Smith of the east forge | Dorn, 51; in P0 as "Dorn" |
+| Smith of the east forge | Dorn, 46; in P0 and P1 as "Dorn" |
 | Vessary's Toll-captain at Sallowmouth | Ser Aubry Venn, 39 |
 | Licensed Lector, lately arrived | Lector Sione of Ilethen, 35 |
 
