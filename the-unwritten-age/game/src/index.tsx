@@ -11,6 +11,7 @@ import { BELLOWS, createGame, emberCost, manaCap, MAP_ID, newWorld, odds, player
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
 import { woundsText } from "./encounter.ts";
+import { REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
 import { GOOD, GOODS, isMarketDay, money, quote } from "./market.ts";
 
 declare const React: any;
@@ -55,6 +56,7 @@ export default function App() {
   const [target, setTarget] = React.useState(null as string | null);
   const [sheet, setSheet] = React.useState(false);
   const [stall, setStall] = React.useState(false);
+  const [talkTo, setTalkTo] = React.useState(null as string | null);
   const [notice, setNotice] = React.useState("" as string);
   const refresh = () => setTick((n: number) => n + 1);
 
@@ -141,7 +143,10 @@ export default function App() {
       // including straight after loading a game saved in the middle of a choice.
       const waiting = !!p.pending && !p.act;
       if (s.mode !== "stop" && !waiting && !document.hidden) {
-        const speed = p.activity ? FAST_SPEED : LIVE_SPEED;
+        // Time the character spends busy (working, talking, eating, gathering) passes quickly for the player;
+        // walking and fighting are watched at the live speed.
+        const busy = !!p.activity || (!!p.act && p.act.k !== "move" && p.act.k !== "fight" && p.act.k !== "idle");
+        const speed = busy ? FAST_SPEED : LIVE_SPEED;
         s.clock = Math.max(s.clock, s.w.core.now) + (dt / 1000) * speed * 10;
         const r = s.game.engine.advanceTo(s.w, Math.floor(s.clock), 20000);
         if (r.halt) {
@@ -195,7 +200,10 @@ export default function App() {
       const e = w.ents[id] as any;
       if (e.kind === "npc" && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) {
         const hurt = p.body && (p.body.bleeding > 0 || p.body.wounds.some((x: any) => x.severity >= 3 && !x.tended));
-        return void exec(e.heals && hurt ? { type: "treat", npc: id } : { type: "talk", npc: id });
+        if (e.heals && hurt) return void exec({ type: "treat", npc: id });
+        setStall(false);
+        setSheet(false);
+        return void setTalkTo(id);
       }
     }
     if (p.activity || p.pending) return void setNotice(p.pending ? "decide first" : "you are busy; stop first");
@@ -271,6 +279,29 @@ export default function App() {
         </div>
       </div>
     );
+  } else if (talkTo && w.ents[talkTo] && nearTo((w.ents[talkTo] as any).x, (w.ents[talkTo] as any).y)) {
+    const n = w.ents[talkTo] as any;
+    const debt = (p.debts ?? []).find((d: any) => d.to === talkTo);
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>{n.name}</div>
+        <div style={S.dim}>{standing(n)}</div>
+        <div style={S.bar}>
+          {topicsFor(w, n).map((t) => btn("Ask: " + t.label, () => exec({ type: "ask", npc: talkTo, topic: t.id }), "t" + t.id))}
+        </div>
+        {requestsFor(p as any, n).map((id) => (
+          <div key={"r" + id}>
+            <div style={S.bar}>{btn(REQUESTS[id].label, () => exec({ type: "request", npc: talkTo, what: id }), "q" + id)}</div>
+            <div style={S.dim}>{n.rel.fam >= 8 ? pct(requestOdds(p as any, n, id)) : "You do not know them well enough to judge how they would take it."}</div>
+          </div>
+        ))}
+        <div style={S.bar}>
+          {GOODS.filter((g) => g.food && (p.inv[g.id] ?? 0) > 0).map((g) => btn("Give a " + g.name, () => exec({ type: "give", npc: talkTo, item: g.id }), "g" + g.id))}
+          {debt ? btn("Repay " + money(debt.amount), () => exec({ type: "repay", npc: talkTo })) : null}
+          {btn("Leave", () => setTalkTo(null))}
+        </div>
+      </div>
+    );
   } else if (stall && nearTo(16, 9)) {
     const day = Math.floor(w.core.now / 864000);
     panel = (
@@ -303,6 +334,9 @@ export default function App() {
         <div>Body: {p.body ? woundsText(p.body) : "unhurt"}{p.body && p.body.blood < 100 ? ` · blood ${p.body.blood}` : ""}</div>
         <div>Purse {money(p.coins)}</div>
         <div>Carrying: {Object.keys(p.inv).filter((k) => p.inv[k] > 0).map((k) => `${p.inv[k]} ${GOOD[k] ? GOOD[k].name : k}`).join(", ") || "nothing"}</div>
+        {(p.debts ?? []).map((d: any) => <div key={"d" + d.to}>You owe {(w.ents[d.to] as any).name} {money(d.amount)}, due in {Math.max(0, Math.ceil((d.due - w.core.now) / 864000))} days.</div>)}
+        {p.tutor ? <div>Taught lately: {p.tutor.skill} learning +{p.tutor.bonus}%</div> : null}
+        {(p.journal ?? []).slice(-3).map((j: any) => <div key={"j" + j.topic + j.from} style={S.dim}>Heard from {j.from}: {j.text}</div>)}
         {p.edge ? <div>Held: +{p.edge.add} to your next {p.edge.skill} attempt</div> : null}
         {active.map((c) => (
           <div key={c.id}>

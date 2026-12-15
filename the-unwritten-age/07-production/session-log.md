@@ -41,3 +41,4 @@
 - No subagents used. Next: `07-production/continuation-plan.md` (engine follow-ups, then P1).
 - P1 begun in `game/`: learning formula and needs (step 1), farthing money and a ten-good market with stock-based prices and the daily regional event (step 3), combat rules calibrated over 1,000 fights and one opponent on the map with the encounter clock (step 5). 31 tests pass (15 engine, 16 game); three sandbox checks pass. The first calibration showed the drafted combat numbers killed or downed a novice in 97% of fights; retuned and the document corrected.
 - Fixed: the clock now never advances while a decision is pending, including straight after loading a game saved mid-choice.
+- P1 step 4 for three people: relationships, remembered deeds, state-composed topics, requests with odds, loans, teaching, a journal. Busy time (talking, eating, gathering) now passes quickly for the player. 38 tests pass (15 engine, 23 game); four sandbox checks pass.

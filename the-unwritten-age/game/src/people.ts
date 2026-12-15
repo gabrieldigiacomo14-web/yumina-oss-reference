@@ -1,0 +1,331 @@
+// People who remember (04-systems/social-systems.md): directed relationships in several
+// dimensions, deeds kept as memories, conversation as moves, requests resolved by an opposed
+// check with odds, and topics composed from the world's current state (lore from state, DEC-0019).
+// The engine decides everything here; narration may only phrase it (DEC-0012).
+import type { Engine } from "../../uwe/src/engine.ts";
+import type { Space, Actor } from "../../uwe/src/space.ts";
+import { oddsPercent, resolveCheck, worldDraw } from "../../uwe/src/resolve.ts";
+import { DAY, logEvent, MINUTE } from "../../uwe/src/world.ts";
+import type { World } from "../../uwe/src/world.ts";
+import { attrMod } from "./character.ts";
+import { GOODS, money, PENNY, price, scarcity, region } from "./market.ts";
+
+export interface Rel {
+  /** familiarity 0–100; the rest −100…100 */
+  fam: number;
+  aff: number;
+  trust: number;
+  resp: number;
+  fear: number;
+  /** positive: they owe the player; negative: the player owes them */
+  obl: number;
+}
+
+export interface Memory {
+  deed: string;
+  t: number;
+  weight: number;
+}
+
+export interface Person extends Actor {
+  name: string;
+  line: string;
+  heals?: boolean;
+  traits: Record<string, number>;
+  goal: string;
+  rel: Rel;
+  mem: Memory[];
+  teaches?: string;
+  teaching?: number;
+  lends?: boolean;
+}
+
+export const TRAIT_AXES = ["courage", "discipline", "patience", "ambition", "composure", "curiosity", "generosity", "candour", "mercy", "fidelity"];
+
+/** What a deed does to how someone sees the player. Weights decide which memories are kept. */
+export const DEEDS: Record<string, { text: string; weight: number; d: Partial<Rel> }> = {
+  met: { text: "you first spoke", weight: 1, d: { fam: 4 } },
+  talked: { text: "you passed the time of day", weight: 1, d: { fam: 1 } },
+  "worked-shift": { text: "you worked a fair shift", weight: 2, d: { fam: 3, resp: 2, aff: 1 } },
+  "fine-work": { text: "you mended the bellows better than new", weight: 6, d: { resp: 8, aff: 2 } },
+  "spoiled-work": { text: "you tore the bellows seam", weight: 5, d: { resp: -6 } },
+  gift: { text: "you gave a gift unasked", weight: 3, d: { aff: 4, obl: 2, fam: 1 } },
+  "asked-much": { text: "you asked more than you had earned", weight: 3, d: { aff: -4 } },
+  taught: { text: "they taught you", weight: 3, d: { fam: 3, obl: -3 } },
+  lent: { text: "they lent you money", weight: 5, d: { obl: -10 } },
+  repaid: { text: "you paid back what you owed, in time", weight: 7, d: { trust: 12, resp: 3, obl: 10 } },
+  defaulted: { text: "you did not pay back what you owed", weight: 9, d: { trust: -30, aff: -10, resp: -8 } },
+};
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** Record a deed: the relationship moves now and the memory stays. Returns false if it did not count. */
+export function deed(w: World, n: Person, kind: string, oncePerDay: boolean = false): boolean {
+  const def = DEEDS[kind];
+  const day = Math.floor(w.core.now / DAY);
+  if (oncePerDay && n.mem.some((m) => m.deed === kind && Math.floor(m.t / DAY) === day)) return false;
+  const r = n.rel;
+  // Generous people warm faster to kindness; grudging ones cool faster at a wrong.
+  const warm = 100 + Math.trunc(n.traits.generosity / 4);
+  const hard = 100 - Math.trunc(n.traits.mercy / 4);
+  for (const k of Object.keys(def.d) as (keyof Rel)[]) {
+    const v = def.d[k]!;
+    // Small everyday changes are taken as they are; only the larger ones are coloured by temperament.
+    const scaled = k === "fam" || k === "obl" || Math.abs(v) < 4 ? v : Math.trunc((v * (v > 0 ? warm : hard)) / 100);
+    r[k] = k === "fam" ? clamp(r[k] + scaled, 0, 100) : clamp(r[k] + scaled, -100, 100);
+  }
+  n.mem.push({ deed: kind, t: w.core.now, weight: def.weight });
+  // Twelve memories are kept: the weightiest, and among equals the most recent.
+  if (n.mem.length > 12) {
+    let drop = 0;
+    for (let i = 1; i < n.mem.length; i++) if (n.mem[i].weight < n.mem[drop].weight || (n.mem[i].weight === n.mem[drop].weight && n.mem[i].t < n.mem[drop].t)) drop = i;
+    n.mem.splice(drop, 1);
+  }
+  return true;
+}
+
+/** How the person stands toward the player, in words. Numbers are never shown. */
+export function standing(n: Person): string {
+  const r = n.rel;
+  const know = r.fam < 5 ? "does not know you" : r.fam < 15 ? "knows you by sight" : r.fam < 40 ? "knows you" : "knows you well";
+  const parts: string[] = [];
+  if (r.aff >= 30) parts.push("is fond of you");
+  else if (r.aff >= 10) parts.push("likes you");
+  else if (r.aff <= -10) parts.push("does not care for you");
+  if (r.resp >= 15) parts.push("respects your work");
+  else if (r.resp <= -10) parts.push("thinks little of your work");
+  if (r.trust >= 20) parts.push("trusts your word");
+  else if (r.trust <= -15) parts.push("does not trust you");
+  if (r.obl <= -8) parts.push("is owed by you");
+  return `${n.name} ${know}` + (parts.length ? "; " + parts.join(", ") : "") + ".";
+}
+
+export interface Request {
+  id: string;
+  label: string;
+  /** how much it costs or risks the person asked */
+  size: number;
+  term: (r: Rel) => number;
+}
+
+export const REQUESTS: Record<string, Request> = {
+  teach: { id: "teach", label: "Ask to be taught", size: 22, term: (r) => Math.trunc((r.aff + r.resp) / 3) + Math.trunc(r.fam / 5) },
+  lend: { id: "lend", label: "Ask for the loan of six coppers", size: 42, term: (r) => Math.trunc(r.trust / 2) + Math.trunc(r.resp / 3) + Math.trunc(r.aff / 5) + Math.trunc(r.fam / 8) },
+};
+
+export const LOAN = 6 * PENNY;
+export const LOAN_DAYS = 6;
+
+interface Talker extends Actor {
+  skills: Record<string, number>;
+  attrs: Record<string, number>;
+  coins: number;
+  inv: Record<string, number>;
+  pending?: string | null;
+  fight?: unknown;
+  tutor?: { skill: string; bonus: number; until: number } | null;
+  debts?: { to: string; amount: number; due: number }[];
+  journal?: { topic: string; text: string; from: string; t: number }[];
+}
+
+export function requestBase(p: Talker, n: Person, q: Request): number {
+  return (p.skills.persuasion ?? 0) + attrMod(p, "persuasion") + q.term(n.rel) - q.size;
+}
+
+export function requestOdds(p: Talker, n: Person, id: string): number[] {
+  return oddsPercent(requestBase(p, n, REQUESTS[id]));
+}
+
+/** Which requests this person could grant at all. */
+export function requestsFor(p: Talker, n: Person): string[] {
+  const out: string[] = [];
+  if (n.teaches && !(p.tutor && p.tutor.until > 0 && p.tutor.skill === n.teaches)) out.push("teach");
+  if (n.lends && !(p.debts ?? []).some((d) => d.to === n.id)) out.push("lend");
+  return out;
+}
+
+export interface Topic {
+  id: string;
+  label: string;
+}
+
+/** What this person can be asked about now. */
+export function topicsFor(w: World, n: Person): Topic[] {
+  const t: Topic[] = [
+    { id: "work", label: "Their work" },
+    { id: "prices", label: "Prices" },
+    { id: "hopes", label: "What they want" },
+  ];
+  if (n.id === "mira") t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" });
+  if (n.id === "wynn") t.push({ id: "stone", label: "The Leaning Stone" });
+  if (n.mem.length > 1) t.push({ id: "you", label: "What they make of you" });
+  return t;
+}
+
+/** The reply to a topic, composed from the world as it is at this moment. */
+export function answer(w: World, n: Person, topic: string): string {
+  if (topic === "work") return n.line;
+  if (topic === "hopes") return n.rel.fam < 8 ? `${n.name} looks you over. "That's my own affair, till I know you better."` : `${n.name} thinks. "${n.goal}"`;
+  if (topic === "prices") {
+    const day = Math.floor(w.core.now / DAY);
+    let dear = GOODS[0], cheap = GOODS[0];
+    for (const g of GOODS) {
+      if (scarcity(g, region(w).stock[g.id]) > scarcity(dear, region(w).stock[dear.id])) dear = g;
+      if (scarcity(g, region(w).stock[g.id]) < scarcity(cheap, region(w).stock[cheap.id])) cheap = g;
+    }
+    const dearM = scarcity(dear, region(w).stock[dear.id]);
+    const cheapM = scarcity(cheap, region(w).stock[cheap.id]);
+    const a = dearM > 1150 ? `${cap(dear.name)} is dear just now, ${money(price(w, dear.id))} the ${dear.unit}` : "Nothing is dear just now";
+    const b = cheapM < 870 ? `; ${cheap.name} is cheap, ${money(price(w, cheap.id))}` : "";
+    const c = day % 6 === 4 ? " Market day is tomorrow: the dealers take a smaller cut then." : day % 6 === 5 ? " It is market day: buy today if you are buying." : "";
+    return `"${a}${b}.${c}"`;
+  }
+  if (topic === "sow") {
+    const sow = w.ents.sow as any;
+    if (sow && !sow.body.dead) {
+      sow.warned = true;
+      return `"There's a sow farrowed in the south reeds, by the old wallow," says ${n.name}. "Leave her be till Seedfall is out. She put the miller's dog in the ground last year." And the water is a hand higher than it was at Icebreak last, she adds; it has been rising these six years.`;
+    }
+    return `"The south reeds are quiet now," says ${n.name}. "The water is a hand higher than last year. It has been rising these six years."`;
+  }
+  if (topic === "stone")
+    return n.id === "wynn"
+      ? `${n.name} drops her voice. "My gran says you ask it out loud and it tells you the price before you say yes. She says never say yes the first time."`
+      : `"It keeps its word," says ${n.name}, "and it expects yours. It names the whole price before you agree. It is not kind and it is not cruel. Have a witness if it is anything large."`;
+  if (topic === "you") {
+    const best = [...n.mem].sort((a, b) => b.weight - a.weight || b.t - a.t)[0];
+    return `${standing(n)} ${n.name} remembers most that ${DEEDS[best.deed].text}.`;
+  }
+  return `${n.name} has nothing to say about that.`;
+}
+
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+export function installPeople(engine: Engine, space: Space) {
+  const P = (w: World) => w.ents.player as unknown as Talker;
+  const say = (w: World, t: string) => logEvent(w, "say", t);
+  const who = (w: World, id: string): Person | null => {
+    const n = w.ents[id] as unknown as Person | undefined;
+    return n && n.kind === "npc" ? n : null;
+  };
+  const can = (w: World, c: any): string | null => {
+    const p = P(w);
+    const n = who(w, c.npc);
+    if (p.fight) return "not-now";
+    if (p.pending) return "decide-first";
+    if (p.act && p.act.k !== "move") return "busy";
+    if (!n) return "no-one-there";
+    return Math.abs(p.x - n.x) <= 1 && Math.abs(p.y - n.y) <= 1 ? null : "too-far";
+  };
+  const note = (w: World, topic: string, text: string, from: string) => {
+    const p = P(w);
+    p.journal = (p.journal ?? []).filter((j) => !(j.topic === topic && j.from === from));
+    p.journal.push({ topic, text, from, t: w.core.now });
+    if (p.journal.length > 30) p.journal.shift();
+  };
+
+  engine.command("ask", {
+    validate: (w, c) => can(w, c) ?? (topicsFor(w, who(w, c.npc)!).some((t) => t.id === c.topic) ? null : "nothing-to-say"),
+    apply: (w, c) => {
+      const p = P(w);
+      const n = who(w, c.npc)!;
+      deed(w, n, n.mem.length === 0 ? "met" : "talked", n.mem.length > 0);
+      const text = answer(w, n, c.topic);
+      say(w, text);
+      note(w, c.topic, text, n.name);
+      p.path = [];
+      space.begin(w, p, "talk", 2 * MINUTE);
+    },
+  });
+
+  engine.command("give", {
+    validate: (w, c) => can(w, c) ?? ((P(w).inv[c.item] ?? 0) < 1 ? "you-have-none" : null),
+    apply: (w, c) => {
+      const p = P(w);
+      const n = who(w, c.npc)!;
+      p.inv[c.item] -= 1;
+      const counted = deed(w, n, "gift", true);
+      say(w, counted ? `${n.name} takes it with a nod of real thanks.` : `${n.name} takes it. "You've done enough for one day."`);
+      p.path = [];
+      space.begin(w, p, "talk", MINUTE);
+    },
+  });
+
+  // Requests: an opposed check with the relationship on the player's side and the size of the ask against (SYS-SOCIAL §6).
+  engine.command("request", {
+    validate: (w, c) => can(w, c) ?? (requestsFor(P(w), who(w, c.npc)!).includes(c.what) ? null : "they-cannot-grant-that"),
+    apply: (w, c) => {
+      const p = P(w);
+      const n = who(w, c.npc)!;
+      const q = REQUESTS[c.what];
+      // The same asking on the same day is the same answer: come back when something has changed.
+      const r = resolveCheck(w, { stream: "social", actor: p.id, verb: "ask-" + q.id, target: n.id + ":" + requestBase(p, n, q), base: requestBase(p, n, q), window: DAY, maxAttempts: 1 });
+      p.path = [];
+      space.begin(w, p, "talk", 3 * MINUTE);
+      if (r.attempt > 1) return void say(w, `${n.name} has given an answer today. Nothing has changed since.`);
+      if (r.band === 0) {
+        deed(w, n, "asked-much");
+        return void say(w, `${n.name}'s face closes. "You take a deal on yourself."`);
+      }
+      if (r.band === 1) return void say(w, `${n.name} shakes ${n.id === "dorn" ? "his" : "her"} head. "Not yet. I hardly know what you are."`);
+      if (q.id === "teach") {
+        const bonus = (r.band === 2 ? 10 : 20) + Math.trunc((n.teaching ?? 20) / 2);
+        p.tutor = { skill: n.teaches!, bonus, until: w.core.now + (r.band === 4 ? 2 : 1) * DAY };
+        deed(w, n, "taught");
+        say(w, r.band === 2 ? `"Watch, then, while I work. I have no time to stand over you." (${n.teaches}: learning +${bonus}% until this time tomorrow)` : `${n.name} shows you how it is done, slowly, and makes you do it again. (${n.teaches}: learning +${bonus}% ${r.band === 4 ? "for two days" : "until this time tomorrow"})`);
+      } else if (q.id === "lend") {
+        const amount = r.band === 2 ? LOAN / 2 : LOAN;
+        p.coins += amount;
+        p.debts = [...(p.debts ?? []), { to: n.id, amount, due: w.core.now + LOAN_DAYS * DAY }];
+        deed(w, n, "lent");
+        say(w, `${n.name} counts ${money(amount)} into your hand. "Back by the next market day but one. I will not ask twice."`);
+      }
+    },
+  });
+
+  engine.command("repay", {
+    validate: (w, c) => {
+      const p = P(w);
+      const d = (p.debts ?? []).find((x) => x.to === c.npc);
+      return can(w, c) ?? (!d ? "you-owe-nothing-here" : p.coins < d.amount ? "you-have-not-enough" : null);
+    },
+    apply: (w, c) => {
+      const p = P(w);
+      const n = who(w, c.npc)!;
+      const d = p.debts!.find((x) => x.to === c.npc)!;
+      p.coins -= d.amount;
+      p.debts = p.debts!.filter((x) => x !== d);
+      deed(w, n, "repaid");
+      say(w, `You pay ${n.name} the ${money(d.amount)} you owed. ${n.id === "dorn" ? "He" : "She"} weighs the coins and you, and nods.`);
+    },
+  });
+
+  /** Once a game day: debts fall due; a tutor's time runs out. */
+  function day(w: World): void {
+    const p = P(w);
+    for (const d of [...(p.debts ?? [])]) {
+      if (w.core.now < d.due) continue;
+      const n = who(w, d.to);
+      if (n) deed(w, n, "defaulted");
+      p.debts = p.debts!.filter((x) => x !== d);
+      say(w, `The day for paying ${n ? n.name : "your debt"} has passed. Word of it will go round the market.`);
+    }
+    if (p.tutor && p.tutor.until <= w.core.now) p.tutor = null;
+  }
+
+  return { day };
+}
+
+/** Bonus to learning from a tutor's recent teaching. */
+export function tutorBonus(w: World, p: { tutor?: { skill: string; bonus: number; until: number } | null }, skill: string): number {
+  return p.tutor && p.tutor.skill === skill && p.tutor.until > w.core.now ? p.tutor.bonus : 0;
+}
+
+/** Seeded starting traits and a blank relationship: the same person in every load of the same world. */
+export function personProps(w: World, id: string): Pick<Person, "traits" | "rel" | "mem"> {
+  const traits: Record<string, number> = {};
+  for (const a of TRAIT_AXES) traits[a] = worldDraw(w, 121, "trait", id, a) - 60;
+  return { traits, rel: { fam: 0, aff: 0, trust: 0, resp: 0, fear: 0, obl: 0 }, mem: [] };
+}

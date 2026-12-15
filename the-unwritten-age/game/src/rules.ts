@@ -18,6 +18,8 @@ import { GOOD, isMarketDay, marketDay, money, newRegion, PENNY, quote, region, R
 import { addSow, installEncounters } from "./encounter.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
+import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
+import type { Person } from "./people.ts";
 import { attrMod, bodyPenalty, DEFAULT_ATTRS, eat, learn, needsMinute } from "./character.ts";
 
 export const START_YEAR = 812;
@@ -44,6 +46,9 @@ export interface Player extends Actor {
   pending?: string | null;
   trialsDone?: number;
   body?: Fighter;
+  tutor?: { skill: string; bonus: number; until: number } | null;
+  debts?: { to: string; amount: number; due: number }[];
+  journal?: { topic: string; text: string; from: string; t: number }[];
   fight?: FightState | null;
   alertUntil?: number;
 }
@@ -123,6 +128,8 @@ export function createGame(): Game {
   installEffects(engine);
   const map = (w: World) => w.maps[MAP_ID] as GridMap;
   const enc = installEncounters(engine, space, MAP_ID);
+  const folk = installPeople(engine, space);
+  const dorn = (w: World) => w.ents.dorn as unknown as Person;
   space.onEnter = (w, a, ctx) => {
     if (a.kind === "player") enc.onPlayerMoved(w, a as any, ctx);
   };
@@ -185,6 +192,7 @@ export function createGame(): Game {
     }
     if (act.done >= act.parts) {
       p.activity = null;
+      if (act.kind === "work") deed(w, dorn(w), "worked-shift");
       say(w, act.kind === "work" ? "The shift is done." : "You get up.");
       return ctx.halt("activity-ended");
     }
@@ -274,6 +282,7 @@ export function createGame(): Game {
     const day = Math.floor(w.core.now / DAY);
     marketDay(region(w), day);
     enc.day(w);
+    folk.day(w);
     if (isMarketDay(day)) say(w, "It is the sixth day: market day in Hollin.");
   });
 
@@ -296,6 +305,8 @@ export function createGame(): Game {
       p.pending = null;
       learn(w, p, "smithing", { difficulty: BELLOWS.difficulty, band: r.band });
       const head = `${BAND_WORDS[r.band]}. `;
+      if (r.band === 4) deed(w, dorn(w), "fine-work");
+      if (r.band === 0) deed(w, dorn(w), "spoiled-work");
       if (r.band === 4) {
         p.coins += PENNY;
         say(w, head + "Your stitches are tighter than the old seam. Dorn turns it over twice and pays a copper more.");
@@ -328,7 +339,11 @@ export function createGame(): Game {
       const n = w.ents[c.npc] as Actor | undefined;
       return free(w) ?? (!n || n.kind !== "npc" ? "no-one-there" : !near(player(w), n.x, n.y) ? "too-far" : null);
     },
-    apply: (w, c) => say(w, (w.ents[c.npc] as any).line),
+    apply: (w, c) => {
+      const n = w.ents[c.npc] as unknown as Person;
+      deed(w, n, n.mem.length === 0 ? "met" : "talked", n.mem.length > 0);
+      say(w, n.line);
+    },
   });
 
   engine.command("forage", {
@@ -399,7 +414,7 @@ export function createGame(): Game {
         }
       } else if (act.k === "forage") {
         const r = check(w, a, { skill: "foraging", difficulty: 20, verb: "forage", target: "c" + (cy * m.w + cx), window: HOUR });
-        learn(w, a, "foraging", { difficulty: 20, parts100: 50, band: r.band });
+        learn(w, a, "foraging", { difficulty: 20, parts100: 50, band: r.band, bonus: tutorBonus(w, a, "foraging") });
         if (r.band >= 2) {
           const n = r.band === 4 ? 2 : 1;
           a.inv.tinder = (a.inv.tinder ?? 0) + n;
@@ -507,11 +522,11 @@ export function newWorld(seed: number): World {
   for (const row of MAP_ROWS) for (const ch of row) tiles.push(Math.max(0, TERRAINS.findIndex((t) => t.ch === ch)));
   const m: GridMap = { id: MAP_ID, w: W, h: MAP_ROWS.length, tiles, ambient: 12, wind: [1, 0], active: [] };
   w.maps[MAP_ID] = m;
-  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 } };
+  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15, persuasion: 12 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 } };
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {
-    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line, heals: n.id === "mira" }, n.id);
+    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line, heals: n.id === "mira", goal: n.goal, teaches: n.teaches, teaching: n.teaching, lends: n.lends, ...personProps(w, n.id) }, n.id);
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);
   });
   addSow(w, addEnt as any, MAP_ID, 33, 14);
