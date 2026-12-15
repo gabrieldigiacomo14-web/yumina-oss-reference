@@ -86,6 +86,16 @@ export function passageDays(far: string): [number, number] {
 export const FARE: Record<string, number> = { sallowmouth: 30, "ansels-weir": 10 };
 export const PORT_SPREAD = SPREAD;
 
+/**
+ * Sallowmouth deals in Vessarine coin. A Compact purse goes through a changer, who takes 5 in the
+ * hundred each way (as in the director's Eldoria), and a point more for every ten of the Tolbridge toll:
+ * when Vessary and the Compact are at odds, Compact silver is trusted less (DEC-0053).
+ */
+export function changerCut(w: World, town: string): number {
+  if (town !== "sallowmouth") return 0;
+  return 5 + Math.floor((neighbour(w, town).toll ?? 0) / 10);
+}
+
 export function neighbour(w: World, id: string): Neighbour {
   return w.regions[id] as Neighbour;
 }

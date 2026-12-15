@@ -15,7 +15,7 @@ import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } fr
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
 import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
-import { FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay, VALE_MAKE } from "./trade.ts";
+import { changerCut, FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay, VALE_MAKE } from "./trade.ts";
 import { eventsDay, makeWith } from "./events.ts";
 import { BOOKS } from "./carriers.ts";
 import { priceIn } from "./market.ts";
@@ -912,7 +912,8 @@ export function createGame(): Game {
   }
   const portPrice = (w: World, to: string, g: string, buy: boolean) => {
     const pr = priceIn(neighbour(w, to) as any, g);
-    return buy ? Math.ceil((pr * (100 + PORT_SPREAD)) / 100) : Math.floor((pr * (100 - PORT_SPREAD)) / 100);
+    const cut = changerCut(w, to);
+    return buy ? Math.ceil((pr * (100 + PORT_SPREAD) * (100 + cut)) / 10000) : Math.floor((pr * (100 - PORT_SPREAD) * (100 - cut)) / 10000);
   };
   engine.command("port", {
     validate: (w, c) => {

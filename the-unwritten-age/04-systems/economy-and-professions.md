@@ -174,3 +174,5 @@ Targets for the regional model with no player: Hollin's grain price stays within
 ## Trade between regions in P2 (DEC-0049)
 
 The middle vale no longer makes everything it uses. Iron, mana stores and most cloth come up or down the river; barley and cheese go down to Sallowmouth. Barge fleets buy where a good is cheap and sell where they last saw it dear, so a shortage is answered only as fast as the barges learn of it and can reach it. The Tolbridge toll, the iron ships and the fulling mill are levers the world can pull: a closed Tolbridge doubles the price of iron in the vale within a year.
+
+Sallowmouth deals in Vessarine coin; Compact money goes through a changer at 5 in the hundred each way, more when Tolbridge is tense (DEC-0053).

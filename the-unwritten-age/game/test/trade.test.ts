@@ -126,3 +126,13 @@ test("the player takes passage to Ansel's Weir, deals in its market, hears its n
   assert.ok(p.nourish >= 40, "fed aboard");
   assert.ok(p.items.filter((i: any) => i.form === "cloak").length >= 2, "with a Weir cloak in the pack");
 });
+
+test("a changer stands between Compact coin and Sallowmouth's market, and wants more when Tolbridge is tense", async () => {
+  const { changerCut } = await import("../src/trade.ts");
+  const w = newWorld(3);
+  neighbour(w, "sallowmouth").toll = 0;
+  assert.equal(changerCut(w, "sallowmouth"), 5);
+  neighbour(w, "sallowmouth").toll = 30;
+  assert.equal(changerCut(w, "sallowmouth"), 8);
+  assert.equal(changerCut(w, "ansels-weir"), 0, "the Weir is a Compact town");
+});

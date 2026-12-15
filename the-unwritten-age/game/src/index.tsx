@@ -19,7 +19,7 @@ import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
 import { holderOf, officeOf } from "./offices.ts";
 import { keeperOf } from "./theft.ts";
 import { movables } from "./motion.ts";
-import { FARE, neighbour, PORT_SPREAD, trade, TRADED } from "./trade.ts";
+import { changerCut, FARE, neighbour, PORT_SPREAD, trade, TRADED } from "./trade.ts";
 import { LEVY } from "./moot.ts";
 
 declare const React: any;
@@ -310,12 +310,13 @@ export default function App() {
     );
   } else if (p.pending === "port" && p.away) {
     const n = neighbour(w, p.away.to);
-    const pr = (g: string, buy: boolean) => { const v = priceIn(n as any, g); return buy ? Math.ceil((v * (100 + PORT_SPREAD)) / 100) : Math.floor((v * (100 - PORT_SPREAD)) / 100); };
+    const cut = changerCut(w, p.away.to);
+    const pr = (g: string, buy: boolean) => { const v = priceIn(n as any, g); return buy ? Math.ceil((v * (100 + PORT_SPREAD) * (100 + cut)) / 10000) : Math.floor((v * (100 - PORT_SPREAD) * (100 - cut)) / 10000); };
     const goods = ["bread", "ale", ...TRADED];
     panel = (
       <div style={S.card}>
         <div style={S.h}>{n.name}</div>
-        <div style={S.dim}>You have {money(p.coins)}. Prices here are the town's, not Hollin's.{(n as any).toll ? ` Goods for the vale pay ${(n as any).toll} in the hundred at Tolbridge.` : ""}</div>
+        <div style={S.dim}>You have {money(p.coins)}. Prices here are the town's, not Hollin's.{cut ? ` They deal in Vessarine coin: a changer takes ${cut} in the hundred on your Compact money, each way.` : ""}{(n as any).toll ? ` Goods for the vale pay ${(n as any).toll} in the hundred at Tolbridge.` : ""}</div>
         {goods.map((g) => (
           <div key={"pg" + g} style={S.bar}>
             <span style={S.grow}>{GOOD[g].name}</span>
