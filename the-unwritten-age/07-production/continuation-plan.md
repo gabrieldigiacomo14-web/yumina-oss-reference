@@ -38,7 +38,7 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
    8. Facts with stages and the journal (`knowledge-and-discovery.md`). (A first journal of things heard exists in `people.ts`.)
    - A larger map (Hollin, Withy End, the fen edge) and the people named in `civilizations-and-cultures.md` §10.
 3. **When the director reports hosted results** (`07-production/hosted-tests/README.md`): record them in `06-technical/experiments.md` (TE-01, TE-02, TE-03, TE-07) and adjust save cadence and size budgets.
-4. **Housekeeping:** update `06-technical/architecture.md` where DEC-0005 and DEC-0021 supersede it; give `01-vision/` a short pitch that reflects the finished design documents.
+4. **Housekeeping:** `06-technical/architecture.md` now opens with a table of what was superseded (done). Still to do: a short pitch in `01-vision/` that reflects the finished design documents; one consistency pass over numbers across the twelve documents of session 2.
 5. **P2** per `world-simulation.md`, `institutions.md` and `law-crime-authority.md` prototype scopes: three to five regions, offices and succession, news, event rules, carriers, the three-routes check, and the first headless stability run.
 
 ## Known gaps and risks
@@ -50,4 +50,3 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
 - Wounds: Mira treats them (tap her when hurt): bleeding stops and deep wounds heal in two thirds of the time. A grave wound still has no lasting impairment, and wounds do not yet lower skill checks except through pain in a fight.
 - The twelve documents written in autonomous session 2 have had no second review; cross-document numbers (prices, populations, ages) need one consistency pass.
 - Numbers everywhere are placeholders awaiting playtests.
-- `06-technical/architecture.md` still describes Zod and a fixed cadence in places; DEC-0005 and DEC-0021 supersede those lines.

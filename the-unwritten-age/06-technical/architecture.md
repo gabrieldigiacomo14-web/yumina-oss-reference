@@ -9,6 +9,17 @@ affects: [all systems]
 
 # Technical architecture and the reusable RPG simulation framework
 
+> **Status on 2026-12-15 (autonomous session 2).** This document was written before the engine existed. Where it differs from the list below, the list is correct and the code in `uwe/` and `game/` is the reference.
+>
+> | This document says | What was decided and built |
+> |---|---|
+> | Schemas declared with Zod | **No runtime dependencies** (DEC-0021). Plain TypeScript types; commands validate themselves; state is plain JSON. Zod stays out of the card to keep it small and auditable |
+> | A clock with fixed cadences per tier | **One event-scheduled integer clock** (DEC-0005): 1 tick = 0.1 game second, a queue of dated events in state, recurring events for the daily and monthly tiers. No fixed step |
+> | PixiJS map and combat views | **Canvas 2D** in the prototypes. A larger renderer is decided only after the hosted import test (TE-01) and the iPhone test (TE-07) |
+> | Framework and game layers as packages | Two folders: `uwe/` (framework: clock, commands, resolution, space, environment, effects, contracts) and `game/` (The Unwritten Age: data, rules, character, market, combat, encounters, people, interface, card builder) (DEC-0022) |
+> | Saves as one state object | **Save domains**: each top-level part of the world is its own card variable and only changed ones are sent (`game/src/store.ts`). Measured in the local sandbox: 15–16 KB for the largest save of the current prototype |
+> | AI proposes, engine validates | Unchanged in intent, simpler in practice so far: the narrator reads one engine-written summary variable and has no write access to anything (DEC-0012) |
+
 Nothing here is implemented. It is the proposed shape, to be validated by the experiments in [`experiments.md`](experiments.md) and decided through the ADRs in [`adr/`](adr/).
 
 The framework's provisional name is **UWE — Universal World Engine** (director, 2026-12-15). Moving it into the `UWE-universal-world-engine` repository is not yet authorized.
