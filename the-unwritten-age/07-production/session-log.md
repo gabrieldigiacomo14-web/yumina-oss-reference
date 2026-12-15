@@ -51,3 +51,4 @@
 - Offices and succession for the forge and the healer's place, with wills and lost knowledge (DEC-0037). 71 tests pass (16 engine, 55 game); eight sandbox checks pass. Card rebuilt.
 - The player falls sick and can die of it by the same rates as everyone; healers treat sickness (DEC-0038). 72 tests pass.
 - P1 step 6 in part: the Borrowing exchange and a taught Flow technique. 40 tests pass (15 engine, 25 game).
+- Theft with witnesses, the stall keeper as a third office, the reckoning (pay, deny, fight), fights with people who yield, and two combat rules (head blows stun, pain downs) found by measurement (DEC-0039). 78 tests pass (16 engine, 62 game); nine sandbox checks pass. Card rebuilt (290 KB).

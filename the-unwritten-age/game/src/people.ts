@@ -71,6 +71,12 @@ export const DEEDS: Record<string, { text: string; weight: number; d: Partial<Re
   lent: { text: "they lent you money", weight: 5, d: { obl: -10 } },
   repaid: { text: "you paid back what you owed, in time", weight: 7, d: { trust: 12, resp: 3, obl: 10 } },
   defaulted: { text: "you did not pay back what you owed", weight: 9, d: { trust: -30, aff: -10, resp: -8 } },
+  // The law of the P1 valley is deeds with witnesses (04-systems/law-crime-authority.md, P1 scope).
+  stole: { text: "you were seen stealing from the crossroads stall", weight: 8, d: { trust: -25, resp: -10, aff: -5 } },
+  "made-good": { text: "you paid for what you took, when you were caught", weight: 5, d: { trust: 6, resp: 4 } },
+  shamed: { text: "you were named a thief at the crossroads", weight: 7, d: { trust: -15, resp: -10 } },
+  beat: { text: "you beat someone who caught you stealing", weight: 9, d: { trust: -20, aff: -25, resp: -5 } },
+  killed: { text: "you killed someone in a brawl at the crossroads", weight: 10, d: { trust: -60, aff: -40, resp: -20 } },
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));

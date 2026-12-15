@@ -93,7 +93,44 @@ export interface FightView {
   options: string[];
 }
 
-export function installEncounters(engine: Engine, space: Space, mapId: string) {
+/** What is said when a fight with this kind of opponent turns. Beasts break and run; people yield. */
+export interface FoeText {
+  charge: string;
+  provoked: string;
+  dead: string;
+  broke: string;
+  fled: string;
+  down: string;
+  /** the fact a fight with it teaches */
+  fact?: string;
+}
+
+export function foeText(e: { name: string; kind: string; foe?: string }): FoeText {
+  if (e.foe === "sow" || e.kind === "beast")
+    return {
+      charge: "The reeds burst apart. The sow comes at you, low and very fast.",
+      provoked: "The sow wheels on you and comes, screaming, straight through the reeds.",
+      dead: "The sow staggers and falls.",
+      broke: "The sow breaks off and crashes away through the reeds, her young squealing after her.",
+      fled: "You are clear of her ground. She stands over her wallow, watching you go.",
+      down: "You go down in the mud. The sow stands over you a long moment, then turns back to her young. You lie there until the sky stops turning.",
+      fact: "sp.fen-boar",
+    };
+  const n = e.name.split(" ")[0];
+  return {
+    charge: `${e.name} comes at you.`,
+    provoked: `${e.name} comes at you, shouting.`,
+    dead: `${n} goes down and does not get up. People are running toward you.`,
+    broke: `${n} backs off with both hands up. "Enough. Enough! Take it and be damned."`,
+    fled: `You are out of reach. ${n} does not follow, but shouts after you, and people turn to look.`,
+    down: `You go down hard. When the ground stops tilting, ${n} is standing over you, breathing hard, with what you owed in their fist.`,
+  };
+}
+
+/** How a fight ended, for whoever needs to know beyond the fight itself. */
+export type FightEnd = "foe-dead" | "foe-out" | "fled" | "down" | "yielded" | "player-dead";
+
+export function installEncounters(engine: Engine, space: Space, mapId: string, onEnd: (w: World, foe: string, how: FightEnd) => void = () => {}) {
   const P = (w: World) => w.ents.player as unknown as Combatant;
   const foeOf = (w: World): Combatant | null => {
     const p = P(w);
@@ -106,18 +143,22 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
   };
   const speed = (f: Fighter, ticks: number) => Math.max(1, Math.floor((ticks * 100) / (75 + Math.trunc(f.agi / 2))));
 
-  function end(w: World, text: string, ctx: Ctx, reason: string): void {
+  function end(w: World, text: string, ctx: Ctx, reason: string, how: FightEnd = reason as FightEnd): void {
     const p = P(w);
     const foe = foeOf(w);
+    const id = p.fight?.foe;
     p.fight = null;
     p.pending = null;
     if (foe) (foe as any).calmUntil = w.core.now + 30 * MINUTE;
     say(w, text);
-    observe(w, p as any, "sp.fen-boar", "fight" + w.core.now, 3, "tested");
+    const fact = foe && foeText(foe as any).fact;
+    if (fact) observe(w, p as any, fact, "fight" + w.core.now, 3, "tested");
+    if (id) onEnd(w, id, how);
     ctx.halt("fight-ended", { reason });
   }
+  const foeOut = (w: World, ctx: Ctx, foe: Combatant) => end(w, foe.body.dead ? foeText(foe as any).dead : foeText(foe as any).broke, ctx, "foe-out", foe.body.dead ? "foe-dead" : "foe-out");
 
-  function begin(w: World, p: Combatant, id: string, text: string): void {
+  function begin(w: World, p: Combatant, id: string, text?: string): void {
     const e = w.ents[id] as any;
     p.path = [];
     p.activity = null;
@@ -126,7 +167,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     playerBody(p);
     e.body.morale = 0;
     e.warned = true;
-    say(w, text);
+    say(w, text ?? foeText(e).charge);
     schedule(w, w.core.now + 20, "fight.foe", id);
   }
 
@@ -135,7 +176,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     const p = P(w);
     const e = w.ents[id] as any;
     if (p.fight || !e || e.kind !== "beast" || !canFight(e.body) || !near(p, e, 6)) return false;
-    begin(w, p, id, "The sow wheels on you and comes, screaming, straight through the reeds.");
+    begin(w, p, id, foeText(e).provoked);
     ctx.halt("fight", { foe: id });
     return true;
   }
@@ -155,7 +196,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
         return void ctx.halt("sign", { kind: "boar-rootings" });
       }
       if (near(p, e, 3) && (e.calmUntil ?? 0) <= w.core.now && canFight(e.body)) {
-        begin(w, p, id, "The reeds burst apart. The sow comes at you, low and very fast.");
+        begin(w, p, id);
         return void ctx.halt("fight", { foe: id });
       }
     }
@@ -169,8 +210,8 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     const me = playerBody(p);
     const her = foe.body;
     bleed(her, 20);
-    if (!canFight(her)) return end(w, her.dead ? "The sow staggers and falls." : "The sow breaks off and crashes away through the reeds, her young squealing after her.", ctx, "foe-out");
-    if (p.fight.backing >= 0 && w.core.now - p.fight.backing >= 20) return end(w, "You are clear of her ground. She stands over her wallow, watching you go.", ctx, "fled");
+    if (!canFight(her)) return foeOut(w, ctx, foe);
+    if (p.fight.backing >= 0 && w.core.now - p.fight.backing >= 20) return end(w, foeText(foe as any).fled, ctx, "fled");
     const r = strike(w, her, me, { poorFooting: muddy(w, p), charging: p.fight.first, attack: p.fight.backing >= 0 ? 8 : 0 });
     // What is worn over the place struck takes the blow too.
     if (r.zone && p.items) {
@@ -185,7 +226,8 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     if (me.dead) {
       p.pending = "dead";
       p.fight = null;
-      say(w, "The world narrows to reeds and grey sky, and then to nothing.");
+      onEnd(w, id, "player-dead");
+      say(w, foe.kind === "beast" ? "The world narrows to reeds and grey sky, and then to nothing." : "The world narrows to a ring of faces, and then to nothing.");
       return void ctx.halt("death");
     }
     if (me.down) {
@@ -193,8 +235,10 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
       p.fight = null;
       p.pending = null;
       (foe as any).calmUntil = w.core.now + 30 * MINUTE;
-      say(w, "You go down in the mud. The sow stands over you a long moment, then turns back to her young. You lie there until the sky stops turning.");
-      observe(w, p as any, "sp.fen-boar", "fight" + w.core.now, 3, "tested");
+      const t = foeText(foe as any);
+      say(w, t.down);
+      if (t.fact) observe(w, p as any, t.fact, "fight" + w.core.now, 3, "tested");
+      onEnd(w, id, "down");
       space.begin(w, p, "stunned", 10 * MINUTE);
       return void ctx.halt("fight-ended", { reason: "down" });
     }
@@ -207,11 +251,16 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
       const p = P(w);
       if (!p.fight || p.pending !== "fight") return "no-fight";
       if (p.act) return "busy";
+      if (c.choice === "yield") return foeOf(w)?.kind === "beast" ? "a-beast-takes-no-surrender" : null;
       return ["guard", "strike", "back"].includes(c.choice) ? null : "unknown-choice";
     },
-    apply: (w, c) => {
+    apply: (w, c, ctx) => {
       const p = P(w);
       const me = playerBody(p);
+      if (c.choice === "yield") {
+        const foe = foeOf(w)!;
+        return end(w, `You drop your hands and give it up. ${foe.name.split(" ")[0]} stops, chest heaving, and takes what is owed.`, ctx, "yielded");
+      }
       if (c.choice === "guard") {
         me.guarding = true;
         space.begin(w, p, "fight", 12, { choice: "guard" });
@@ -244,9 +293,9 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
       }
       say(w, r.text.replace("You hits", "You hit").replace("You misses", "You miss").replace("You overreaches and stumbles", "You overreach and stumble"));
       if (r.severity >= 2 && !her.dead && !her.down) testResolve(w, her, 10 * r.severity + (her.blood < 70 ? 15 : 0), "wound" + her.wounds.length);
-      if (!canFight(her)) return end(w, her.dead ? "The sow staggers and falls." : "The sow breaks off and crashes away through the reeds, her young squealing after her.", ctx, "foe-out");
+      if (!canFight(her)) return foeOut(w, ctx, foe);
     } else if (act.choice === "back" && w.core.now - p.fight.backing >= 20) {
-      return end(w, "You are clear of her ground. She stands over her wallow, watching you go.", ctx, "fled");
+      return end(w, foeText(foe as any).fled, ctx, "fled");
     }
     ctx.halt("your-move");
   }
@@ -341,10 +390,10 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     me.guarding = true;
     const guardOdds = strikeOdds(foe.body, me, { poorFooting: foot });
     me.guarding = wasGuarding;
-    return { foeName: foe.name, foeLooks: foeLooks(foe.body), you: woundsText(me) + (me.morale >= 1 ? "; your hands are shaking" : ""), guardOdds, strikeOdds: strikeOdds(me, foe.body, { poorFooting: foot }), options: ["guard", "strike", "back"] };
+    return { foeName: foe.name, foeLooks: foeLooks(foe.body), you: woundsText(me) + (me.morale >= 1 ? "; your hands are shaking" : ""), guardOdds, strikeOdds: strikeOdds(me, foe.body, { poorFooting: foot }), options: foe.kind === "beast" ? ["guard", "strike", "back"] : ["guard", "strike", "back", "yield"] };
   }
 
-  return { provoke, onPlayerMoved, onActDone, minute, day, view };
+  return { begin, provoke, onPlayerMoved, onActDone, minute, day, view };
 }
 
 export function addSow(w: World, addEnt: (w: World, kind: string, props: Record<string, unknown>, id?: string) => unknown, mapId: string, x: number, y: number): void {

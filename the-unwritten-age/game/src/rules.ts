@@ -26,7 +26,8 @@ import { delivered, overdraw, planWorking, REFINE_AFTER, tendency, VERBS, WORK_F
 import type { Overdraw, WorkForm, WorkingPlan, WorkVerb } from "./magic.ts";
 import { canFight, harm, testResolve } from "./combat.ts";
 import { folkOf } from "./folk.ts";
-import { holderOf, newOffices, officeOf, succession } from "./offices.ts";
+import { fillOpenOffices, holderOf, newOffices, officeOf, succession } from "./offices.ts";
+import { installTheft, refusal } from "./theft.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
@@ -68,6 +69,8 @@ export interface Player extends Actor {
   /** day a healer last tended a sickness */
   tended?: number;
   sickDays?: number;
+  /** the keeper who has caught the player out, while the reckoning is open (theft.ts) */
+  reckoning?: string | null;
   /** what the character knows, in stages (SYS-KNOW) */
   facts?: Record<string, Fact>;
   /** a sign in the sky last noted, waiting to be borne out */
@@ -221,6 +224,10 @@ export function upgrade(w: World): World {
   if (p && !p.facts) p.facts = startingFacts(w.core.now);
   const r = w.regions[REGION_ID_] as any;
   if (r && r.com && !r.com.offices) r.com.offices = newOffices();
+  if (r && r.com && r.com.offices && !r.com.offices.stall) {
+    r.com.offices.stall = newOffices().stall;
+    fillOpenOffices(w, Math.floor(w.core.now / DAY));
+  }
   if (r && !r.com) {
     r.com = newCommunity(w, REGION_ID_);
     r.com.offices = newOffices();
@@ -277,7 +284,8 @@ export function createGame(): Game {
   const contracts = new Contracts(engine);
   installEffects(engine);
   const map = (w: World) => w.maps[MAP_ID] as GridMap;
-  const enc = installEncounters(engine, space, MAP_ID);
+  let theft: ReturnType<typeof installTheft> | null = null;
+  const enc = installEncounters(engine, space, MAP_ID, (w, id, how) => theft?.fightEnded(w, id, how));
   const folk = installPeople(engine, space);
   /** Whoever keeps the forge now, if not the player. */
   const smith = (w: World) => holderOf(w, "smith");
@@ -303,6 +311,7 @@ export function createGame(): Game {
     if (a.kind === "player") return playerReady(w, a as Player, ctx);
     if (a.kind !== "npc") return;
     if (a.dead) return; // the dead keep no schedule
+    if (a.held) return space.begin(w, a, "idle", MINUTE); // in the middle of a reckoning or a fight
     const def = NPCS.find((n) => n.id === a.id);
     const n = ((a.n as number) ?? 0) + 1;
     a.n = n;
@@ -453,6 +462,7 @@ export function createGame(): Game {
     const p = player(w);
     return p.pending ? "decide-first" : p.act && p.act.k !== "move" ? "busy" : null;
   };
+  theft = installTheft(engine, space, { player: (w) => player(w) as any, free, begin: enc.begin });
 
   engine.command("work", {
     validate: (w) => free(w) ?? (!near(player(w), 14, 3, 1) ? "not-at-forge" : ownForge(w) ? "you-are-the-master-here" : forgeShut(w) ?? (calendar(w.core.now).slot === "night" ? "forge-is-cold" : player(w).fatigue >= 90 ? "too-tired" : null)),
@@ -587,7 +597,7 @@ export function createGame(): Game {
   // ----- the market stall: prices come from the region's stock (SYS-ECON §2) -----
   const atStall = (w: World): string | null => {
     const slot = calendar(w.core.now).slot;
-    return !near(player(w), 16, 9, 1) ? "not-at-the-stall" : slot === "night" || slot === "evening" ? "the-stall-is-shut" : null;
+    return !near(player(w), 16, 9, 1) ? "not-at-the-stall" : slot === "night" || slot === "evening" ? "the-stall-is-shut" : refusal(w);
   };
   const spare = (w: World, form: string) => spareItem(player(w), form);
   engine.command("buy", {
@@ -1156,6 +1166,7 @@ export function createGame(): Game {
   recurring(engine, "regen", MINUTE, (w, _id, index, ctx) => {
     const p = player(w);
     enc.minute(w, ctx);
+    theft?.minute(w, ctx);
     const resting = !!p.activity && p.activity.kind === "rest";
     // Strain mends slowly, faster at rest; nothing comes back into the reserve until it has.
     if ((p.strain ?? 0) > 0) {
@@ -1226,6 +1237,7 @@ export function newWorld(seed: number): World {
   (w.regions[REGION_ID_] as any).com.offices = newOffices();
   schedule(w, DAY + 6 * HOUR, "dawn", "world");
   addFolk(w);
+  fillOpenOffices(w, 0);
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
   say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;

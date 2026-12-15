@@ -113,6 +113,7 @@ Authority is legitimacy plus capacity (`institutions.md` §1). People obey becau
 ## Prototype scope
 
 - **P1:** ownership and theft as deeds with witnesses; local reputes; no courts (a caught thief is confronted by the owner: compensation, shaming, or a fight).
+  - **Built (2026-12-15, `game/src/theft.ts`, DEC-0039):** theft from the crossroads stall; witnesses by keyed draw; the keeper of the stall as an office; seen or told, the keeper confronts; pay, deny (doubt, shaming or a fight) or fight; shaming, beating and killing as remembered deeds that feed repute.
 - **P2:** the Compact's law set for the Sallow Weir; witnesses, evidence, reporting and suspicion; the Reeve's court with compensation, fines and outlawry; the laws on drawing, exchanges and reading; sanctuary.
 - **P3:** investigation as a player activity; Trace-reading as evidence; other civilizations' law sets; changing a law through the moot.
 

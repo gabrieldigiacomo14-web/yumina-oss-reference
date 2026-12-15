@@ -17,6 +17,7 @@ import { GOOD, GOODS, isMarketDay, money, quote, region } from "./market.ts";
 import { journalOf, showOdds, stageOf } from "./knowledge.ts";
 import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
 import { holderOf, officeOf } from "./offices.ts";
+import { keeperOf } from "./theft.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -239,6 +240,9 @@ export default function App() {
 
   let panel: any = null;
   const fv = st.game.fightView(w);
+  const fe = p.fight ? (w.ents[p.fight.foe] as any) : null;
+  const beast = !fe || fe.kind === "beast";
+  const foeStage = beast ? stageOf(p, "sp.fen-boar") : 2; // people are known well enough to judge roughly
   if (p.pending === "dead") {
     panel = (
       <div style={S.card}>
@@ -254,14 +258,15 @@ export default function App() {
       <div style={S.card}>
         <div style={S.h}>{fv.foeName} · {fv.foeLooks}</div>
         <div>You: {fv.you}.</div>
-        <div style={S.dim}>If you guard, her strike: {showOdds(fv.guardOdds, stageOf(p, "sp.fen-boar"))}</div>
-        <div style={S.dim}>If you strike: {showOdds(fv.strikeOdds, stageOf(p, "sp.fen-boar"))}</div>
-        <div style={S.dim}>Backing away takes two seconds to get clear of her ground. She will strike as you go.</div>
+        <div style={S.dim}>If you guard, {beast ? "her" : "their"} strike: {showOdds(fv.guardOdds, foeStage)}</div>
+        <div style={S.dim}>If you strike: {showOdds(fv.strikeOdds, foeStage)}</div>
+        <div style={S.dim}>{beast ? "Backing away takes two seconds to get clear of her ground. She will strike as you go." : "Backing away takes two seconds to get out of reach; they will strike as you go. Yielding ends it at once: they take what is owed, and say so to everyone."}</div>
         {busy ? <div style={S.hint}>…</div> : (
           <div style={S.bar}>
             {btn("Guard", () => exec({ type: "fight", choice: "guard" }))}
             {btn("Strike", () => exec({ type: "fight", choice: "strike" }))}
             {btn("Back away", () => exec({ type: "fight", choice: "back" }))}
+            {fv.options.includes("yield") ? btn("Yield", () => exec({ type: "fight", choice: "yield" })) : null}
           </div>
         )}
       </div>
@@ -279,6 +284,22 @@ export default function App() {
         <div style={S.bar}>
           {btn("Accept", () => exec({ type: "contract.accept", id: offered.id }))}
           {btn("Decline", () => exec({ type: "contract.decline", id: offered.id }))}
+        </div>
+      </div>
+    );
+  } else if (p.pending === "reckoning" && p.reckoning && w.ents[p.reckoning]) {
+    const n = w.ents[p.reckoning] as any;
+    const g = n.grudge;
+    const cost = g ? ((p.inv[g.good] ?? 0) > 0 ? g.owed : 2 * g.owed) : 0;
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>{n.name} has caught you out</div>
+        <div>{g && (p.inv[g.good] ?? 0) > 0 ? `Put the ${GOOD[g.good].name} back and pay its price, ${money(cost)}.` : `The ${g ? GOOD[g.good].name : "good"} is gone: pay twice its price, ${money(cost)}.`} You have {money(p.coins)}.</div>
+        <div style={S.dim}>{g && g.saw ? "They saw it with their own eyes." : "Someone told them; they did not see it themselves."} Deny it, and they may shout it to the lane, or come at you. Fight, and it is a fight.</div>
+        <div style={S.bar}>
+          {p.coins >= cost ? btn("Pay", () => exec({ type: "reckon", choice: "pay" })) : null}
+          {btn("Deny it", () => exec({ type: "reckon", choice: "deny" }))}
+          {btn("Fight", () => exec({ type: "reckon", choice: "fight" }))}
         </div>
       </div>
     );
@@ -320,10 +341,13 @@ export default function App() {
     );
   } else if (stall && nearTo(16, 9)) {
     const day = Math.floor(w.core.now / 864000);
+    const keeper = keeperOf(w) as any;
+    const near = (e: any, r: number) => Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= r;
     panel = (
       <div style={S.card}>
         <div style={S.h}>The crossroads stall {isMarketDay(day) ? "· market day" : ""}</div>
-        <div style={S.dim}>You have {money(p.coins)}. Prices follow what the valley holds.</div>
+        <div style={S.dim}>You have {money(p.coins)}. Prices follow what the valley holds.{keeper ? ` ${keeper.name} keeps the stall${near(keeper, 6) ? " and is watching the crossroads" : ", and is not here"}.` : " Nobody keeps the stall now; the dealers' boy comes at market."}</div>
+        {keeper && (keeper.refuses ?? 0) > w.core.now ? <div style={S.hint}>{keeper.name.split(" ")[0]} will not deal with you.</div> : null}
         {GOODS.map((g) => {
           const q = quote(w, g.id, day);
           const isItem = !!ITEM_GOODS[g.id];
@@ -334,6 +358,7 @@ export default function App() {
               <span style={S.grow}>{g.name}{have ? (isItem ? " (you have one to spare)" : ` (you have ${have})`) : ""}</span>
               {btn(`Buy ${money(q.buy)}`, () => exec({ type: "buy", good: g.id }), "b" + g.id)}
               {have > 0 && q.sell > 0 ? btn(`Sell ${money(q.sell)}`, () => exec({ type: "sell", good: g.id }), "s" + g.id) : null}
+              {!isItem ? btn("Pocket one", () => exec({ type: "steal", good: g.id }), "t" + g.id) : null}
             </div>
           );
         })}

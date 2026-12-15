@@ -205,7 +205,7 @@ The lesson the game intends: the rootings and the wallow thirty tiles back were 
 ## Prototype scope
 
 - **P0:** none.
-- **P1:** (rules module and calibration tests done: strikes, wounds, bleeding, shock, morale, a whole-fight simulator) encounter clock on the map; strike/guard/step/quick/heavy; Evade/Parry/Block; three weapon types, bow; four coverings; zones and wound records with bleeding, pain and healing; Stamina; morale and surrender; talk and flee; the fen boar, wolf and one human opponent; odds panel. Target: the worked example reproduces its outcome distribution within ±5 points.
+- **P1:** (rules module and calibration tests done: strikes, wounds, bleeding, shock, morale, a whole-fight simulator) encounter clock on the map; strike/guard/step/quick/heavy; Evade/Parry/Block; three weapon types, bow; four coverings; zones and wound records with bleeding, pain and healing; Stamina; morale and surrender; talk and flee; the fen boar, wolf and one human opponent; odds panel. Target: the worked example reproduces its outcome distribution within ±5 points. **Built so far (DEC-0039):** a person as an opponent (the stall keeper, who yields instead of fleeing; the player may yield too); a serious crushing blow to the head is a shock test; pain of 90 or more downs a fighter. The wolf waits for a map with its habitat.
 - **Later:** grappling detail, mounted combat, formations, siege, the aggregated battle model.
 
 ## Interactions

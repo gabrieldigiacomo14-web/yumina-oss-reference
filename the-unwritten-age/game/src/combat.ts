@@ -143,11 +143,13 @@ export function strike(w: World, a: Fighter, d: Fighter, s: Situation = {}): Str
     d.pain = Math.min(100, d.pain + PAIN[sev]);
     if (sev >= 5 && VITAL[zi]) d.dead = true;
     else if (sev >= 5) d.down = true; // a maimed limb
-    else if (sev === 4) {
-      // Shock: a grave wound may end a fighter's part in the fight without killing them.
+    else if (sev === 4 || (sev === 3 && zone === "head" && a.weapon.type === "crush")) {
+      // Shock: a grave wound, or a hard blow to the head, may end a fighter's part in the fight without killing them.
       const shock = resolveCheck(w, { stream: "shock", actor: d.id, verb: "shock", target: "w" + d.wounds.length, base: Math.trunc((d.wil + d.vit) / 2) - 45, window: 0 });
       if (shock.band <= 1) d.down = true;
     }
+    // Enough hurt, all at once, and the body stops answering: down, though nothing single was grave.
+    if (d.pain >= 90) d.down = true;
   }
   const words = ["", "a graze", "a light wound", "a serious wound", "a grave wound", "a mortal wound"];
   const text = sev === 0 ? `${a.name} hits ${d.name}'s ${zone}; it does not get through.` : `${a.name} hits ${d.name}'s ${zone}: ${words[sev]}.`;
@@ -282,6 +284,17 @@ export const SPEAR: Weapon = { name: "spear", force: 14, type: "pierce", ticks: 
 export const TUSKS: Weapon = { name: "tusks", force: 14, type: "pierce", ticks: 15, charge: 140 };
 export const PADDED_JACK = { cut: 5, pierce: 3, crush: 5 };
 export const BOAR_HIDE = { cut: 6, pierce: 5, crush: 6 };
+
+export const CUDGEL: Weapon = { name: "cudgel", force: 9, type: "crush", ticks: 14 };
+export const EVERYDAY_CLOTHES = { cut: 1, pierce: 1, crush: 2 };
+
+/**
+ * An ordinary grown person in a brawl: a stick or bare hands, working clothes, and no training.
+ * Courage (a trait, -100..100) sets how long they stand; nobody ordinary fights to the death.
+ */
+export function townBody(id: string, name: string, courage: number, armed: boolean = true): Fighter {
+  return fighter({ id, name, attack: 28, defence: 22, str: 55, agi: 50, vit: 55, size: 100, weapon: armed ? CUDGEL : { name: "fists", force: 4, type: "crush", ticks: 10 }, cover: EVERYDAY_CLOTHES, resolve: 50 + Math.trunc(courage / 4) });
+}
 
 export function fenBoarSow(id: string = "sow"): Fighter {
   return fighter({ id, name: "the sow", attack: 30, defence: 20, str: 70, agi: 55, vit: 65, size: 150, weapon: TUSKS, cover: BOAR_HIDE, resolve: 80 });
