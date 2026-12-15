@@ -16,6 +16,7 @@ import { money, region } from "./market.ts";
 import { deed } from "./people.ts";
 import type { Person } from "./people.ts";
 import { householdOf } from "./folk.ts";
+import { checkWords, wordsBonus } from "./voice.ts";
 
 /** The player's bed in the east-end lodging. */
 export const BED: [number, number] = [7, 18];
@@ -122,6 +123,7 @@ export function installNight(engine: Engine, space: Space, o: { player: (w: Worl
     validate: (w, c) => {
       const p = o.player(w);
       if (p.pending !== "intruder" || !p.intruder || !w.ents[p.intruder.id]) return "no-one-there";
+      if (c.words !== undefined && !checkWords(c.words)) return "bad-words";
       return ["talk", "seize", "let-go", "shout"].includes(c.choice) ? null : "unknown-choice";
     },
     apply: (w, c, ctx) => {
@@ -131,7 +133,7 @@ export function installNight(engine: Engine, space: Space, o: { player: (w: Worl
       const day = Math.floor(w.core.now / DAY);
       const h = householdOf(com, n.hh!);
       if (c.choice === "talk") {
-        const r = resolveCheck(w, { stream: "talk", actor: p.id, verb: "talk-night", target: n.id, base: (p.skills.persuasion ?? 0) + attrMod(p as any, "persuasion") - 20 + Math.trunc(n.rel.aff / 5) + Math.trunc((n.traits.candour ?? 0) / 10), window: 0 });
+        const r = resolveCheck(w, { stream: "talk", actor: p.id, verb: "talk-night", target: n.id, base: (p.skills.persuasion ?? 0) + attrMod(p as any, "persuasion") - 20 + Math.trunc(n.rel.aff / 5) + Math.trunc((n.traits.candour ?? 0) / 10) + wordsBonus(checkWords(c.words), n.traits), window: 0 });
         learn(w, p as any, "persuasion", { difficulty: 20, parts100: 40, band: r.band });
         if (r.band >= 3) {
           putBack(w);

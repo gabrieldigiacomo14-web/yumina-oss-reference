@@ -23,6 +23,7 @@ import { changerCut, FARE, neighbour, PORT_SPREAD, trade, TRADED } from "./trade
 import { LEVY } from "./moot.ts";
 import { PORT_MAP, portHolder } from "./port.ts";
 import { HOLLIN_GATE, HOLT_GATE, HOLT_MAP } from "./holt.ts";
+import { checkWords, CHRONICLER, JUDGE, judgeInput } from "./voice.ts";
 import { FIT_COST, FIT_HOURS, LEAVE, SHOP_ANVIL, SHOP_RENT } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn } from "./festivals.ts";
 import { CHAPTERS } from "./origins.ts";
@@ -77,6 +78,7 @@ export default function App() {
   const [spell, setSpell] = React.useState(null as null | { verb: string; form: string; n: number; x?: number; y?: number; store?: boolean });
   const [talkTo, setTalkTo] = React.useState(null as string | null);
   const [notice, setNotice] = React.useState("" as string);
+  const [said, setSaid] = React.useState("");
   const refresh = () => setTick((n: number) => n + 1);
 
   // ----- load once; reload if the platform replaced our state (revert, branch, restore) -----
@@ -135,6 +137,37 @@ export default function App() {
     refresh();
     return r;
   }
+  /**
+   * A talk with the player's own words (DEC-0065): the declared judge reads them and answers checked
+   * fields, which go to the engine with the command. No AI, a refusal or a failure: the plain command.
+   */
+  async function talk(cmd: any, n: any, situation: string) {
+    const s = ref.current;
+    const text = said.trim();
+    setSaid("");
+    if (!text || !s.api || typeof s.api.callAi !== "function") return exec(cmd);
+    setNotice("…");
+    let res: any = null;
+    try {
+      res = await s.api.callAi(JUDGE, judgeInput(s.w, n, situation, text));
+    } catch {
+      res = null;
+    }
+    const words = res && !res.fallback && res.fields ? checkWords({ approach: res.fields.approach, fit: res.fields.fit }) : null;
+    const r = exec(words ? { ...cmd, words } : cmd);
+    if (r.ok && words && typeof res.fields.gist === "string" && res.fields.gist) setNotice(`${n.name.split(" ")[0]} hears: ${String(res.fields.gist).slice(0, 120)}`);
+    return r;
+  }
+  /** At the end of days lived plainly, the declared Chronicler may write a journal line from the summary. */
+  function chronicle(summary: string) {
+    const s = ref.current;
+    if (!s.api || typeof s.api.callAi !== "function" || !summary) return;
+    Promise.resolve(s.api.callAi(CHRONICLER, { days: summary.slice(0, 1200) }))
+      .then((res: any) => {
+        if (res && !res.fallback && typeof res.text === "string" && res.text.trim()) exec({ type: "diary", text: res.text.trim().slice(0, 800) });
+      })
+      .catch(() => {});
+  }
   function restart() {
     const s = ref.current;
     s.w = newWorld(fnv1a(String(s.api.sessionId || "local") + ":" + s.w.core.done));
@@ -180,6 +213,7 @@ export default function App() {
         if (r.halt && p.routine && r.halt.reason === "activity-ended") s.clock = s.w.core.now;
         else if (r.halt) {
           if (player(s.w).routine && r.halt.reason !== "leap-done") s.game.engine.exec(s.w, { type: "leap", stop: true });
+          if (r.halt.reason === "leap-done") chronicle(String(s.w.log.filter((e: any) => e.k === "say").slice(-1)[0]?.d ?? ""));
           s.clock = s.w.core.now;
           s.mode = "stop";
           setMode("stop");
@@ -252,7 +286,7 @@ export default function App() {
   const onQuay = p.map === PORT_MAP;
   const offered = Object.values(w.contracts).find((c) => (c as Contract).state === "offered") as Contract | undefined;
   const active = Object.values(w.contracts).filter((c) => (c as Contract).state === "active") as Contract[];
-  const lines = w.log.filter((e) => e.k === "say").slice(-7);
+  const lines = w.log.filter((e) => e.k === "say" || e.k === "diary").slice(-7);
   const btn = (label: string, on: () => void, key?: string, lit?: boolean) => (
     <button key={key ?? label} style={lit ? S.btnOn : S.btn} onClick={on}>
       {label}
@@ -264,6 +298,10 @@ export default function App() {
   const fv = st.game.fightView(w);
   const fe = p.fight ? (w.ents[p.fight.foe] as any) : null;
   const beast = !fe || fe.kind === "beast";
+  // The player's own words for a talk (DEC-0065): weighed by the declared judge where the platform offers one.
+  const wordsBox = st.api && typeof st.api.callAi === "function" ? (
+    <input value={said} onChange={(e: any) => setSaid(e.target.value)} maxLength={400} placeholder="Your own words (optional)" style={{ width: "100%", boxSizing: "border-box", margin: "6px 0", padding: "6px", background: "#1c1c1c", color: "#ddd", border: "1px solid #444", borderRadius: 4 }} />
+  ) : null;
   const foeStage = beast ? stageOf(p, speciesOf(fe ?? {}).fact) : 2;
   const her = fe?.foe === "wolf" ? "its" : "her"; // people are known well enough to judge roughly
   if (p.pending === "dead") {
@@ -281,6 +319,7 @@ export default function App() {
       <div style={S.card}>
         <div style={S.h}>{fv.foeName} · {fv.foeLooks}</div>
         <div>You: {fv.you}.</div>
+        {!beast && !busy ? wordsBox : null}
         <div style={S.dim}>If you guard, {beast ? her : "their"} strike: {showOdds(fv.guardOdds, foeStage)}</div>
         <div style={S.dim}>If you strike: {showOdds(fv.strikeOdds, foeStage)}</div>
         <div style={S.dim}>{beast ? (fe?.foe === "wolf" ? "Backing away, face to it, takes two seconds. It will snap at you as you go." : "Backing away takes two seconds to get clear of her ground. She will strike as you go.") : (fe?.intruding ? "Backing away or yielding lets them go with what they took. Talking takes longer than a blow, and they keep swinging meanwhile." : "Backing away takes two seconds to get out of reach; they will strike as you go. Talking takes longer than a blow. Yielding ends it at once: they take what is owed, and say so to everyone.")}</div>
@@ -289,7 +328,7 @@ export default function App() {
             {btn("Guard", () => exec({ type: "fight", choice: "guard" }))}
             {btn("Strike", () => exec({ type: "fight", choice: "strike" }))}
             {btn("Back away", () => exec({ type: "fight", choice: "back" }))}
-            {fv.options.includes("talk") ? btn("Talk them down", () => exec({ type: "fight", choice: "talk" })) : null}
+            {fv.options.includes("talk") ? btn("Talk them down", () => talk({ type: "fight", choice: "talk" }, fe, fe?.intruding ? "A fight in the dark of your room with someone you caught stealing from you. You are trying to talk them out of it." : "A brawl in the lane. You are trying to talk them out of fighting.")) : null}
             {fv.options.includes("yield") ? btn("Yield", () => exec({ type: "fight", choice: "yield" })) : null}
           </div>
         )}
@@ -317,9 +356,10 @@ export default function App() {
       <div style={S.card}>
         <div style={S.h}>{n.name}, in your room in the night</div>
         <div>{`They have ${p.intruder.coins ? money(p.intruder.coins) + " of yours" : "nothing yet"}${p.intruder.bread ? " and your bread" : ""}.`}</div>
+        {wordsBox}
         <div style={S.dim}>Talk, and they may put it back and say why they came. Take hold of them, and it is a fight with someone who only wants to get away. Let them go, and they go with it. Shout, and the lane wakes: they may drop it, and everyone will know who.</div>
         <div style={S.bar}>
-          {btn("Talk", () => exec({ type: "intruder", choice: "talk" }))}
+          {btn("Talk", () => talk({ type: "intruder", choice: "talk" }, n, "You woke in the night to find them in your room with your purse in their hand. You are trying to talk them into putting it back."))}
           {btn("Take hold of them", () => exec({ type: "intruder", choice: "seize" }))}
           {btn("Let them go", () => exec({ type: "intruder", choice: "let-go" }))}
           {btn("Shout", () => exec({ type: "intruder", choice: "shout" }))}
@@ -723,7 +763,7 @@ export default function App() {
         {lines.map((e, i) => (
           <div key={e.t + "-" + i} style={i === lines.length - 1 ? undefined : S.dim}>
             <span style={S.dim}>{hhmm(e.t)} </span>
-            {String(e.d)}
+            {e.k === "diary" ? <i>{String(e.d)}</i> : String(e.d)}
           </div>
         ))}
         {notice ? <div style={S.warn}>({notice})</div> : null}

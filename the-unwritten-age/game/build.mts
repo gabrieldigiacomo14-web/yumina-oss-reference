@@ -2,12 +2,13 @@
 // Run from game/: ../tools/node_modules/.bin/tsx build.mts
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { bundle, cardBytes, collect } from "../tools/bundle.mts";
+import { AI_WORLDBOOKS } from "./src/ai-cards.ts";
 
 /** Card file layout: index.tsx and the game files at the root, the engine under uwe/. */
 export function cardFiles(): Record<string, string> {
   const files: Record<string, string> = {};
   collect("../uwe/src", "uwe/", files, (n) => n !== "index.ts");
-  const game = collect("src", "", {}, (n) => n !== "stability.ts"); // the headless run is a development tool
+  const game = collect("src", "", {}, (n) => n !== "stability.ts" && n !== "ai-cards.ts"); // the headless run is a development tool; the AIs live on the card
   for (const [name, src] of Object.entries(game)) files[name] = src.replaceAll('"../../uwe/src/', '"./uwe/');
   return files;
 }
@@ -61,7 +62,7 @@ export function buildCard() {
     ],
     rules: [],
     reactions: [],
-    worldbooks: [],
+    worldbooks: AI_WORLDBOOKS,
     replyRules: [],
     rootComponent: { id: "7d0b6c1e-5a3f-4c1b-9a59-0e6f2a7c1001", name: "The Unwritten Age P0", entryFile: "index.tsx", files, updatedAt: "2026-12-15T00:00:00Z" },
     components: [],

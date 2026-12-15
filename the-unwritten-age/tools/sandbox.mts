@@ -17,6 +17,8 @@ export interface RunOptions {
   mount?: boolean;
   /** Variables the stand-in useYumina() starts with (a saved game). */
   variables?: Record<string, unknown>;
+  /** A stand-in for api.callAi: the answer each declared AI gives, by name. Absent: callAi is not offered. */
+  ai?: Record<string, unknown>;
 }
 
 export async function runInSandbox(code: string, opts: RunOptions): Promise<any> {
@@ -38,6 +40,8 @@ export async function runInSandbox(code: string, opts: RunOptions): Promise<any>
         // A stand-in for Yumina's host: keeps variables, records every save request.
         const host = globalThis.__host = { variables: ev.data.variables || {}, saves: [], sessionId: 'local-test' };
         const api = { get variables() { return host.variables; }, sessionId: host.sessionId, patchVariables: async (v) => { host.saves.push({ keys: Object.keys(v), bytes: JSON.stringify(v).length }); host.variables = Object.assign({}, host.variables, JSON.parse(JSON.stringify(v))); }, sendMessage() {}, showToast() {} };
+        host.aiCalls = [];
+        if (ev.data.ai) api.callAi = async (name, input) => { host.aiCalls.push({ name, input }); return ev.data.ai[name] ?? null; };
         const App = new Function('React','useYumina', ev.data.code)(React, () => api);
         ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
         await new Promise(r => setTimeout(r, 300));
@@ -55,16 +59,16 @@ export async function runInSandbox(code: string, opts: RunOptions): Promise<any>
   await page.setContent(`<style>html,body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><iframe id="f" sandbox="allow-scripts allow-forms"></iframe>`);
   const result = await Promise.race([
     page.evaluate(
-      ({ inner, code, call, args, mount, variables }: any) =>
+      ({ inner, code, call, args, mount, variables, ai }: any) =>
         new Promise((resolve) => {
           const f = document.getElementById("f") as HTMLIFrameElement;
           window.addEventListener("message", (ev) => {
-            if (ev.data === "ready") f.contentWindow!.postMessage({ code, call, args, mount, variables }, "*");
+            if (ev.data === "ready") f.contentWindow!.postMessage({ code, call, args, mount, variables, ai }, "*");
             else if (ev.data && "result" in ev.data) resolve(ev.data.result);
           });
           f.srcdoc = inner;
         }),
-      { inner, code, call: opts.call, args: opts.args, mount: !!opts.mount, variables: opts.variables },
+      { inner, code, call: opts.call, args: opts.args, mount: !!opts.mount, variables: opts.variables, ai: opts.ai },
     ),
     new Promise((r) => setTimeout(() => r({ error: "timeout" }), opts.timeoutMs ?? 120000)),
   ]);

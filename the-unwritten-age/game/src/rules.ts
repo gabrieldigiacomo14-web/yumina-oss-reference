@@ -89,6 +89,8 @@ export interface Player extends Actor {
   shownDay?: number;
   /** days being lived plainly while the world runs fast (DEC-0064) */
   routine?: Routine | null;
+  /** the Chronicler's journal lines, the latest forty */
+  diary?: { t: number; text: string }[];
   cold?: number;
   wet?: number;
   exposed?: number;
@@ -1564,6 +1566,15 @@ export function createGame(): Game {
     }
   });
 
+  // A journal line written by the declared Chronicler (DEC-0065): words only, kept, with no effect on the world.
+  engine.command("diary", {
+    validate: (w, c) => (typeof c.text !== "string" || !c.text.trim() ? "nothing-to-write" : c.text.length > 800 ? "too-long" : null),
+    apply: (w, c) => {
+      const p = player(w);
+      p.diary = [...(p.diary ?? []), { t: w.core.now, text: c.text.trim() }].slice(-40);
+      logEvent(w, "diary", c.text.trim());
+    },
+  });
   engine.command("halt-activity", {
     validate: (w) => (player(w).activity ? null : "no-activity"),
     apply: (w) => {

@@ -13,6 +13,7 @@ import { resolveCheck, worldDraw } from "../../uwe/src/resolve.ts";
 import { burdened, FISTS, FORMS, MATERIALS, weaponOf, zoneCover } from "./items.ts";
 import type { Item } from "./items.ts";
 import { observe } from "./knowledge.ts";
+import { checkWords, wordsBonus } from "./voice.ts";
 import { money } from "./market.ts";
 
 export const HEDGE_KNIFE: Weapon = { name: "hedge-knife", force: 8, type: "cut", ticks: 12 };
@@ -362,6 +363,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       const p = P(w);
       if (!p.fight || p.pending !== "fight") return "no-fight";
       if (p.act) return "busy";
+      if (c.words !== undefined && !checkWords(c.words)) return "bad-words";
       if (c.choice === "yield" || c.choice === "talk") return foeOf(w)?.kind === "beast" ? (c.choice === "talk" ? "a-beast-does-not-listen" : "a-beast-takes-no-surrender") : null;
       return ["guard", "strike", "back"].includes(c.choice) ? null : "unknown-choice";
     },
@@ -375,7 +377,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       // Talking a person down (DEC-0063): words take longer than a blow, and the other side keeps swinging meanwhile.
       if (c.choice === "talk") {
         me.defended = 0;
-        return space.begin(w, p, "fight", 25, { choice: "talk" });
+        return space.begin(w, p, "fight", 25, { choice: "talk", words: checkWords(c.words) });
       }
       if (c.choice === "guard") {
         me.guarding = true;
@@ -411,7 +413,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       if (r.severity >= 2 && !her.dead && !her.down) testResolve(w, her, 10 * r.severity + (her.blood < 70 ? 15 : 0), "wound" + her.wounds.length);
       if (!canFight(her)) return foeOut(w, ctx, foe);
     } else if (act.choice === "talk") {
-      const r = resolveCheck(w, { stream: "talk", actor: p.id, verb: "talk-down", target: foe.id, base: talkDownBase(p, foe as any), window: 0 });
+      const r = resolveCheck(w, { stream: "talk", actor: p.id, verb: "talk-down", target: foe.id, base: talkDownBase(p, foe as any) + wordsBonus((act as any).words ?? null, (foe as any).traits), window: 0 });
       learn(w, p as any, "persuasion", { difficulty: 30, parts100: 40, band: r.band });
       const n = foe.name.split(" ")[0];
       if (r.band >= 3) return end(w, `"Enough," you say, low and steady, and keep saying it. ${n} hears it at last. The hands come down.`, ctx, "talked");
