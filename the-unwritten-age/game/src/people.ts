@@ -38,6 +38,8 @@ export interface Person extends Actor {
   born?: number;
   sick?: boolean;
   dead?: boolean;
+  /** an office held (offices.ts) */
+  office?: string;
   /** for people promoted from a household: which one, and which member (folk.ts) */
   hh?: string;
   serial?: number;
@@ -194,7 +196,7 @@ export function topicsFor(w: World, n: Person): Topic[] {
     { id: "hopes", label: "What they want" },
     { id: "news", label: "News" },
   ];
-  if (n.id === "mira") t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" }, { id: "weather", label: "Reading the sky" });
+  if (n.heals) t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" }, { id: "weather", label: "Reading the sky" });
   if (n.id === "wynn") t.push({ id: "stone", label: "The Leaning Stone" });
   if (n.mem.length > 1) t.push({ id: "you", label: "What they make of you" });
   return t;
@@ -303,7 +305,7 @@ export function installPeople(engine: Engine, space: Space) {
         told("sp.fen-boar", 2);
         told("place.wallow", 2);
       } else if (c.topic === "prices" && text.includes("arket day")) told("custom.market-day", 2);
-      else if (c.topic === "work" && n.id === "dorn" && n.rel.fam >= 10 && !n.sick) told("method.forging", 2);
+      else if (c.topic === "work" && n.lends && n.rel.fam >= 10 && !n.sick) told("method.forging", 2);
       else if (c.topic === "weather" && n.rel.fam >= 8) for (const k of ["storm", "snow", "frost"]) told("sign." + k, 2);
       p.path = [];
       space.begin(w, p, "talk", 2 * MINUTE);
@@ -339,7 +341,7 @@ export function installPeople(engine: Engine, space: Space) {
         deed(w, n, "asked-much");
         return void say(w, `${n.name}'s face closes. "You take a deal on yourself."`);
       }
-      if (r.band === 1) return void say(w, `${n.name} shakes ${n.id === "dorn" ? "his" : "her"} head. "Not yet. I hardly know what you are."`);
+      if (r.band === 1) return void say(w, `${n.name} shakes their head. "Not yet. I hardly know what you are."`);
       if (q.id === "teach") {
         const bonus = (r.band === 2 ? 10 : 20) + Math.trunc((n.teaching ?? 20) / 2);
         p.tutor = { skill: n.teaches!, bonus, until: w.core.now + (r.band === 4 ? 2 : 1) * DAY };
@@ -374,7 +376,7 @@ export function installPeople(engine: Engine, space: Space) {
       p.coins -= d.amount;
       p.debts = p.debts!.filter((x) => x !== d);
       deed(w, n, "repaid");
-      say(w, `You pay ${n.name} the ${money(d.amount)} you owed. ${n.id === "dorn" ? "He" : "She"} weighs the coins and you, and nods.`);
+      say(w, `You pay ${n.name} the ${money(d.amount)} you owed. They weigh the coins and you, and nod.`);
     },
   });
 

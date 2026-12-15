@@ -142,7 +142,7 @@ test("the named are mortal too: sickness keeps them abed and shuts the forge; de
   p.y = 4;
   run(g, w, 9 * HOUR);
   dorn.sick = true;
-  assert.equal(g.engine.exec(w, { type: "work" }).error, "dorn-is-ill-and-the-forge-is-cold");
+  assert.equal(g.engine.exec(w, { type: "work" }).error, "the-smith-is-ill-and-the-forge-is-cold");
   p.x = 16; // out of the doorway, so he can pass
   p.y = 2;
   run(g, w, 12 * HOUR);

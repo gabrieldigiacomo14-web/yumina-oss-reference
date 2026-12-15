@@ -127,7 +127,7 @@ test("making: a knife at Dorn's second anvil takes money, metal, an hour and two
     const w = newWorld(seed);
     const p = player(w);
     walk(g, w, 14, 4);
-    if (seed === 1) assert.equal(g.engine.exec(w, { type: "make", form: "knife", intent: "careful" }).error, "dorn-does-not-know-you");
+    if (seed === 1) assert.equal(g.engine.exec(w, { type: "make", form: "knife", intent: "careful" }).error, "the-smith-does-not-know-you");
     (w.ents.dorn as any).rel.fam = 10;
     p.coins = 40;
     const plan = makePlan(w, "knife", "careful");

@@ -48,4 +48,5 @@
 - P1 step 6 completed for Heat and Flow: composed workings, the general cost rule, refinement into techniques, overdraw, fire against beasts (DEC-0035). 63 tests pass (16 engine, 47 game); seven sandbox checks pass. Card rebuilt.
 - Consistency: forging times, fees and item values brought into line with the economy document's price list; long pieces are set aside and resumed.
 - People of eight households on a larger map, repute counted from memories, route finding with waits and place-changing (DEC-0036); a one-page pitch. 67 tests pass (16 engine, 51 game); seven sandbox checks pass. Card rebuilt.
+- Offices and succession for the forge and the healer's place, with wills and lost knowledge (DEC-0037). 71 tests pass (16 engine, 55 game); eight sandbox checks pass. Card rebuilt.
 - P1 step 6 in part: the Borrowing exchange and a taught Flow technique. 40 tests pass (15 engine, 25 game).

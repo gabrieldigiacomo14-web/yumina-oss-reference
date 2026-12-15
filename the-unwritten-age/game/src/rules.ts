@@ -26,6 +26,7 @@ import { delivered, overdraw, planWorking, REFINE_AFTER, tendency, VERBS, WORK_F
 import type { Overdraw, WorkForm, WorkingPlan, WorkVerb } from "./magic.ts";
 import { canFight, harm, testResolve } from "./combat.ts";
 import { folkOf } from "./folk.ts";
+import { holderOf, newOffices, officeOf, succession } from "./offices.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
@@ -216,8 +217,10 @@ export function upgrade(w: World): World {
   }
   if (p && !p.facts) p.facts = startingFacts(w.core.now);
   const r = w.regions[REGION_ID_] as any;
+  if (r && r.com && !r.com.offices) r.com.offices = newOffices();
   if (r && !r.com) {
     r.com = newCommunity(w, REGION_ID_);
+    r.com.offices = newOffices();
     schedule(w, (Math.floor(w.core.now / DAY) + 1) * DAY + 6 * HOUR, "dawn", "world");
     for (const n of NPCS) if (w.ents[n.id] && (w.ents[n.id] as any).born === undefined) (w.ents[n.id] as any).born = -(n.age * 360 + worldDraw(w, 360, "born", n.id));
   }
@@ -239,7 +242,7 @@ export function sellPrice(w: World, good: string): number {
 
 /** Market goods that are items rather than counted stock. */
 export const ITEM_GOODS: Record<string, string> = { knife: "knife", cloak: "cloak" };
-/** What Dorn's forge costs to use: two farthings the hour, for his fire, his charcoal and his tools. */
+/** What the forge costs a journeyman to use: two farthings the hour, for the fire, the charcoal and the tools. */
 export function forgeFee(parts: number): number {
   return Math.ceil(parts / 3);
 }
@@ -257,7 +260,8 @@ export function makePlan(w: World, form: string, intent: Intent): { parts: numbe
   const need = Math.max(0, metalFor(form) - (p.metal ?? 0));
   const usesBar = need > 0 && (p.inv.iron ?? 0) > 0;
   const metalCost = need > 0 && !usesBar ? Math.ceil((need * quote(w, "iron", Math.floor(w.core.now / DAY)).buy) / BAR_GRAMS) : 0;
-  return { parts, fee: forgeFee(parts), metal: metalFor(form), metalCost, usesBar, cap: qualityCap(skillOf(p, FORMS[form].make!.skill), intent), odds: odds(w, makeSpec(form, intent, p.itemSeq, 1)) };
+  const own = (w.regions[REGION_ID_] as any)?.com?.offices?.smith?.holder === "player";
+  return { parts, fee: own ? 0 : forgeFee(parts), metal: metalFor(form), metalCost, usesBar, cap: qualityCap(skillOf(p, FORMS[form].make!.skill), intent), odds: odds(w, makeSpec(form, intent, p.itemSeq, 1)) };
 }
 
 /** Forms the player can make at a forge. */
@@ -272,7 +276,21 @@ export function createGame(): Game {
   const map = (w: World) => w.maps[MAP_ID] as GridMap;
   const enc = installEncounters(engine, space, MAP_ID);
   const folk = installPeople(engine, space);
-  const dorn = (w: World) => w.ents.dorn as unknown as Person;
+  /** Whoever keeps the forge now, if not the player. */
+  const smith = (w: World) => holderOf(w, "smith");
+  const ownForge = (w: World) => officeOf(w, "smith")?.holder === "player";
+  /** Why the forge cannot be used, if it cannot. */
+  const forgeShut = (w: World): string | null => {
+    if (ownForge(w)) return null;
+    const s = smith(w);
+    return !s ? "the-forge-is-shut" : s.sick ? "the-smith-is-ill-and-the-forge-is-cold" : null;
+  };
+  /** The smith's short name, for the forge's lines. */
+  const sn = (w: World) => (smith(w)?.name ?? "The smith").split(" ")[0];
+  const credit = (w: World, kind: string) => {
+    const s = smith(w);
+    if (s) deed(w, s, kind);
+  };
   space.onEnter = (w, a, ctx) => {
     if (a.kind === "player") enc.onPlayerMoved(w, a as any, ctx);
   };
@@ -351,7 +369,7 @@ export function createGame(): Game {
       p.fatigue = Math.min(100, p.fatigue + 3);
       // Three ten-minute parts set by the master to suit the hand, under his eye (teacher +35).
       for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: (p.skills.smithing ?? 0) + 5, bonus: 35, certain: !!p.borrowed?.smithing });
-      say(w, `Half an hour at the bellows and the anvil. Dorn drops a farthing in your palm. (${act.done}/${act.parts})`);
+      say(w, `Half an hour at the bellows and the anvil. ${sn(w)} drops a farthing in your palm. (${act.done}/${act.parts})`);
       const day = Math.floor(w.core.now / DAY);
       if (act.done === 2 && worldDraw(w, 100, "bellows", day) < 60 && attemptsUsed(w, { actor: p.id, verb: "patch", target: "bellows", window: DAY }) === 0) {
         p.pending = "bellows";
@@ -360,7 +378,7 @@ export function createGame(): Game {
       }
       if (p.fatigue >= 90) {
         p.activity = null;
-        say(w, "Your arms are shaking. Dorn sends you off before you spoil the work.");
+        say(w, `Your arms are shaking. ${sn(w)} sends you off before you spoil the work.`);
         return ctx.halt("activity-ended");
       }
     } else if (act.kind === "make") {
@@ -397,7 +415,7 @@ export function createGame(): Game {
         say(w, `It is done: a ${QUALITY[q]} ${form.name}, your own work.`);
         observe(w, p, "method.forging", "piece" + p.itemSeq, 3, "tested");
         observe(w, p, "mat." + it.mats[0], "piece" + p.itemSeq, 3, "tested");
-        if (q >= 3) deed(w, dorn(w), "good-piece");
+        if (q >= 3) credit(w, "good-piece");
         return ctx.halt("activity-ended");
       }
       // Long pieces are the work of days: when the arms or the daylight give out, the piece waits on the anvil.
@@ -405,7 +423,7 @@ export function createGame(): Game {
       if (p.fatigue >= 90 || night) {
         p.unfinished = act;
         p.activity = null;
-        say(w, `${night ? "Dorn banks the fire for the night" : "Your arms give out"}. You set the half-made ${form.name} aside (${act.done} of ${act.parts} parts done).`);
+        say(w, `${night ? `${ownForge(w) ? "You bank" : sn(w) + " banks"} the fire for the night` : "Your arms give out"}. You set the half-made ${form.name} aside (${act.done} of ${act.parts} parts done).`);
         return ctx.halt("activity-ended");
       }
       return void space.begin(w, p, "make", 10 * MINUTE);
@@ -421,7 +439,7 @@ export function createGame(): Game {
     }
     if (act.done >= act.parts) {
       p.activity = null;
-      if (act.kind === "work") deed(w, dorn(w), "worked-shift");
+      if (act.kind === "work") credit(w, "worked-shift");
       say(w, act.kind === "work" ? "The shift is done." : "You get up.");
       return ctx.halt("activity-ended");
     }
@@ -434,7 +452,7 @@ export function createGame(): Game {
   };
 
   engine.command("work", {
-    validate: (w) => free(w) ?? (!near(player(w), 14, 3, 1) ? "not-at-forge" : dorn(w).dead ? "the-forge-is-shut" : dorn(w).sick ? "dorn-is-ill-and-the-forge-is-cold" : calendar(w.core.now).slot === "night" ? "forge-is-cold" : player(w).fatigue >= 90 ? "too-tired" : null),
+    validate: (w) => free(w) ?? (!near(player(w), 14, 3, 1) ? "not-at-forge" : ownForge(w) ? "you-are-the-master-here" : forgeShut(w) ?? (calendar(w.core.now).slot === "night" ? "forge-is-cold" : player(w).fatigue >= 90 ? "too-tired" : null)),
     apply: (w) => {
       const p = player(w);
       p.path = [];
@@ -488,7 +506,7 @@ export function createGame(): Game {
 
   // ----- making at the forge (SYS-ITEMS §5): a plan, certain preconditions, two uncertain operations -----
   const atForge = (w: World): string | null =>
-    !near(player(w), 14, 3, 1) ? "not-at-forge" : dorn(w).dead ? "the-forge-is-shut" : dorn(w).sick ? "dorn-is-ill-and-the-forge-is-cold" : calendar(w.core.now).slot === "night" ? "forge-is-cold" : dorn(w).rel.fam < 3 ? "dorn-does-not-know-you" : player(w).fatigue >= 90 ? "too-tired" : null;
+    !near(player(w), 14, 3, 1) ? "not-at-forge" : forgeShut(w) ?? (calendar(w.core.now).slot === "night" ? "forge-is-cold" : !ownForge(w) && smith(w)!.rel.fam < 3 ? "the-smith-does-not-know-you" : player(w).fatigue >= 90 ? "too-tired" : null);
   engine.command("make", {
     validate: (w, c) => {
       if (!FORGE_FORMS.includes(c.form) || !INTENTS[c.intent as Intent]) return "no-such-recipe";
@@ -507,7 +525,7 @@ export function createGame(): Game {
       p.metal = Math.max(0, (p.metal ?? 0) - plan.metal);
       p.path = [];
       p.activity = { kind: "make", parts: plan.parts, done: 0, form: c.form, intent: c.intent, worst: 4, serial: p.itemSeq };
-      say(w, `Dorn takes ${money(plan.fee + plan.metalCost)} for the fire${plan.metalCost ? " and the iron" : ""} and leaves you the second anvil. You begin a ${FORMS[c.form].name}, ${INTENTS[c.intent as Intent].name} work.`);
+      say(w, `${ownForge(w) ? "You stoke your own fire" : `${smith(w)!.name} takes ${money(plan.fee + plan.metalCost)} for the fire${plan.metalCost ? " and the iron" : ""} and leaves you the second anvil`}. You begin a ${FORMS[c.form].name}, ${INTENTS[c.intent as Intent].name} work.`);
       space.begin(w, p, "make", 10 * MINUTE);
     },
   });
@@ -543,8 +561,9 @@ export function createGame(): Game {
     apply: (w, c) => {
       const p = player(w);
       const it = itemOf(w, c.item)!;
-      p.coins -= forgeFee(mendParts(it));
-      region(w).purse += forgeFee(mendParts(it));
+      const fee = ownForge(w) ? 0 : forgeFee(mendParts(it));
+      p.coins -= fee;
+      region(w).purse += fee;
       p.path = [];
       space.begin(w, p, "mend", mendParts(it) * 10 * MINUTE, { item: it.id });
     },
@@ -627,8 +646,8 @@ export function createGame(): Game {
       } else if (com.wx.rain > 0) e.moist[i] = Math.max(e.moist[i], Math.min(45, com.wx.rain));
       else if (e.moist[i] > 0) e.moist[i] = Math.max(0, e.moist[i] - 15);
     }
-    const mira = w.ents.mira as unknown as Person | undefined;
-    const healer = !!mira && !mira.dead && !mira.sick;
+    const wise = holderOf(w, "healer");
+    const healer = !!wise && !wise.sick;
     healthDay(w, com, day, scarcity(GOOD.bread, r.stock.bread), healer);
     // People on the map who belong to a household are that household's members: its sickness and its deaths are theirs.
     for (const id in w.ents) {
@@ -648,7 +667,7 @@ export function createGame(): Game {
       const n = w.ents[def.id] as unknown as Person | undefined;
       if (!n || n.dead) continue;
       const band = bandOf("human", day - (n.born ?? -40 * 360));
-      const cond = { fever: day % 360 >= 120 && day % 360 < 270, healer: healer && def.id !== "mira" };
+      const cond = { fever: day % 360 >= 120 && day % 360 < 270, healer: healer && def.id !== wise?.id };
       const roll = worldDraw(w, 100000, "npc.day", def.id, day);
       let dead: string | null = null;
       if (n.sick) {
@@ -677,6 +696,7 @@ export function createGame(): Game {
       }
     }
   }
+  // (succession runs at the end of each daily event: see region.day below)
   // First light: what the day is like, and what the sky says of tomorrow (DEC-0019 rule 7).
   recurring(engine, "dawn", DAY, (w) => {
     const r = region(w);
@@ -698,6 +718,7 @@ export function createGame(): Game {
     enc.day(w);
     folk.day(w);
     regionDay(w, day);
+    if (region(w).com) succession(w, day, (k) => skillOf(player(w), k));
     // Wasting: weeks without food end a life (SYS-PROG §7). Signs come long before the end.
     const p = player(w);
     if (p.pending !== "dead") {
@@ -737,11 +758,11 @@ export function createGame(): Game {
       p.pending = null;
       learn(w, p, "smithing", { difficulty: BELLOWS.difficulty, band: r.band, certain: !!p.borrowed?.smithing });
       const head = `${BAND_WORDS[r.band]}. `;
-      if (r.band === 4) deed(w, dorn(w), "fine-work");
-      if (r.band === 0) deed(w, dorn(w), "spoiled-work");
+      if (r.band === 4) credit(w, "fine-work");
+      if (r.band === 0) credit(w, "spoiled-work");
       if (r.band === 4) {
         p.coins += PENNY;
-        say(w, head + "Your stitches are tighter than the old seam. Dorn turns it over twice and pays a copper more.");
+        say(w, head + `Your stitches are tighter than the old seam. ${sn(w)} turns it over twice and pays a copper more.`);
       } else if (r.band === 3) say(w, head + "The patch holds. The fire roars up again.");
       else if (r.band === 2) {
         p.fatigue = Math.min(100, p.fatigue + 6);
@@ -749,7 +770,7 @@ export function createGame(): Game {
       } else {
         p.activity = null;
         if (r.band === 0) p.coins = Math.max(0, p.coins - 2 * PENNY);
-        say(w, head + (r.band === 0 ? "The awl tears the seam wide open. Dorn takes two coppers for the leather and ends the shift." : "The patch leaks air. Dorn waves you off; the shift is over."));
+        say(w, head + (r.band === 0 ? `The awl tears the seam wide open. ${sn(w)} takes two coppers for the leather and ends the shift.` : `The patch leaks air. ${sn(w)} waves you off; the shift is over.`));
         return r;
       }
       if (p.activity) space.begin(w, p, "work", 30 * MINUTE);
@@ -762,7 +783,7 @@ export function createGame(): Game {
       const p = player(w);
       p.pending = null;
       p.activity = null;
-      say(w, "You tell Dorn. He grunts, fetches his own awl, and the shift ends early.");
+      say(w, `You tell ${sn(w)}, who grunts, fetches an awl, and ends the shift early.`);
     },
   });
 
@@ -1130,7 +1151,7 @@ export function createGame(): Game {
       // Rain soaks whoever is out in it; a cloak sheds half. Standing water soaks through at once.
       // A roof keeps the rain off and the wind out; a working forge warms its whole shop.
       const roofed = space.terrains[m.tiles[i]].name === "plank floor";
-      const forgeLit = roofed && near(p, 14, 3, 3) && cal.slot !== "night" && !dorn(w).dead && !dorn(w).sick;
+      const forgeLit = roofed && near(p, 14, 3, 3) && cal.slot !== "night" && !forgeShut(w);
       const rain = !wx || roofed ? 0 : wornItems(p).some((i) => i.form === "cloak") ? Math.floor(wx.rain / 2) : wx.rain;
       if (moist >= 50) p.wet = Math.max(p.wet ?? 0, moist - 20);
       if ((p.wet ?? 0) < rain) p.wet = Math.min(rain, (p.wet ?? 0) + 5);
@@ -1178,6 +1199,7 @@ export function newWorld(seed: number): World {
   schedule(w, START_TICK + MINUTE, "regen", "world");
   w.regions[REGION_ID_] = newRegion(0);
   (w.regions[REGION_ID_] as any).com = newCommunity(w, REGION_ID_);
+  (w.regions[REGION_ID_] as any).com.offices = newOffices();
   schedule(w, DAY + 6 * HOUR, "dawn", "world");
   addFolk(w);
   schedule(w, 3 * HOUR + DAY, "region.day", "world");

@@ -16,6 +16,7 @@ import { REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./peopl
 import { GOOD, GOODS, isMarketDay, money, quote, region } from "./market.ts";
 import { journalOf, showOdds, stageOf } from "./knowledge.ts";
 import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
+import { holderOf, officeOf } from "./offices.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -290,7 +291,7 @@ export default function App() {
         <div style={S.dim}>The same attempt gives the same result. Change your preparation, not your luck.</div>
         <div style={S.bar}>
           {btn("Patch it", () => exec({ type: "patch" }))}
-          {btn("Tell Dorn", () => exec({ type: "leave-it" }))}
+          {btn("Tell the smith", () => exec({ type: "leave-it" }))}
         </div>
       </div>
     );
@@ -343,7 +344,7 @@ export default function App() {
     const mendable = p.items.filter((i: any) => MATERIALS[i.mats[0]].metal && i.cond < i.max);
     panel = (
       <div style={S.card}>
-        <div style={S.h}>Dorn's second anvil</div>
+        <div style={S.h}>{officeOf(w, "smith")?.holder === "player" ? "Your forge" : `The second anvil at ${(holderOf(w, "smith")?.name ?? "the smith").split(" ")[0]}'s forge`}</div>
         <div style={S.dim}>Smithing {skillOf(p, "smithing")} ({rankOf(skillOf(p, "smithing"))}). You have {money(p.coins)}{p.metal ? `, ${kg(p.metal)} of iron offcuts` : ""}{p.inv.iron ? `, ${p.inv.iron} bar iron` : ""}. Two operations decide a piece: the forging and the quench. The worse of the two sets its quality.</div>
         {p.unfinished ? <div style={S.bar}>{btn(`Take up the half-made ${FORMS[p.unfinished.form].name} (${p.unfinished.done}/${p.unfinished.parts})`, () => { setForge(null); exec({ type: "resume-make" }); }, "resume")}{btn("Scrap it", () => exec({ type: "scrap" }), "scrap")}</div> : null}
         <div style={S.bar}>
