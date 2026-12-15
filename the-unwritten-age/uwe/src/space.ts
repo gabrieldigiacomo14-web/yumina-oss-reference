@@ -66,6 +66,8 @@ export interface Actor extends Ent {
   path?: number[];
   /** multiplier for move duration in percent (100 = normal) */
   pace?: number;
+  /** crosses open water as a swimmer (an Oshen, say) */
+  swims?: boolean;
 }
 
 export const DIRS: [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]];
@@ -94,7 +96,7 @@ export class Space {
       },
       apply: (w, c, ctx) => {
         const a = w.ents[c.actor] as Actor;
-        const p = this.findPath(w, a.map, a.x, a.y, c.x, c.y);
+        const p = this.findPath(w, a.map, a.x, a.y, c.x, c.y, 4000, !!a.swims);
         a.path = p ?? [];
         if (!a.act) this.next(w, a, ctx);
         return { steps: a.path.length + (a.act ? 1 : 0), found: p !== null };
@@ -116,10 +118,10 @@ export class Space {
     return this.terrains[m.tiles[y * m.w + x]];
   }
 
-  /** Ticks to enter a tile at a walk; 0 = impassable. Frozen water can be crossed. */
-  cost(m: GridMap, x: number, y: number): number {
+  /** Ticks to enter a tile at a walk; 0 = impassable. Frozen water can be crossed; a swimmer crosses open water at about walking pace. */
+  cost(m: GridMap, x: number, y: number, swims: boolean = false): number {
     const t = this.terrains[m.tiles[y * m.w + x]];
-    if (t.liquid) return m.env && m.env.st[y * m.w + x] === 2 ? 10 : 0;
+    if (t.liquid) return m.env && m.env.st[y * m.w + x] === 2 ? 10 : swims ? SWIM_COST : 0;
     return t.cost;
   }
 
@@ -139,8 +141,9 @@ export class Space {
     const x = a.x + dx;
     const y = a.y + dy;
     if (x < 0 || y < 0 || x >= m.w || y >= m.h) return "edge";
-    if (this.cost(m, x, y) === 0) return "blocked";
-    if (dx !== 0 && dy !== 0 && (this.cost(m, a.x + dx, a.y) === 0 || this.cost(m, a.x, a.y + dy) === 0)) return "corner";
+    const sw = !!a.swims;
+    if (this.cost(m, x, y, sw) === 0) return "blocked";
+    if (dx !== 0 && dy !== 0 && (this.cost(m, a.x + dx, a.y, sw) === 0 || this.cost(m, a.x, a.y + dy, sw) === 0)) return "corner";
     if (this.occupant(w, a.map, x, y)) return "occupied";
     return null;
   }
@@ -148,7 +151,7 @@ export class Space {
   /** Duration in ticks of a step into (x, y). Diagonals take 7/5 as long. */
   stepTicks(w: World, a: Actor, x: number, y: number, diagonal: boolean): number {
     const m = this.map(w, a.map);
-    let t = this.cost(m, x, y);
+    let t = this.cost(m, x, y, !!a.swims);
     if (m.env && m.env.st[y * m.w + x] === 2) t += 3; // ice: careful footing
     t = Math.floor((t * (a.pace ?? 100)) / 100);
     if (diagonal) t = Math.floor((t * 7) / 5);
@@ -208,13 +211,13 @@ export class Space {
    * round a person when there is room and through the doorway they block when there is not
    * (the walker then waits at it). A goal shut off by walls alone is the only failure.
    */
-  findPath(w: World, mapId: string, sx: number, sy: number, tx: number, ty: number, limit: number = 4000): number[] | null {
+  findPath(w: World, mapId: string, sx: number, sy: number, tx: number, ty: number, limit: number = 4000, swims: boolean = false): number[] | null {
     const m = this.map(w, mapId);
     const W = m.w;
     const start = sy * W + sx;
     const goal = ty * W + tx;
     if (start === goal) return [];
-    if (this.cost(m, tx, ty) === 0) return null;
+    if (this.cost(m, tx, ty, swims) === 0) return null;
     const taken = new Set<number>();
     for (const id in w.ents) {
       const e = w.ents[id] as Actor;
@@ -246,9 +249,9 @@ export class Space {
         const y = cy + dy;
         if (x < 0 || y < 0 || x >= W || y >= m.h) continue;
         const n = y * W + x;
-        const cost = this.cost(m, x, y);
+        const cost = this.cost(m, x, y, swims);
         if (cost === 0 || closed.has(n)) continue;
-        if (dx !== 0 && dy !== 0 && (this.cost(m, cx + dx, cy) === 0 || this.cost(m, cx, cy + dy) === 0)) continue;
+        if (dx !== 0 && dy !== 0 && (this.cost(m, cx + dx, cy, swims) === 0 || this.cost(m, cx, cy + dy, swims) === 0)) continue;
         const ng = (g.get(cur) as number) + (dx !== 0 && dy !== 0 ? Math.floor((cost * 7) / 5) : cost) + (taken.has(n) ? OCCUPIED : 0);
         if (g.has(n) && (g.get(n) as number) <= ng) continue;
         g.set(n, ng);
@@ -261,6 +264,9 @@ export class Space {
     return null;
   }
 }
+
+/** Ticks for a swimmer to cross a tile of open water: a little slower than grass. */
+export const SWIM_COST = 8;
 
 /** Extra route cost of a tile someone is standing on: about four steps' worth. */
 export const OCCUPIED = 25;

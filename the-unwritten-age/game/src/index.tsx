@@ -26,7 +26,7 @@ import { HOLLIN_GATE, HOLT_GATE, HOLT_MAP } from "./holt.ts";
 import { checkWords, CHRONICLER, JUDGE, judgeInput } from "./voice.ts";
 import { BUY_AFTER_KEPT, FIT_COST, FIT_HOURS, fitted, HAND_WAGE, LEAVE, SHOP_ANVIL, SHOP_PRICE, SHOP_RENT } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn } from "./festivals.ts";
-import { CHAPTERS } from "./origins.ts";
+import { chaptersFor } from "./origins.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -72,6 +72,7 @@ export default function App() {
   const [stall, setStall] = React.useState(false);
   const [quayMarket, setQuayMarket] = React.useState(false);
   const [answers, setAnswers] = React.useState([] as number[]);
+  const [people, setPeople] = React.useState(null as null | "human" | "oshen");
   const [forge, setForge] = React.useState(null as string | null);
   const [journal, setJournal] = React.useState(false);
   // A working being composed: its parts, and the place chosen for it once tapped.
@@ -439,7 +440,20 @@ export default function App() {
         </div>
       </div>
     );
+  } else if (p.pending === "origin" && !people) {
+    // Who your people are (DEC-0067), before the questions about the childhood.
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>Before Hollin</div>
+        <div>You were born</div>
+        <div style={S.bar}>{btn("human, in a river hamlet below Tolbridge", () => setPeople("human"), "phuman")}</div>
+        <div style={S.bar}>{btn("Oshen, in a nursery pool of the lower fens", () => setPeople("oshen"), "poshen")}</div>
+        <div style={S.dim}>Oshen swim as easily as they walk and feel the flow of water, are quick and sharp-eyed but slighter than humans, and must soak their skin every day. Most of Withy End is Oshen; the rest of Hollin is human, and a little wary of them.</div>
+        <div style={S.bar}>{btn("Begin as the usual newcomer", () => exec({ type: "origin", usual: true }), "ousual0")}</div>
+      </div>
+    );
   } else if (p.pending === "origin") {
+    const CHAPTERS = chaptersFor(people ?? "human");
     const i = answers.length;
     panel = (
       <div style={S.card}>
@@ -449,14 +463,14 @@ export default function App() {
             <div>{CHAPTERS[i].title}</div>
             {CHAPTERS[i].answers.map((a, k) => <div key={"o" + i + k} style={S.bar}>{btn(a.text, () => setAnswers([...answers, k]), "o" + i + "-" + k)}</div>)}
             <div style={S.bar}>
-              {i > 0 ? btn("Back", () => setAnswers(answers.slice(0, -1)), "oback") : null}
-              {btn("Decide for me", () => exec({ type: "origin", answers: "seed" }), "oseed")}
-              {btn("Begin as the usual newcomer", () => exec({ type: "origin", usual: true }), "ousual")}
+              {btn("Back", () => (i > 0 ? setAnswers(answers.slice(0, -1)) : setPeople(null)), "oback")}
+              {btn("Decide for me", () => exec({ type: "origin", answers: "seed", people }), "oseed")}
+              {btn("Begin as the usual newcomer", () => exec({ type: "origin", usual: true, people }), "ousual")}
             </div>
           </div>
         ) : (
           <div style={S.bar}>
-            {btn("Begin", () => exec({ type: "origin", answers }), "obegin", true)}
+            {btn("Begin", () => exec({ type: "origin", answers, people }), "obegin", true)}
             {btn("Back", () => setAnswers(answers.slice(0, -1)), "oback2")}
           </div>
         )}

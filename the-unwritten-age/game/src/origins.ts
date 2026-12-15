@@ -96,12 +96,44 @@ export const CHAPTERS: Chapter[] = [
   },
 ];
 
+/**
+ * An Oshen childhood (DEC-0067; races.md §4.2): the first years are spent gilled, in the nursery pool,
+ * and end at the Landing, when the gills close. The first two chapters differ; the rest of a life
+ * down the river is the same river. Each Oshen answer spends exactly what the human one beside it does.
+ */
+export const OSHEN_CHAPTERS: Chapter[] = [
+  {
+    title: "The year you were four, still gilled, the river came into the nursery pool. You:",
+    answers: [
+      { text: "rode it out under the bank, where the elders had shown you", tokens: ["foraging", "evasion", "foraging"], gives: { fact: "sign.storm", stage: 2 } },
+      { text: "kept the little ones together till the water went down", tokens: ["heat", "persuasion", "foraging"], gives: { rel: "mira", text: "Mira of Withy End was a pool-keeper then; she remembers the child who kept the little ones together" } },
+      { text: "followed the flood out into the drowned fields, and came back", tokens: ["smithing", "smithing", "evasion"], gives: { fact: "mat.steel", stage: 2 } },
+      { text: "were swept down to the reeds and found at dawn", tokens: ["evasion", "foraging", "evasion"], gives: { fact: "place.wallow", stage: 1 } },
+    ],
+  },
+  {
+    title: "The summer of your Landing, when the gills closed and you came up out of the water for good, your mornings went to:",
+    answers: [
+      { text: "the eel traps with your mother", tokens: ["foraging", "foraging", "blades"], gives: { fact: "sp.fen-boar", stage: 2 } },
+      { text: "the dry-land smith, who paid in crusts", tokens: ["smithing", "smithing", "heat"], gives: { fact: "method.forging", stage: 2 } },
+      { text: "the warm stones by the hearth, learning what dry heat is", tokens: ["heat", "heat", "foraging"], gives: { item: "phial", q: 2 } },
+      { text: "the dry-land children, mostly fighting them", tokens: ["blades", "evasion", "persuasion"], gives: { item: "hedge-knife", q: 3 } },
+    ],
+  },
+  ...CHAPTERS.slice(2),
+];
+
+export type People = "human" | "oshen";
+export const chaptersFor = (people: People): Chapter[] => (people === "oshen" ? OSHEN_CHAPTERS : CHAPTERS);
+/** An Oshen's body on land: quicker and sharper-eyed, lighter and less enduring (races.md §4.2). */
+export const PEOPLE_ATTRS: Record<People, Record<string, number>> = { human: {}, oshen: { agi: 5, per: 5, str: -5, end: -5 } };
+
 /** What a set of answers makes: skills, attributes and the eight results. */
-export function originOf(answers: number[]): { skills: Record<string, number>; attrs: Record<string, number>; results: Result[] } {
+export function originOf(answers: number[], people: People = "human"): { skills: Record<string, number>; attrs: Record<string, number>; results: Result[] } {
   const skills: Record<string, number> = Object.fromEntries(ORIGIN_SKILLS.map((k) => [k, 0]));
   const attrs: Record<string, number> = {};
   const results: Result[] = [];
-  CHAPTERS.forEach((ch, i) => {
+  chaptersFor(people).forEach((ch, i) => {
     const a = ch.answers[answers[i] ?? 0];
     for (const k of a.tokens) {
       skills[k] += i < 4 ? 2 : 3;
@@ -110,6 +142,7 @@ export function originOf(answers: number[]): { skills: Record<string, number>; a
     }
     results.push(a.gives);
   });
+  for (const [k, v] of Object.entries(PEOPLE_ATTRS[people])) attrs[k] = (attrs[k] ?? 0) + v;
   return { skills, attrs, results };
 }
 

@@ -29,7 +29,8 @@ import { BUY_AFTER_KEPT, custom, FIT_COST, FIT_HOURS, fitted, HAND_SPOT, HAND_WA
 import { bornOf, householdOf } from "./folk.ts";
 import type { Shop } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn, judgesPrefer, rivalPiece } from "./festivals.ts";
-import { CHAPTERS, originOf, seededAnswers } from "./origins.ts";
+import { CHAPTERS, originOf, PEOPLE_ATTRS, seededAnswers } from "./origins.ts";
+import type { People } from "./origins.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, GOODS, harvestDay, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
@@ -92,6 +93,11 @@ export interface Player extends Actor {
   routine?: Routine | null;
   /** the Chronicler's journal lines, the latest forty */
   diary?: { t: number; text: string }[];
+  /** the player's people (DEC-0067): human unless chosen otherwise at the start */
+  people?: People;
+  swims?: boolean;
+  /** the last day an Oshen's skin was soaked */
+  soaked?: number;
   cold?: number;
   wet?: number;
   exposed?: number;
@@ -453,11 +459,14 @@ export function createGame(): Game {
     // On a fair day the town is at the green and the market through the fair's hours (DEC-0060).
     const fest = festivalOn(Math.floor(w.core.now / DAY));
     const hour = Math.floor((w.core.now % DAY) / HOUR);
-    if (fest && a.map === MAP_ID && !a.sick && !(a as any).office && (fest.brings ? hour >= FAIR_HOURS[0] && hour < FAIR_HOURS[1] : hour >= 11 && hour < 13) && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 6 * 360)) [tx, ty] = greenSpot(w, a.id as string);
+    // Age from the person's own record, or their household's (DEC-0066); unknown counts as grown.
+    const born0 = bornOf(region(w).com, a as any);
+    const ageDays = born0 === undefined ? 99 * 360 : Math.floor(w.core.now / DAY) - born0;
+    if (fest && a.map === MAP_ID && !a.sick && !(a as any).office && (fest.brings ? hour >= FAIR_HOURS[0] && hour < FAIR_HOURS[1] : hour >= 11 && hour < 13) && ageDays >= 6 * 360) [tx, ty] = greenSpot(w, a.id as string);
     // A hand hired at the workshop works there through the day (DEC-0066).
     const slotNow = calendar(w.core.now).slot;
     if ((a as any).hired && a.map === MAP_ID && !a.sick && (slotNow === "morning" || slotNow === "midday" || slotNow === "afternoon")) [tx, ty] = HAND_SPOT;
-    if (sits && a.map === MAP_ID && !a.sick && w.core.now >= sits - HOUR && w.core.now < sits + HOUR && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 14 * 360)) [tx, ty] = greenSpot(w, a.id as string);
+    if (sits && a.map === MAP_ID && !a.sick && w.core.now >= sits - HOUR && w.core.now < sits + HOUR && ageDays >= 14 * 360) [tx, ty] = greenSpot(w, a.id as string);
     a.waiting = false;
     if (a.x === tx && a.y === ty) {
       a.waits = 0;
@@ -1480,9 +1489,31 @@ export function createGame(): Game {
     return [GREEN_AT[0] - 3 + worldDraw(w, 7, "green", id), GREEN_AT[1] - 3 + worldDraw(w, 6, "green-y", id)];
   }
   // The quick start (DEC-0061): a childhood down the river, told in eight answers, before the first free day.
+  /**
+   * An Oshen start (DEC-0067; races.md §4.2): a swimmer who feels the flow of water, whose skin must
+   * be soaked each day. The town receives them as it receives Oshen: their own people warmly, the rest
+   * with a little reserve, which the character's deeds can change like any other.
+   */
+  function becomeOshen(w: World, p: Player): void {
+    p.people = "oshen";
+    p.swims = true;
+    p.soaked = Math.floor(w.core.now / DAY);
+    learnFact(w, p, "principle.flow", 2, "seen", "your own skin");
+    const com = region(w).com;
+    for (const id in w.ents) {
+      const n = w.ents[id] as any;
+      if (n.kind !== "npc" || !n.rel || n.map !== MAP_ID) continue;
+      const kin = n.id === "mira" || householdOf(com, n.hh)?.pe === "oshen";
+      if (kin) {
+        n.rel.fam = Math.max(n.rel.fam, 6);
+        n.rel.aff += 5;
+      } else n.rel.trust -= 3;
+    }
+  }
   engine.command("origin", {
     validate: (w, c) => {
       if (player(w).pending !== "origin") return "not-at-the-start";
+      if (c.people !== undefined && c.people !== "human" && c.people !== "oshen") return "no-such-people";
       if (c.usual) return null;
       const a = c.answers === "seed" ? seededAnswers(w) : c.answers;
       return Array.isArray(a) && a.length === CHAPTERS.length && a.every((x: number) => Number.isInteger(x) && x >= 0 && x < 4) ? null : "answer-every-question";
@@ -1490,8 +1521,13 @@ export function createGame(): Game {
     apply: (w, c) => {
       const p = player(w);
       p.pending = null;
-      if (c.usual) return void say(w, "You are a newcomer to Hollin, as you have been since you stepped off the road.");
-      const o = originOf(c.answers === "seed" ? seededAnswers(w) : c.answers);
+      const people: People = c.people ?? "human";
+      if (people === "oshen") becomeOshen(w, p);
+      if (c.usual) {
+        if (people === "oshen") for (const [k, v] of Object.entries(PEOPLE_ATTRS.oshen)) p.attrs[k] += v;
+        return void say(w, people === "oshen" ? "You are an Oshen newcomer to Hollin, come up the river from the lower fens." : "You are a newcomer to Hollin, as you have been since you stepped off the road.");
+      }
+      const o = originOf(c.answers === "seed" ? seededAnswers(w) : c.answers, people);
       p.skills = { ...o.skills };
       p.attrs = { ...DEFAULT_ATTRS };
       for (const [k, v] of Object.entries(o.attrs)) p.attrs[k] += v;
@@ -1598,6 +1634,16 @@ export function createGame(): Game {
     const day = Math.floor(w.core.now / DAY);
     const p = player(w);
     night?.morning(w);
+    // An Oshen's skin dries out on land: a day without soaking tires them; three begin to crack it.
+    if (p.people === "oshen" && p.soaked !== undefined) {
+      const dry = day - 1 - p.soaked;
+      if (dry >= 1) {
+        p.fatigue = Math.min(100, p.fatigue + 15);
+        p.spirits = Math.max(0, p.spirits - 5);
+        say(w, dry >= 3 ? "Your skin is cracking at the joints of your fingers and behind your knees. You need water, a pool or the fen, today." : "Your skin is tight and dry this morning, and you are tired before you start. You need to be in the water.");
+        if (dry >= 3 && p.body) p.body.wounds.push({ zone: "right arm", type: "cut", severity: 1, t: w.core.now } as any);
+      }
+    }
     const tomorrow = weatherFor(w, r.id, day + 1, r.com.wx.kind);
     say(w, weatherLine(r.com.wx, tomorrow, (k) => stageOf(p, "sign." + k) >= 2));
     const fest = festivalOn(day);
@@ -2189,6 +2235,12 @@ export function createGame(): Game {
     const p = player(w);
     enc.minute(w, ctx);
     theft?.minute(w, ctx);
+    // An Oshen in open water, or soaked by rain, has wetted their skin for the day (DEC-0067).
+    if (p.swims) {
+      const m = here(w);
+      if (TERRAINS[m.tiles[p.y * m.w + p.x]]?.liquid) p.wet = 100;
+      if ((p.wet ?? 0) >= 30) p.soaked = Math.floor(w.core.now / DAY);
+    }
     // Aboard, there is nothing to do but sleep, eat what the bargemen eat and watch the banks go by.
     const aboard = !!p.act && p.act.k === "journey";
     if (aboard && index % 60 === 0 && p.nourish < 50) p.nourish = 50;
