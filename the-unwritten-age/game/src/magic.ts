@@ -2,7 +2,7 @@
 // cost = base × intensity × reach × unlikelihood × untaught ÷ understanding. Pure rules here;
 // the command and its resolution live in rules.ts.
 
-export type WorkVerb = "heat" | "chill" | "wet" | "dry";
+export type WorkVerb = "heat" | "chill" | "wet" | "dry" | "light" | "dim";
 export type WorkForm = "touch" | "bolt" | "field";
 
 export const VERBS: Record<WorkVerb, { principle: string; /** mana in tenths at intensity 1, by touch */ base10: number; /** strength of the grammar verb at intensity 1 on a clean success */ strength: number; name: string; does: string }> = {
@@ -10,6 +10,9 @@ export const VERBS: Record<WorkVerb, { principle: string; /** mana in tenths at 
   chill: { principle: "heat", base10: 20, strength: 30, name: "Chill", does: "the warmth drains away" },
   wet: { principle: "flow", base10: 25, strength: 30, name: "Draw water", does: "water beads out of the air" },
   dry: { principle: "flow", base10: 20, strength: 30, name: "Drive off water", does: "the damp lifts away" },
+  // Light's strength is minutes the place stays lit or dimmed at intensity 1 (DEC-0044).
+  light: { principle: "light", base10: 15, strength: 60, name: "Hold a light", does: "a soft, steady light gathers" },
+  dim: { principle: "light", base10: 20, strength: 60, name: "Gather shadow", does: "the light thins and greys" },
 };
 
 export const WORK_FORMS: Record<WorkForm, { name: string; /** percent of cost */ reach: number; /** added percent per tile of distance */ perTile: number; range: number; ticks: number; difficulty: number }> = {
@@ -43,10 +46,24 @@ export interface Ground {
   rain: number;
   /** open water in or beside the cell */
   water: boolean;
+  /** night, unless something is lit there */
+  dark?: boolean;
+  /** a grey day: cloud, fog, rain or snow */
+  dull?: boolean;
+  /** thin ground: a Threshold drawn down below what it gives freely */
+  thin?: boolean;
 }
 
 /** The Law of Tendency for each verb: what the place makes likely is cheap. */
 export function tendency(verb: WorkVerb, g: Ground): { mult: number; why: string } {
+  const t = baseTendency(verb, g);
+  // Drawn-down ground makes everything less likely there.
+  return g.thin ? { mult: t.mult * 2, why: t.why + ", on thin ground" } : t;
+}
+
+function baseTendency(verb: WorkVerb, g: Ground): { mult: number; why: string } {
+  if (verb === "light") return g.dark ? { mult: 2, why: "dark all round" } : { mult: 1, why: "daylight to borrow" };
+  if (verb === "dim") return g.dark ? { mult: 1, why: "night already" } : g.dull ? { mult: 2, why: "a grey day" } : { mult: 4, why: "full daylight" };
   if (verb === "heat") return g.frozen ? { mult: 6, why: "frozen" } : g.moist >= 35 ? { mult: 4, why: "soaked" } : g.moist >= 10 ? { mult: 2, why: "damp" } : { mult: 1, why: "dry" };
   if (verb === "chill") return g.temp < 5 ? { mult: 1, why: "already cold" } : g.temp < 20 ? { mult: 2, why: "mild" } : g.temp < 40 ? { mult: 3, why: "warm" } : { mult: 5, why: "hot" };
   if (verb === "wet") return g.frozen ? { mult: 3, why: "locked in ice" } : g.water || g.rain > 0 ? { mult: 1, why: "water at hand" } : { mult: 2, why: "only the air to draw on" };

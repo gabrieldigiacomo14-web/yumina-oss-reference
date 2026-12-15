@@ -79,7 +79,7 @@ Because place-drawn magic depletes land, magic is a **commons problem**: guilds 
 ## 8. Scope
 
 - **P0:** Heat only, two techniques (Ember Hand, Chill Touch), own reserve, cost and unlikelihood shown.
-- **Built so far in P1 (2026-12-15, `game/src/magic.ts`):** two principles (Heat, Flow), four verbs, three forms, three intensities, composition and refinement, mishaps, overdraw. See DEC-0035.
+- **Built so far in P1 (2026-12-15, `game/src/magic.ts`):** two principles (Heat, Flow), four verbs, three forms, three intensities, composition and refinement, mishaps, overdraw. See DEC-0035. Then Light (light, dim) with darkness as a property of places, learned from the fen lights, and the store (a glass phial) with leakage, drawing at a Threshold and thin ground (DEC-0044).
 - **P1:** four principles (Heat, Motion, Flow, Light), composition, mishaps, one store type.
 - **Later:** research into new techniques, teaching, ritual, enchantment, place-drawing politics, Life and Mind.
 

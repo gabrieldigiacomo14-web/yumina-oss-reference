@@ -38,6 +38,7 @@ export const MATERIALS: Record<string, Material> = Object.fromEntries(
     mat("bronze", "bronze", "a yellow metal", 45, 55, 40, 88, 0, 0, 120, true),
     mat("iron", "bog iron", "a grey metal", 45, 70, 35, 78, 0, 0, 30, true),
     mat("steel", "bloomery steel", "a grey metal", 65, 55, 65, 78, 0, 0, 90, true),
+    mat("glass", "lantern glass", "glass", 50, 5, 0, 25, 0, 0, 40),
   ].map((m) => [m.id, m]),
 );
 
@@ -68,6 +69,7 @@ export const FORMS: Record<string, Form> = Object.fromEntries(
       { id: "staff", name: "staff", group: "weapon", parts: [["shaft", "ash", 1400]], weapon: { force: 12, type: "crush", ticks: 14 } },
       { id: "spear", name: "spear", group: "weapon", parts: [["head", "iron", 35], ["shaft", "ash", 900]], weapon: { force: 14, type: "pierce", ticks: 15, charge: 130 }, make: { skill: "smithing", difficulty: 30, parts: 84 } },
       { id: "short-sword", name: "short sword", group: "weapon", parts: [["blade", "iron", 110], ["grip", "ash", 60]], weapon: { force: 13, type: "cut", ticks: 15 }, make: { skill: "smithing", difficulty: 45, parts: 540 } },
+      { id: "phial", name: "sealed glass phial", group: "tool", parts: [["vessel", "glass", 60]] },
       { id: "shirt", name: "shirt", group: "clothing", parts: [["cloth", "linen", 900]], wear: { slot: "body", zones: [...TORSO, ...ARMS], k: [6, 0, 6], warm: 100 } },
       { id: "tunic", name: "tunic", group: "clothing", parts: [["cloth", "wool", 1800]], wear: { slot: "over", zones: [...TORSO, ...ARMS], k: [8, 3, 8], warm: 100 } },
       { id: "hose", name: "hose", group: "clothing", parts: [["cloth", "wool", 1200]], wear: { slot: "legs", zones: LEGS, k: [6, 0, 6], warm: 100 } },
@@ -94,6 +96,9 @@ export interface Item {
   /** the most that mending can restore; falls with each mending */
   max: number;
   maker?: string;
+  /** a store's mana, and its leakage toward the next point lost (light.ts) */
+  mana?: number;
+  lk?: number;
 }
 
 export const QUALITY = ["", "poor", "plain", "good", "fine", "superb"];

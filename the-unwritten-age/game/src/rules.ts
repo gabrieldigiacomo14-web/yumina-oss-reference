@@ -29,6 +29,7 @@ import { folkOf } from "./folk.ts";
 import { fillOpenOffices, holderOf, newOffices, officeOf, succession } from "./offices.ts";
 import { installTheft, refusal } from "./theft.ts";
 import { formHouseholds, householdsDay } from "./households.ts";
+import { darkAt, leak, pruneLight, setLight, STONE_FLOOR, STONE_GROUND, STORE_CAP } from "./light.ts";
 import { decide, fenDay, MARKS, newFen, newMoot, raiseMatter } from "./moot.ts";
 import type { Speech } from "./moot.ts";
 import type { FightState, FightView } from "./encounter.ts";
@@ -184,7 +185,7 @@ export interface CastPlan extends WorkingPlan {
 }
 
 /** Everything about a working before it is begun: cost, the ground's part in it, odds, and what overdrawing would take. */
-export function castPlan(w: World, verb: WorkVerb, form: WorkForm, n: number, x: number, y: number): CastPlan {
+export function castPlan(w: World, verb: WorkVerb, form: WorkForm, n: number, x: number, y: number, storeMana: number = 0): CastPlan {
   const p = player(w);
   const m = w.maps[MAP_ID] as GridMap;
   const i = y * m.w + x;
@@ -194,12 +195,15 @@ export function castPlan(w: World, verb: WorkVerb, form: WorkForm, n: number, x:
     const xx = x + dx, yy = y + dy;
     if (xx >= 0 && yy >= 0 && xx < m.w && yy < m.h && TERRAINS[m.tiles[yy * m.w + xx]].liquid) water = true;
   }
-  const t = tendency(verb, { temp: e ? e.temp[i] : m.ambient, moist: e ? e.moist[i] : 0, frozen: !!e && e.st[i] === FROZEN, rain: region(w).com?.wx.rain ?? 0, water });
+  const com = region(w).com as any;
+  const sky = com?.wx.kind;
+  const thin = Math.max(Math.abs(x - 27), Math.abs(y - 6)) <= 3 && (com?.ground?.stone ?? STONE_GROUND) < 50;
+  const t = tendency(verb, { temp: e ? e.temp[i] : m.ambient, moist: e ? e.moist[i] : 0, frozen: !!e && e.st[i] === FROZEN, rain: com?.wx.rain ?? 0, water, dark: darkAt(w, m, x, y), dull: ["cloud", "fog", "rain", "snow", "storm"].includes(sky), thin });
   const dist = Math.max(Math.abs(p.x - x), Math.abs(p.y - y));
   const skill = skillOf(p, VERBS[verb].principle);
   const plan = planWorking(verb, form, n, dist, skill, knowsWorking(p, `${verb}.${form}.${n}`), t.mult);
   const spec: CheckSpec = { skill: VERBS[verb].principle, difficulty: plan.difficulty, verb: "cast", target: `${plan.key}@${i}`, window: 0 };
-  return { ...plan, mult: t.mult, why: t.why, known: knowsWorking(p, plan.key), odds: odds(w, spec), over: overdraw(p.mana, plan.cost, p.strain ?? 0), dist };
+  return { ...plan, mult: t.mult, why: t.why, known: knowsWorking(p, plan.key), odds: odds(w, spec), over: overdraw(p.mana + storeMana, plan.cost, p.strain ?? 0), dist };
 }
 
 /** Put the housed households' people on the map (SYS-SIM §3, promotion). */
@@ -261,7 +265,7 @@ export function sellPrice(w: World, good: string): number {
 }
 
 /** Market goods that are items rather than counted stock. */
-export const ITEM_GOODS: Record<string, string> = { knife: "knife", cloak: "cloak" };
+export const ITEM_GOODS: Record<string, string> = { knife: "knife", cloak: "cloak", store: "phial" };
 /** What the forge costs a journeyman to use: two farthings the hour, for the fire, the charcoal and the tools. */
 export function forgeFee(parts: number): number {
   return Math.ceil(parts / 3);
@@ -627,7 +631,11 @@ export function createGame(): Game {
       p.coins -= q;
       r.purse += q;
       r.stock[c.good] -= 1;
-      if (ITEM_GOODS[c.good]) p.items.push(makeItem("i" + ++p.itemSeq, ITEM_GOODS[c.good]));
+      if (ITEM_GOODS[c.good]) {
+        const it = makeItem("i" + ++p.itemSeq, ITEM_GOODS[c.good]);
+        if (it.form === "phial") it.mana = STORE_CAP; // filled downriver, sealed
+        p.items.push(it);
+      }
       else p.inv[c.good] = (p.inv[c.good] ?? 0) + 1;
       say(w, `You buy a ${GOOD[c.good].name} for ${money(q)}.`);
     },
@@ -658,6 +666,11 @@ export function createGame(): Game {
     const com = r.com;
     if (!com) return;
     com.wx = weatherFor(w, r.id, day, com.wx.kind);
+    // The Leaning Stone's ground comes back slowly after drawing; stores leak; spent lights are forgotten.
+    const ground = ((com as any).ground ??= { stone: STONE_GROUND });
+    if (ground.stone < STONE_GROUND && day % 3 === 0) ground.stone++;
+    for (const it of player(w).items) if (it.form === "phial" && leak(it) && it.mana === 0) say(w, "The phial in your pack has leaked itself empty.");
+    pruneLight(w, map(w));
     // The Greyfen fills with what the broken drain cannot carry off.
     const fenNews = fenDay(com, com.wx.kind, day);
     if (fenNews) {
@@ -762,6 +775,29 @@ export function createGame(): Game {
     }
   }
   // (succession runs at the end of each daily event: see region.day below)
+  // ----- filling a store at a Threshold (items-materials-crafting.md §7): the land pays -----
+  engine.command("draw-store", {
+    validate: (w, c) => {
+      const p = player(w);
+      const it = p.items.find((i) => i.id === c.item && i.form === "phial");
+      const g = ((region(w).com as any)?.ground?.stone ?? STONE_GROUND) as number;
+      return free(w) ?? (!near(p, 27, 6, 1) ? "not-at-the-stone" : !it ? "no-phial" : (it.mana ?? 0) >= STORE_CAP ? "the-phial-is-full" : (skillOf(p, "heat") < 20 && skillOf(p, "flow") < 20 && skillOf(p, "light") < 20) ? "you-cannot-feel-the-ground-well-enough" : g <= STONE_FLOOR ? "the-ground-here-is-drawn-thin" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const it = p.items.find((i) => i.id === c.item)!;
+      const com = region(w).com as any;
+      com.ground ??= { stone: STONE_GROUND };
+      const take = Math.min(STORE_CAP - (it.mana ?? 0), com.ground.stone - STONE_FLOOR);
+      it.mana = (it.mana ?? 0) + take;
+      com.ground.stone -= take;
+      p.path = [];
+      say(w, `You kneel at the Leaning Stone with the phial unstoppered and draw. ${take} mana goes into the glass. The grass round the stone looks greyer when you stand up.`);
+      if (com.ground.stone < 50) com.chron.push({ day: Math.floor(w.core.now / DAY), text: "The grass round the Leaning Stone has gone grey. Someone has been drawing there." });
+      space.begin(w, p, "draw", HOUR);
+    },
+  });
+
   // ----- the Hollin moot: on the green at midday on market days, when there is a matter (DEC-0043) -----
   const GREEN_AT: [number, number] = [9, 13];
   const announce = (w: World, day: number, res: { passed: boolean; for: number; against: number }, by: string) => {
@@ -977,13 +1013,24 @@ export function createGame(): Game {
       if (!VERBS[c.verb as WorkVerb] || !WORK_FORMS[c.form as WorkForm] || ![1, 2, 3].includes(c.n)) return "no-such-working";
       if (c.x < 0 || c.y < 0 || c.x >= m.w || c.y >= m.h) return "out-of-map";
       if ((p.skills[VERBS[c.verb as WorkVerb].principle] ?? 0) < 1) return "you-do-not-know-the-principle";
-      const plan = castPlan(w, c.verb, c.form, c.n, c.x, c.y);
+      const st = c.store ? p.items.find((i) => i.id === c.store && i.form === "phial") : undefined;
+      if (c.store && (!st || !st.mana)) return "the-store-is-empty";
+      const plan = castPlan(w, c.verb, c.form, c.n, c.x, c.y, st?.mana ?? 0);
       return free(w) ?? (plan.dist > WORK_FORMS[c.form as WorkForm].range ? "too-far" : plan.over.short > 0 && !c.overdraw ? "not-enough-mana" : null);
     },
     apply: (w, c, ctx) => {
       const p = player(w);
-      const plan = castPlan(w, c.verb, c.form, c.n, c.x, c.y);
+      const st = c.store ? p.items.find((i) => i.id === c.store) : undefined;
+      const plan = castPlan(w, c.verb, c.form, c.n, c.x, c.y, st?.mana ?? 0);
       p.path = [];
+      // A store is spent first; the reserve makes up the rest.
+      let need = plan.cost;
+      if (st && st.mana) {
+        const take = Math.min(st.mana, need);
+        st.mana -= take;
+        need -= take;
+        say(w, `You break the seal and draw ${take} mana out of the phial${st.mana ? "" : ", emptying it"}.`);
+      }
       if (plan.over.short > 0) {
         p.mana = 0;
         p.strain = plan.over.strain;
@@ -998,7 +1045,7 @@ export function createGame(): Game {
           say(w, "You spend the last of what you might have been. The working takes all of it, and there is no one left to finish it.");
           return void ctx.halt("death");
         }
-      } else p.mana -= plan.cost;
+      } else p.mana -= need;
       space.begin(w, p, "working", plan.ticks, { cx: c.x, cy: c.y, verb: c.verb, form: c.form, n: c.n, key: plan.key, diff: plan.difficulty, str: plan.strength, mult: plan.mult });
     },
   });
@@ -1022,6 +1069,11 @@ export function createGame(): Game {
     const s = r.band === 0 ? Math.floor(act.str / 2) : delivered(act.str, r.band);
     for (const [x, y] of cells) {
       if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
+      // Light is held in a place for a while; the environment's other laws are not involved.
+      if (verb === "light" || verb === "dim") {
+        setLight(m, y * m.w + x, verb, w.core.now + s * MINUTE);
+        continue;
+      }
       env.apply(w, m, x, y, verb, s);
       // Whoever stands there is in it too.
       if (a.x === x && a.y === y) {
@@ -1253,6 +1305,21 @@ export function createGame(): Game {
       if (index % (resting ? 5 : 20) === 0) p.strain!--;
       if (p.strain === 0) say(w, "The hollow ache behind your breastbone is gone. Your reserve begins to fill again.");
     } else if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && (p.act.k === "cast" || p.act.k === "working"))) p.mana++;
+    // Still nights at the fen's edge: the lights over the Greyfen are held light, and can be learned from (DEC-0044).
+    if (index % 30 === 0 && !resting && !p.skills.light && calendar(w.core.now).slot === "night" && !["rain", "storm"].includes(region(w).com?.wx.kind ?? "")) {
+      const m = map(w);
+      let fen = false;
+      for (let dy = -3; dy <= 3 && !fen; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const x = p.x + dx, y = p.y + dy;
+        if (x >= 0 && y >= 0 && x < m.w && y < m.h && TERRAINS[m.tiles[y * m.w + x]].name === "marsh water") fen = true;
+      }
+      if (fen && observe(w, p, "principle.light", "n" + Math.floor(w.core.now / DAY), 2, "seen")) {
+        if (stageOf(p, "principle.light") >= 2) {
+          p.skills.light = 1;
+          say(w, "You watch the lights over the fen until you are sure: nothing is burning out there. The light is being held. You think you could hold some yourself, a little.");
+        } else say(w, "Out over the Greyfen, low over the water, lights. Not lanterns. They do not flicker.");
+      }
+    }
     const began = needsMinute(w, p, index, resting && near(p, 7, 18, 1), resting);
     // Past all endurance the body takes its sleep where it stands (character-progression.md §4).
     if (p.fatigue >= 100 && !resting && !p.fight && !p.pending && (!p.act || p.act.k === "move" || p.act.k === "idle")) {

@@ -13,6 +13,7 @@ import { townBody } from "./combat.ts";
 import type { FightEnd } from "./encounter.ts";
 import { GOOD, money, quote, region } from "./market.ts";
 import { holderOf } from "./offices.ts";
+import { darkAt } from "./light.ts";
 import { deed } from "./people.ts";
 import type { Person } from "./people.ts";
 
@@ -32,7 +33,6 @@ type Keeper = Person & { grudge?: Grudge | null; refuses?: number; held?: boolea
 type Thief = { x: number; y: number; map: string; inv: Record<string, number>; coins: number; pending: string | null; fight: unknown; act: { k: string } | null; path: number[]; reckoning?: string | null };
 
 const cheb = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-const dark = (w: World) => ["evening", "night"].includes(calendar(w.core.now).slot);
 
 /** How likely one onlooker is to see a hand go into the stall, in percent. */
 export function noticeChance(dist: number, isKeeper: boolean, inDark: boolean): number {
@@ -93,13 +93,14 @@ export function installTheft(engine: Engine, space: Space, o: { player: (w: Worl
       const p = o.player(w);
       const g = GOOD[c.good];
       if (!g) return "no-such-good";
-      if (g.id === "knife" || g.id === "cloak") return "too-big-to-palm";
+      if (g.id === "knife" || g.id === "cloak" || g.id === "store") return "too-big-to-palm"; // items, not loose goods
       return o.free(w) ?? (cheb(p, { x: STALL[0], y: STALL[1] }) > 1 ? "not-at-the-stall" : region(w).stock[g.id] < 1 ? "none-there" : null);
     },
     apply: (w, c, ctx) => {
       const p = o.player(w) as any;
       const r = region(w);
-      const inDark = dark(w);
+      // Darkness where the thief stands: night unless lit, or a working of shadow at any hour.
+      const inDark = darkAt(w, w.maps[p.map] as any, p.x, p.y);
       const owed = quote(w, c.good, Math.floor(w.core.now / DAY)).buy;
       r.stock[c.good] -= 1;
       p.inv[c.good] = (p.inv[c.good] ?? 0) + 1;

@@ -64,7 +64,7 @@ export default function App() {
   const [forge, setForge] = React.useState(null as string | null);
   const [journal, setJournal] = React.useState(false);
   // A working being composed: its parts, and the place chosen for it once tapped.
-  const [spell, setSpell] = React.useState(null as null | { verb: string; form: string; n: number; x?: number; y?: number });
+  const [spell, setSpell] = React.useState(null as null | { verb: string; form: string; n: number; x?: number; y?: number; store?: boolean });
   const [talkTo, setTalkTo] = React.useState(null as string | null);
   const [notice, setNotice] = React.useState("" as string);
   const refresh = () => setTick((n: number) => n + 1);
@@ -417,7 +417,11 @@ export default function App() {
   } else if (spell) {
     const verbs = (Object.keys(VERBS) as (keyof typeof VERBS)[]).filter((v) => (p.skills[VERBS[v].principle] ?? 0) >= 1);
     const placed = spell.x !== undefined;
-    const plan = castPlan(w, spell.verb as any, spell.form as any, spell.n, placed ? spell.x! : p.x, placed ? spell.y! : p.y);
+    // A full store in the pack is spent first if the player chooses it (DEC-0044).
+    const phial = p.items.find((i: any) => i.form === "phial" && (i.mana ?? 0) > 0);
+    const useStore = !!phial && spell.store !== false;
+    const plan = castPlan(w, spell.verb as any, spell.form as any, spell.n, placed ? spell.x! : p.x, placed ? spell.y! : p.y, useStore ? phial.mana : 0);
+    const cast = (over?: boolean) => { setSpell(null); exec({ type: "cast", verb: spell.verb, form: spell.form, n: spell.n, x: spell.x, y: spell.y, ...(useStore ? { store: phial.id } : {}), ...(over ? { overdraw: true } : {}) }); };
     const tooFar = plan.dist > WORK_FORMS[spell.form as keyof typeof WORK_FORMS].range;
     panel = (
       <div style={S.card}>
@@ -426,7 +430,7 @@ export default function App() {
         <div style={S.bar}>{(Object.keys(WORK_FORMS) as (keyof typeof WORK_FORMS)[]).map((f) => btn(WORK_FORMS[f].name, () => setSpell({ verb: spell.verb, form: f, n: spell.n }), "f" + f, spell.form === f))}</div>
         <div style={S.bar}>{[1, 2, 3].map((n) => btn(INTENSITY_NAMES[n], () => setSpell({ verb: spell.verb, form: spell.form, n }), "n" + n, spell.n === n))}</div>
         <div>
-          {plan.known ? "A technique you have." : "Untaught: dearer and harder until you have done it cleanly three times."} {placed ? "There" : "Where you stand"}: {plan.cost} mana (you have {p.mana}); the ground is {plan.why}{plan.mult > 1 ? `, ×${plan.mult}` : ""}.
+          {plan.known ? "A technique you have." : "Untaught: dearer and harder until you have done it cleanly three times."} {placed ? "There" : "Where you stand"}: {plan.cost} mana (you have {p.mana}{useStore ? `, and ${phial.mana} in the phial, spent first` : ""}); the ground is {plan.why}{plan.mult > 1 ? `, ×${plan.mult}` : ""}.
         </div>
         <div style={S.dim}>{pct(plan.odds)}</div>
         {plan.over.short > 0 ? (
@@ -437,8 +441,9 @@ export default function App() {
         {placed && tooFar ? <div style={S.warn}>Too far for a working {WORK_FORMS[spell.form as keyof typeof WORK_FORMS].name}.</div> : null}
         <div style={S.bar}>
           {!placed ? btn("Choose where", () => setTarget("cast"), "where", target === "cast") : null}
-          {placed && !tooFar && plan.over.short === 0 ? btn("Do it", () => { setSpell(null); exec({ type: "cast", verb: spell.verb, form: spell.form, n: spell.n, x: spell.x, y: spell.y }); }, "do") : null}
-          {placed && !tooFar && plan.over.short > 0 ? btn("Overdraw and do it", () => { setSpell(null); exec({ type: "cast", verb: spell.verb, form: spell.form, n: spell.n, x: spell.x, y: spell.y, overdraw: true }); }, "over") : null}
+          {phial ? btn(useStore ? "Keep the phial sealed" : "Use the phial", () => setSpell({ ...spell, store: !useStore }), "store", useStore) : null}
+          {placed && !tooFar && plan.over.short === 0 ? btn("Do it", () => cast(), "do") : null}
+          {placed && !tooFar && plan.over.short > 0 ? btn("Overdraw and do it", () => cast(true), "over") : null}
           {placed ? btn("Another place", () => { setSpell({ verb: spell.verb, form: spell.form, n: spell.n }); setTarget("cast"); }, "again") : null}
           {btn("Leave it", () => { setSpell(null); setTarget(null); }, "leave")}
         </div>
@@ -513,6 +518,8 @@ export default function App() {
         acts.push(btn("Stone: ask a bargain", () => exec({ type: "ask-stone", form: "bargain" })));
         acts.push(btn("Stone: ask a trial", () => exec({ type: "ask-stone", form: "trial" })));
         acts.push(btn("Stone: ask to borrow", () => exec({ type: "ask-stone", form: "borrowing" })));
+        const empty = p.items.find((i: any) => i.form === "phial" && (i.mana ?? 0) < 10);
+        if (empty) acts.push(btn("Fill the phial here (the ground pays)", () => exec({ type: "draw-store", item: empty.id })));
       }
       acts.push(btn("Compose a working", () => setSpell({ verb: "heat", form: "touch", n: 1 }), "compose"));
       acts.push(btn("Ember Hand", () => setTarget(target === "cast-ember" ? null : "cast-ember"), "ember", target === "cast-ember"));

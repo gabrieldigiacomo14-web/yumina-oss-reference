@@ -50,6 +50,7 @@ export const GOODS: Good[] = [
   { id: "charcoal", name: "charcoal", unit: "sack", base: 12, cover: 60, steep: 2, make: all(120), use: 120, stock: 7200 },
   { id: "iron", name: "bar iron", unit: "bar", base: 60, cover: 120, steep: 2, make: all(14), use: 14, stock: 1680 },
   { id: "knife", name: "plain knife", unit: "knife", base: 40, cover: 300, steep: 1, make: all(6), use: 6, stock: 1800 },
+  { id: "store", name: "mana store (sealed glass phial)", unit: "phial", base: 150, cover: 300, steep: 1, make: all(1), use: 1, stock: 240 },
   { id: "cloak", name: "wool cloak", unit: "cloak", base: 96, cover: 300, steep: 1, make: all(5), use: 5, stock: 1500 },
 ];
 export const GOOD: Record<string, Good> = Object.fromEntries(GOODS.map((g) => [g.id, g]));

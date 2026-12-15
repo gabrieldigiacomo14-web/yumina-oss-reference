@@ -43,7 +43,7 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
      3. ~~Households producing and consuming through the market~~: done as household books at the valley's prices, a weather-made harvest and bread that follows barley (DEC-0041).
      3a. ~~Household formation~~ and the first fifty-year headless run: done (DEC-0042). Open from it: the valley's consumption should follow the town's population (P2, with regions); new households live off the map (no house falls empty to them yet).
      4. ~~The reeve and the moot, with Mira's warning about the rising water~~: done (DEC-0043). Open from it: townsfolk do not yet walk to the green for the moot (it is abstract); factions, elections and other matters are P2; the other offices of `civilizations-and-cultures.md` §10 (weir-warden, Oathward, Tallier, clerk) wait for P2's wider map.
-     5. Light as a third principle and one store type (`magic.md` §8).
+     5. ~~Light as a third principle and one store type~~: done (DEC-0044). Motion, the fourth principle of the P1 scope, is not started: it needs pushing and lifting of things, which the map does not yet have (no movable objects); a teacher and a text as routes to Light are P2.
      6. False beliefs that experience corrects, and teaching as an activity (`knowledge-and-discovery.md`).
    - **Performance watch:** sixty days with 25 people take 1.3 s in Node; the soak test fails above 8 s. Recheck when people are added.
 3. **When the director reports hosted results** (`07-production/hosted-tests/README.md`): record them in `06-technical/experiments.md` (TE-01, TE-02, TE-03, TE-07) and adjust save cadence and size budgets.
