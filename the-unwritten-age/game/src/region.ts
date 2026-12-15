@@ -212,6 +212,33 @@ export function promoteFromCrowd(w: World, c: Community & { nextHh?: number }, d
   return h;
 }
 
+/**
+ * Oshen kin from the lower river (DEC-0058): the Oshen are about one in eight of the vale, along
+ * every reach of the Sallow, and families go where there is clean water for their children. When
+ * the Standing Pool is clear and Withy End's Oshen have fallen below 60% of their first count, a
+ * family may come up, at most one a year. A drowned Pool draws no one.
+ */
+export function oshenArrive(w: World, c: Community & { nextHh?: number; p0s?: Record<string, number> }, day: number, regionId: string): Household | null {
+  if (!c.fen || c.fen.pool !== "clear" || peoplePct(c, "oshen") >= 60) return null;
+  if (worldDraw(w, 100, "oshen.come", regionId, day) >= 50) return null;
+  if (c.nextHh === undefined) c.nextHh = 1 + Math.max(...c.hh.map((h) => Number(h.id.slice(1)) || 0), 47);
+  const id = "h" + c.nextHh++;
+  const d = (n: number, ...k: (string | number)[]) => worldDraw(w, n, "hh.osh", regionId, id, ...k);
+  const h: Household = { id, pl: "withy", pe: "oshen", tr: WITHY_TRADES[d(WITHY_TRADES.length, "tr")], w: 1, m: [], k: [], s: [], n: 0, $: 60 };
+  for (let a = 0; a < 2; a++) {
+    h.m.push(day - (16 + d(16, "aa", a)) * YEAR - d(YEAR, "ad", a));
+    h.k.push(h.n++);
+  }
+  for (let k = pickWeighted(d(100, "kid"), [30, 30, 25, 15]); k > 0; k--) {
+    h.m.push(day - d(10, "ka", k) * YEAR - d(YEAR, "kd", k));
+    h.k.push(h.n++);
+  }
+  c.hh.push(h);
+  c.chron.push({ day, text: "An Oshen family from the lower Sallow has come to live at Withy End, for the sake of the clean Pool." });
+  if (c.chron.length > 40) c.chron.splice(0, c.chron.length - 40);
+  return h;
+}
+
 export interface Member {
   serial: number;
   name: string;

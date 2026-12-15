@@ -7,7 +7,7 @@ import type { World } from "../../uwe/src/world.ts";
 import type { Contract } from "../../uwe/src/contracts.ts";
 import { fnv1a } from "../../uwe/src/hash.ts";
 import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
-import { BELLOWS, createGame, emberCost, FORGE_FORMS, ITEM_GOODS, makePlan, manaCap, MAP_ID, newWorld, odds, player, sellPrice, skillOf, spareItem, castPlan, START_YEAR, unlikelihood, upgrade } from "./rules.ts";
+import { atOwnShop, BELLOWS, createGame, emberCost, FORGE_FORMS, ITEM_GOODS, makePlan, manaCap, MAP_ID, newWorld, odds, player, sellPrice, skillOf, spareItem, castPlan, START_YEAR, unlikelihood, upgrade } from "./rules.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmthOf, weaponOf } from "./items.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
@@ -22,6 +22,7 @@ import { movables } from "./motion.ts";
 import { changerCut, FARE, neighbour, PORT_SPREAD, trade, TRADED } from "./trade.ts";
 import { LEVY } from "./moot.ts";
 import { PORT_MAP, portHolder } from "./port.ts";
+import { FIT_COST, FIT_HOURS, LEAVE, SHOP_ANVIL, SHOP_RENT } from "./shop.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -429,6 +430,12 @@ export default function App() {
             <div style={S.dim}>{n.rel.fam >= 8 ? pct(requestOdds(p as any, n, id)) : "You do not know them well enough to judge how they would take it."}</div>
           </div>
         ))}
+        {holderOf(w, "reeve")?.id === talkTo && !p.shop ? (
+          <div>
+            <div style={S.bar}>{btn(`Ask leave to work a trade in the tollhouse back room (${money(SHOP_RENT)} a week)`, () => exec({ type: "lease" }), "lease")}</div>
+            <div style={S.dim}>{n.rel.trust >= LEAVE.trust || repute(w).score >= LEAVE.repute ? "The reeve knows enough of you to say yes." : "The reeve gives leave to people the town has reason to trust. You are not one yet."}</div>
+          </div>
+        ) : null}
         {lessonsFor(p as any, n).length ? (
           <div style={S.bar}>
             {lessonsFor(p as any, n).map((f) => btn(`Be taught: ${TOPICS[f].title}${lessonFee(n) ? " (" + money(lessonFee(n)) + ")" : ""}`, () => exec({ type: "lesson", npc: talkTo, fact: f }), "l" + f))}
@@ -466,7 +473,7 @@ export default function App() {
         })}
       </div>
     );
-  } else if (forge && nearTo(14, 3)) {
+  } else if (forge && (nearTo(14, 3) || atOwnShop(p as any))) {
     const kg = (g: number) => (g >= 1000 ? `${Math.floor(g / 100) / 10} kg` : `${g} g`);
     const mendable = p.items.filter((i: any) => MATERIALS[i.mats[0]].metal && i.cond < i.max);
     panel = (
@@ -597,6 +604,12 @@ export default function App() {
     if (p.activity) acts.push(btn("Stop " + (p.activity.kind === "work" || p.activity.kind === "make" ? "working" : "resting"), () => exec({ type: "halt-activity" })));
     else {
       if (nearTo(14, 3)) acts.push(btn("Work a shift (2 h)", () => exec({ type: "work" })));
+      // Your own workshop in the tollhouse back room (DEC-0059).
+      if (p.shop && p.map === MAP_ID && Math.abs(p.x - SHOP_ANVIL[0]) <= 2 && Math.abs(p.y - SHOP_ANVIL[1]) <= 2) {
+        for (const part of ["hearth", "anvil"] as const) if (!p.shop[part]) acts.push(btn(`${part === "hearth" ? "Build a forge hearth" : "Buy and set an anvil"} (${money(FIT_COST[part])}, ${FIT_HOURS[part]} h)`, () => exec({ type: "fit", part }), "fit" + part));
+        if (atOwnShop(p as any)) acts.push(btn(forge ? "Leave your anvil" : "Make at your own anvil", () => setForge(forge ? null : "open"), "ownforge", !!forge));
+        for (const o of p.shop.orders) acts.push(btn(`Deliver the ${o.form} to ${o.who.replace(/^One of /, "")} (${money(o.price)}, ${Math.max(0, o.due - Math.floor(w.core.now / 864000))} days left)`, () => exec({ type: "deliver", order: o.id }), "ord" + o.id));
+      }
       if (nearTo(14, 3)) acts.push(btn(forge ? "Leave the anvil" : "Make or mend", () => setForge(forge ? null : "open"), "forge", !!forge));
       if (nearTo(27, 6)) {
         acts.push(btn("Stone: ask a bargain", () => exec({ type: "ask-stone", form: "bargain" })));
@@ -731,7 +744,7 @@ function draw(canvas: any, w: World, t: number, target: string | null) {
       continue;
     }
     if (e.kind === "thing") {
-      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : e.type === "cart" ? "#9a7a4e" : e.type === "log" ? "#4e3a26" : e.type === "portmarket" ? "#c9a24a" : e.type === "changer" ? "#b08d57" : e.type === "copyist" ? "#8d7a5c" : e.type === "mooring" ? "#3b2c1c" : "#6b5a44";
+      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : e.type === "cart" ? "#9a7a4e" : e.type === "log" ? "#4e3a26" : e.type === "portmarket" ? "#c9a24a" : e.type === "changer" ? "#b08d57" : e.type === "copyist" ? "#8d7a5c" : e.type === "mooring" ? "#3b2c1c" : e.type === "shop-hearth" ? "#c2552d" : e.type === "shop-anvil" ? "#55595e" : "#6b5a44";
       if (e.type === "log") g.fillRect(sx + T * 0.05, sy + T * 0.35, T * 0.9, T * 0.3);
       else g.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);
     } else {

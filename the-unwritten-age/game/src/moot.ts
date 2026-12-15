@@ -17,6 +17,8 @@ export interface Fen {
   works: number | null;
   /** the Standing Pool, the Oshen nursery pool: clear, or drowned under the risen fen */
   pool: "clear" | "drowned";
+  /** while the Pool is drowned: the first day of the present spell with the fen below the warning mark */
+  lowSince?: number | null;
 }
 
 export interface Matter {
@@ -69,8 +71,21 @@ export function fenDay(c: Community & { fen?: Fen }, kind: WeatherKind, day: num
   f.level = Math.max(0, f.level + inflow - (f.mended !== null ? DRAIN_OUT.mended : DRAIN_OUT.broken));
   if (before < MARKS.platforms && f.level >= MARKS.platforms) return "The fen is over the lowest platforms at Withy End. Families there are sleeping in the damp.";
   if (before < MARKS.fields && f.level >= MARKS.fields) return "The fen is in the east-end fields. The lower strips are standing water.";
+  // A drowned Pool comes back when the fen has stayed below the warning mark for a full year: the
+  // silt settles and the spring under it runs clean again (DEC-0058). Only a mended drain holds the
+  // fen that low for that long.
+  if (f.pool === "drowned") {
+    if (f.level >= MARKS.warn) f.lowSince = null;
+    else if (f.lowSince == null) f.lowSince = day;
+    else if (day - f.lowSince >= 360) {
+      f.pool = "clear";
+      f.lowSince = null;
+      return "The Standing Pool has cleared. The spring under it runs clean again, and the Oshen of Withy End have been down to look at it.";
+    }
+  }
   if (f.pool === "clear" && f.level >= MARKS.pool) {
     f.pool = "drowned";
+    f.lowSince = null;
     return "The fen has come over the lip of the Standing Pool. Its water is the fen's water now, and no Oshen child will be quickened in it.";
   }
   return null;

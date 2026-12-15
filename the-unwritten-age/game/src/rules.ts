@@ -20,13 +20,15 @@ import { eventsDay, makeWith } from "./events.ts";
 import { BOOKS } from "./carriers.ts";
 import { hall, hallYear, newHall, sideWayBar } from "./sunkhall.ts";
 import { addPort, MOORING, PORT_MAP, PORT_TOWN, portDay, portHolder } from "./port.ts";
+import { FIT_COST, FIT_HOURS, fitted, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_RENT, shopWeek } from "./shop.ts";
+import type { Shop } from "./shop.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
 import type { Intent, Item } from "./items.ts";
-import { bandOf, feverSeason, healthDay, personDay, newCommunity, promoteFromCrowd, headPct, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
+import { bandOf, familyName, feverSeason, healthDay, personDay, newCommunity, promoteFromCrowd, oshenArrive, headPct, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
 import { scarcity, scarcityIn } from "./market.ts";
 import { contradict, heldWrong, learnFact, observe, stageOf, startingFacts } from "./knowledge.ts";
 import type { Fact } from "./knowledge.ts";
@@ -73,6 +75,8 @@ export interface Player extends Actor {
   metal?: number;
   /** a piece left half made at the forge */
   unfinished?: Player["activity"];
+  /** the workshop the player leases, if any (DEC-0059) */
+  shop?: Shop | null;
   cold?: number;
   wet?: number;
   exposed?: number;
@@ -359,8 +363,13 @@ export function makePlan(w: World, form: string, intent: Intent): { parts: numbe
   const need = Math.max(0, metalFor(form) - (p.metal ?? 0));
   const usesBar = need > 0 && (p.inv.iron ?? 0) > 0;
   const metalCost = need > 0 && !usesBar ? Math.ceil((need * quote(w, "iron", Math.floor(w.core.now / DAY)).buy) / BAR_GRAMS) : 0;
-  const own = (w.regions[REGION_ID_] as any)?.com?.offices?.smith?.holder === "player";
+  const own = (w.regions[REGION_ID_] as any)?.com?.offices?.smith?.holder === "player" || atOwnShop(p);
   return { parts, fee: own ? 0 : forgeFee(parts), metal: metalFor(form), metalCost, usesBar, cap: qualityCap(skillOf(p, FORMS[form].make!.skill), intent), odds: odds(w, makeSpec(form, intent, p.itemSeq, 1)) };
+}
+
+/** Standing at the anvil of a fitted workshop of one's own (DEC-0059). */
+export function atOwnShop(p: Player): boolean {
+  return fitted(p.shop) && p.map === MAP_ID && Math.abs(p.x - SHOP_ANVIL[0]) <= 1 && Math.abs(p.y - SHOP_ANVIL[1]) <= 1;
 }
 
 /** Forms the player can make at a forge. */
@@ -615,6 +624,7 @@ export function createGame(): Game {
 
   // ----- making at the forge (SYS-ITEMS §5): a plan, certain preconditions, two uncertain operations -----
   const atForge = (w: World): string | null =>
+    atOwnShop(player(w)) ? (calendar(w.core.now).slot === "night" ? "forge-is-cold" : player(w).fatigue >= 90 ? "too-tired" : null) :
     !near(player(w), 14, 3, 1) ? "not-at-forge" : forgeShut(w) ?? (calendar(w.core.now).slot === "night" ? "forge-is-cold" : !ownForge(w) && smith(w)!.rel.fam < 3 ? "the-smith-does-not-know-you" : player(w).fatigue >= 90 ? "too-tired" : null);
   engine.command("make", {
     validate: (w, c) => {
@@ -638,6 +648,67 @@ export function createGame(): Game {
       space.begin(w, p, "make", 10 * MINUTE);
     },
   });
+  // ----- a workshop of one's own (DEC-0059) -----
+  const reeveBeside = (w: World) => { const r = holderOf(w, "reeve"); return r && beside(player(w), r as any) ? r : null; };
+  engine.command("lease", {
+    validate: (w) => {
+      const p = player(w);
+      const r = reeveBeside(w);
+      if (!r) return "the-reeve-is-not-here";
+      if (p.shop) return "you-hold-the-lease";
+      if (r.rel.trust < LEAVE.trust && repute(w).score < LEAVE.repute) return "the-reeve-will-not-give-leave-yet";
+      return p.coins < SHOP_RENT ? "cannot-afford" : null;
+    },
+    apply: (w) => {
+      const p = player(w);
+      const r = reeveBeside(w)!;
+      p.coins -= SHOP_RENT;
+      p.shop = newShop(Math.floor(w.core.now / DAY));
+      region(w).purse += SHOP_RENT;
+      say(w, `${r.name} takes the first week's ${money(SHOP_RENT)}. "The back room of the tollhouse is yours to work in, then. Rent on market day. Build your own hearth; the walls will stand it."`);
+    },
+  });
+  engine.command("fit", {
+    validate: (w, c) => {
+      const p = player(w);
+      if (c.part !== "hearth" && c.part !== "anvil") return "unknown-part";
+      if (!p.shop) return "no-workshop";
+      if (!near(p, SHOP_ANVIL[0], SHOP_ANVIL[1], 2)) return "not-at-the-workshop";
+      if (p.shop[c.part as "hearth" | "anvil"]) return "already-there";
+      return free(w) ?? (p.coins < FIT_COST[c.part as "hearth" | "anvil"] ? "cannot-afford" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const part = c.part as "hearth" | "anvil";
+      p.coins -= FIT_COST[part];
+      region(w).purse += FIT_COST[part];
+      p.path = [];
+      say(w, part === "hearth" ? `You pay ${money(FIT_COST[part])} for stone, clay and a mason's afternoon, and set to building a forge hearth against the back wall.` : `You pay ${money(FIT_COST[part])} for an anvil off the barges; two carters bring it in on rollers.`);
+      space.begin(w, p, "fit", FIT_HOURS[part] * HOUR, { part });
+    },
+  });
+  engine.command("deliver", {
+    validate: (w, c) => {
+      const p = player(w);
+      const o = p.shop?.orders.find((x) => x.id === c.order);
+      if (!o) return "no-such-order";
+      if (!near(p, SHOP_ANVIL[0], SHOP_ANVIL[1], 2)) return "not-at-the-workshop";
+      const spare = p.items.filter((i) => i.form === o.form && i.id !== p.wield && !p.worn.includes(i.id) && i.cond > 0);
+      return !spare.length ? "you-have-none-to-give" : !spare.some((i) => i.q >= 2) ? "they-want-plain-work-or-better" : null;
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const o = p.shop!.orders.find((x) => x.id === c.order)!;
+      // The plainest piece that will do: a good one is worth keeping for a better price.
+      const it = p.items.filter((i) => i.form === o.form && i.id !== p.wield && !p.worn.includes(i.id) && i.cond > 0 && i.q >= 2).sort((a, b) => a.q - b.q)[0];
+      p.items = p.items.filter((i) => i !== it);
+      p.coins += o.price;
+      p.shop!.orders = p.shop!.orders.filter((x) => x !== o);
+      p.shop!.kept++;
+      say(w, `${o.who} turns the ${o.form} over in the light, nods, and counts out ${money(o.price)}.`);
+    },
+  });
+
   engine.command("resume-make", {
     validate: (w) => free(w) ?? atForge(w) ?? (!player(w).unfinished ? "nothing-half-made" : null),
     apply: (w) => {
@@ -783,6 +854,7 @@ export function createGame(): Game {
     healthDay(w, com, day, scarcityIn(r, "bread"), healer);
     // Families of the wider town are taken into the record when the kept households thin (DEC-0056).
     if (day % 360 === 180) for (let i = 0; i < 3 && promoteFromCrowd(w, com, day, r.id); i++);
+    if (day % 360 === 200) oshenArrive(w, com, day, r.id);
     // Grown children found households; anyone shown on the map follows themself to the new one.
     formHouseholds(w, com, day, (from, to) => {
       for (const id in w.ents) {
@@ -1286,6 +1358,19 @@ export function createGame(): Game {
     }
     if (isMarketDay(day)) {
       say(w, "It is the sixth day: market day in Hollin.");
+      if (p.shop && p.pending !== "dead" && region(w).com) {
+        const res = shopWeek(w, p.shop, region(w).com!, day, p.coins, (form) => valueOf(makeItem("x", form, 2)), (h) => familyName(h).replace(/^the /, "One of the ").replace(/^a /, "Someone from a "));
+        p.coins -= res.paid;
+        region(w).purse += res.paid;
+        for (const l of res.lines) say(w, l);
+        if (res.lapsed) {
+          p.shop = null;
+          delete w.ents["shop-anvil"];
+          const r = holderOf(w, "reeve");
+          if (r) deed(w, r, "defaulted");
+          region(w).com!.chron.push({ day, text: "The reeve has taken back the tollhouse workshop for rent unpaid." });
+        }
+      }
       const com = region(w).com;
       if (com?.moot?.matter && holderOf(w, "reeve")) {
         say(w, `The moot sits on the green at midday: ${com.moot.matter.by} has the drain put before it.`);
@@ -1545,6 +1630,17 @@ export function createGame(): Game {
     } else if (a && act && a.kind === "player" && act.k === "expedition") {
       a.act = null;
       return hallDone(w, a, act.way as string, ctx, (act.seen as string[]) ?? []);
+    } else if (a && act && a.kind === "player" && act.k === "fit") {
+      a.act = null;
+      const part = act.part as "hearth" | "anvil";
+      if (a.shop) {
+        a.shop[part] = true;
+        const at = part === "hearth" ? SHOP_HEARTH : SHOP_ANVIL;
+        if (!w.ents["shop-" + part]) addEnt(w, "thing", { map: MAP_ID, x: at[0], y: at[1], name: part === "hearth" ? "your forge hearth" : "your anvil", type: "shop-" + part, glyph: part[0], solid: false }, "shop-" + part);
+        say(w, part === "hearth" ? `The hearth is built and drawing.${a.shop.anvil ? "" : " It wants an anvil beside it."}` : `The anvil is set on its block.${a.shop.hearth ? "" : " It wants a hearth beside it."}`);
+        if (fitted(a.shop)) say(w, "The back room is a workshop now: your own fire, your own anvil, no fee to anyone.");
+      }
+      return void ctx.halt("activity-ended");
     } else if (a && act && a.kind === "player" && act.k === "read") {
       a.act = null;
       const b = BOOKS[act.book as string];

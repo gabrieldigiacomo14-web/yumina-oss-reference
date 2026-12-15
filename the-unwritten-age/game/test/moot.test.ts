@@ -94,3 +94,26 @@ test("the town walks to the green for the moot and goes home after it rises", ()
   assert.equal(region(w).com!.moot!.sits ?? null, null);
   assert.ok(greenCount() < during, `dispersed: ${greenCount()} left on the green`);
 });
+
+test("a drowned Pool clears after a year with the fen held low, and only then do Oshen kin come for it", async () => {
+  const { fenDay, newFen } = await import("../src/moot.ts");
+  const { oshenArrive, peoplePct } = await import("../src/region.ts");
+  const { newWorld } = await import("../src/rules.ts");
+  const { region } = await import("../src/market.ts");
+  const w = newWorld(3);
+  const c = region(w).com! as any;
+  c.fen = { ...newFen(), level: 6000, pool: "drowned", mended: 10 }; // drowned years ago; the water is falling
+  peoplePct(c, "oshen"); // the first count, as the daily event takes it on the first day
+  // The Withy End Oshen are down to a remnant.
+  c.hh = c.hh.filter((h: any) => h.pe !== "oshen" || h.id === c.hh.find((x: any) => x.pe === "oshen").id);
+  let cleared = -1;
+  for (let day = 20; day < 2000 && cleared < 0; day++) {
+    if (oshenArrive(w, c, day, "sallow-mid")) assert.fail("no one comes to a drowned Pool");
+    if (fenDay(c, "clear", day)?.includes("Pool has cleared")) cleared = day;
+  }
+  assert.ok(cleared > 0, "the mended drain lets the fen fall and the Pool clear");
+  assert.ok(cleared - 20 >= 360, "not before a full year below the warning mark");
+  let came = 0;
+  for (let day = cleared; day < cleared + 360 * 6; day += 360) if (oshenArrive(w, c, day, "sallow-mid")) came++;
+  assert.ok(came >= 1, "kin come up the river to a clear Pool");
+});

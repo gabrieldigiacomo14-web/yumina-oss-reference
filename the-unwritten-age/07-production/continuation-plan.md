@@ -55,6 +55,17 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
 5. **P2 progress.** Step 1 done: neighbours, barges, tolls, travelling news (DEC-0049). Next steps, in order: (a) ~~travel by barge, market-only visits~~ (DEC-0050), then a small map and people for Sallowmouth; (b) ~~carriers of knowledge with loss and copying, and the three-routes check as a build test~~ (DEC-0051); open: copying a book by hand, a carrier for history (the old ferryman's memory), and the Sunk Hall's carriers; (c) ~~event rules toward about thirty~~ (DEC-0052); open: Scarhead and the other places of `geography.md` §3.2, rules that touch named people; (d) ~~foreign coin at a changer's fee~~ (DEC-0053); (e) a counting-house, deferred until a purse can be lost (DEC-0053); (f) ~~the first mystery, the Sunk Hall, with its carriers~~ (DEC-0054). Next in P2: (g) ~~the Charter's ban as law~~ (DEC-0055) and the Levy stores' effect on the market and on the League; (h) ~~Sallowmouth as a small map with people~~ (DEC-0057; Ansel's Weir still a panel); (i) ~~the first two-hundred-year headless stability run~~ (DEC-0056; rerun `game/stability.mts` after any change to births, deaths, the market or offices); (j) ~~a hosted-Yumina test pack refresh for the director~~ (done 2026-12-15).
 6. **P2 scope** per `world-simulation.md`, `institutions.md` and `law-crime-authority.md` prototype scopes: three to five regions, offices and succession beyond the two P1 offices, news that travels, event rules, carriers, the three-routes check, and the first headless stability run.
 
+## Next: the rest of "The First Year" (P2), in order
+
+P2's systems list is done (DEC-0049 to DEC-0058). What `01-vision/initial-assessment.md` §8.3 and `core-loop.md` still ask of the First Year slice, in the order to build it, each with tests, a sandbox check where it has a screen, and a decision record:
+
+1. ~~A workshop of the player's own~~ (DEC-0059). Next in it: one hired hand (wages, skill, a relationship), owning rather than leasing, selling other made pieces.
+2. **The season loop**: festivals on fixed days (the Wool Fair Dorn's goal names), a bad-harvest year as the one dated regional event the slice asks for, and how a season leap is offered to the player.
+3. **More opponents**: a second species on a map with wood or heath (a forest is in the slice's place list), a human opponent who is not a brawler (a thief at night), talking or slipping past.
+4. **A start of life**: the short prologue and quick-start questions that set origin and early traits (Q-0005).
+5. **The AI narrator and one or two checked judges** (persuasion, intent): needs hosted Yumina (TE-03, TE-06); prepare the card side and test cards, record the limit.
+6. **Ansel's Weir as a map**, like the quay (DEC-0057), if the slice needs it; and paid lodging, theft and fights on the quay.
+
 ## Known gaps and risks
 
 - Nothing has run on hosted Yumina or an iPhone.

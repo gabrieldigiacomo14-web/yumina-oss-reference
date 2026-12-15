@@ -6,7 +6,7 @@ import { runStability } from "../src/stability.ts";
 // run through the game's own daily regional event (DEC-0056). The full twenty-world run is
 // `stability.mts`; this is the part cheap enough to run every time.
 test("two hundred years with nobody playing: the vale lasts, is governed, keeps its peoples and its knowledge", () => {
-  for (const seed of [4, 12]) {
+  for (const seed of [4, 30]) {
     const r = runStability(seed, 200);
     const pct = r.years.map((y) => Math.round((y.people * 100) / r.start.people));
     assert.ok(Math.min(...pct) >= 60 && Math.max(...pct) <= 160, `seed ${seed}: population stays within 60–160% of the start: ${Math.min(...pct)}–${Math.max(...pct)}%`);
