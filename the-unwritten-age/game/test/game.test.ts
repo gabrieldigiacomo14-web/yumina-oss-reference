@@ -40,7 +40,7 @@ test("a morning: walk to the forge, work a shift, get paid, improve", () => {
   }
   assert.ok(p.coins >= 5 + 2, "paid for at least one part");
   assert.ok(p.fatigue > 10);
-  assert.ok((p.xp.smithing ?? 0) > 0 || p.skills.smithing > 12);
+  assert.ok((p.lu.smithing ?? 0) > 0 || p.skills.smithing > 12);
   assert.ok(lines(w).some((l) => l.includes("coppers")));
 });
 
@@ -153,4 +153,40 @@ test("people keep their schedules, and a whole recorded day replays exactly", ()
   const again = newWorld(6);
   replay(createGame().engine, again, script, w.core.now);
   assert.equal(hashState(again), hashState(w));
+});
+
+test("learning follows the formula: challenge, daily limits and the cost of the next point", async () => {
+  const { challengePct, costOfNext, learn } = await import("../src/character.ts");
+  assert.equal(costOfNext(12), 1640);
+  assert.deepEqual([-31, -20, -10, 0, 20, 40].map(challengePct), [0, 25, 60, 100, 60, 25]);
+  const w = newWorld(5);
+  const p = player(w);
+  // One part at full challenge with a teacher (+35): 135 units.
+  assert.equal(learn(w, p, "smithing", { difficulty: 17, bonus: 35 }), 135);
+  // A trivial task and a certain outcome teach nothing.
+  assert.equal(learn(w, p, "smithing", { difficulty: -30 }), 0);
+  assert.equal(learn(w, p, "smithing", { difficulty: 17, certain: true }), 0);
+  // After twelve parts in one skill in a day, learning halves; after twenty-four, quarters.
+  for (let i = 0; i < 9; i++) learn(w, p, "smithing", { difficulty: 17 });
+  assert.equal(learn(w, p, "smithing", { difficulty: p.skills.smithing + 5 }), 50);
+  for (let i = 0; i < 11; i++) learn(w, p, "smithing", { difficulty: p.skills.smithing + 5 });
+  assert.equal(learn(w, p, "smithing", { difficulty: p.skills.smithing + 5 }), 25);
+  // Hunger cuts learning to three quarters; another skill still has its own fresh allowance.
+  p.nourish = 20;
+  assert.equal(learn(w, p, "foraging", { difficulty: 10 }), 75);
+});
+
+test("hunger arrives over a day and eating answers it", () => {
+  const g = createGame();
+  const w = newWorld(6);
+  const p = player(w);
+  assert.equal(p.nourish, 60);
+  g.engine.advanceTo(w, w.core.now + 12 * 36000);
+  assert.ok(p.nourish <= 26 && p.nourish >= 22, "about −36 in twelve waking hours, got " + p.nourish);
+  assert.ok(w.log.some((e: any) => String(e.text ?? e[2] ?? "").includes("hungry")) || JSON.stringify(w.log).includes("hungry"));
+  const r = g.engine.exec(w, { type: "eat" });
+  assert.equal(r.ok, true);
+  assert.equal(player(w).nourish, p.nourish);
+  assert.ok(p.nourish >= 50);
+  assert.equal(p.inv.bread, 1);
 });

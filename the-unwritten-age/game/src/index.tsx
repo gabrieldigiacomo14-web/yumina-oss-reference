@@ -9,6 +9,7 @@ import { fnv1a } from "../../uwe/src/hash.ts";
 import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
 import { BELLOWS, createGame, emberCost, manaCap, MAP_ID, newWorld, odds, player, skillOf, START_YEAR, unlikelihood } from "./rules.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
+import { costOfNext } from "./character.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -228,10 +229,11 @@ export default function App() {
         <div style={S.h}>What you have become so far</div>
         {Object.keys(SKILL_NAMES).map((k) => (
           <div key={k}>
-            {SKILL_NAMES[k]}: {skillOf(p, k)} ({rankOf(skillOf(p, k))}) <span style={S.dim}>practice {p.xp[k] ?? 0}/100</span>
+            {SKILL_NAMES[k]}: {skillOf(p, k)} ({rankOf(skillOf(p, k))}) <span style={S.dim}>learning {p.lu[k] ?? 0}/{costOfNext(p.skills[k] ?? 0)}</span>
           </div>
         ))}
-        <div>Mana {p.mana}/{manaCap(p)} · Fatigue {p.fatigue} · Coppers {p.coins} · Tinder {p.inv.tinder ?? 0}</div>
+        <div>Mana {p.mana}/{manaCap(p)} · Fatigue {p.fatigue} · Fed {p.nourish} · Spirits {p.spirits}</div>
+        <div>Coppers {p.coins} · Loaves {p.inv.bread ?? 0} · Tinder {p.inv.tinder ?? 0}</div>
         {p.edge ? <div>Held: +{p.edge.add} to your next {p.edge.skill} attempt</div> : null}
         {active.map((c) => (
           <div key={c.id}>
@@ -256,6 +258,7 @@ export default function App() {
       if ((p.inv.tinder ?? 0) > 0) acts.push(btn("Lay tinder", () => setTarget(target === "lay-tinder" ? null : "lay-tinder"), "tinder", target === "lay-tinder"));
       acts.push(btn("Gather reeds", () => setTarget(target === "forage" ? null : "forage"), "forage", target === "forage"));
       acts.push(btn("Rest", () => exec({ type: "rest" })));
+      if ((p.inv.bread ?? 0) > 0) acts.push(btn("Eat", () => exec({ type: "eat" })));
     }
   }
 
@@ -266,7 +269,7 @@ export default function App() {
           {hhmm(w.core.now)} · {cal.slot} · {cal.day} {MONTHS[cal.month - 1]} {cal.year} UA
         </span>
         <span>
-          Mana {p.mana}/{manaCap(p)} · Tired {p.fatigue} · {p.coins}c
+          Mana {p.mana}/{manaCap(p)} · Tired {p.fatigue} · Fed {p.nourish} · {p.coins}c
         </span>
       </div>
       <canvas ref={canvasRef} width={VIEW_W * 32} height={VIEW_H * 32} style={S.canvas} onPointerDown={onTap} />

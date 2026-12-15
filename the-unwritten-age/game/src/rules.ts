@@ -14,6 +14,7 @@ import type { CheckResult } from "../../uwe/src/resolve.ts";
 import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
+import { attrMod, bodyPenalty, DEFAULT_ATTRS, eat, learn, needsMinute } from "./character.ts";
 
 export const START_YEAR = 812;
 export const START_TICK = 6 * HOUR; // the first morning, at dawn
@@ -21,8 +22,12 @@ export const MAP_ID = "hollin-east";
 
 export interface Player extends Actor {
   name: string;
+  attrs: Record<string, number>;
   skills: Record<string, number>;
-  xp: Record<string, number>;
+  lu: Record<string, number>;
+  learnDay?: { day: number; total: number; by: Record<string, number> };
+  nourish: number;
+  spirits: number;
   mana: number;
   manaCap: number;
   fatigue: number;
@@ -33,7 +38,6 @@ export interface Player extends Actor {
   activity?: { kind: string; parts: number; done: number } | null;
   /** a decision the player must take before going on */
   pending?: string | null;
-  practice?: { day: number; pts: number };
   trialsDone?: number;
   alertUntil?: number;
 }
@@ -65,20 +69,6 @@ function near(a: { x: number; y: number }, x: number, y: number, r: number = 1):
   return Math.abs(a.x - x) <= r && Math.abs(a.y - y) <= r;
 }
 
-/** Practice turns into skill: 100 points per level, halved after 150 points in one day. */
-export function practise(w: World, p: Player, skill: string, pts: number): void {
-  const day = Math.floor(w.core.now / DAY);
-  if (!p.practice || p.practice.day !== day) p.practice = { day, pts: 0 };
-  const gained = p.practice.pts >= 150 ? Math.floor(pts / 2) : pts;
-  p.practice.pts += pts;
-  p.xp[skill] = (p.xp[skill] ?? 0) + gained;
-  while (p.xp[skill] >= 100 && (p.skills[skill] ?? 0) < 100) {
-    p.xp[skill] -= 100;
-    p.skills[skill] = (p.skills[skill] ?? 0) + 1;
-    say(w, `Your ${skill} improves to ${p.skills[skill]}.`);
-  }
-}
-
 export interface CheckSpec {
   skill: string;
   difficulty: number;
@@ -89,8 +79,7 @@ export interface CheckSpec {
 
 function baseOf(p: Player, c: CheckSpec): number {
   const edge = p.edge && p.edge.skill === c.skill ? p.edge.add : 0;
-  const tired = p.fatigue >= 70 ? -10 : 0;
-  return skillOf(p, c.skill) + edge + tired - c.difficulty;
+  return skillOf(p, c.skill) + attrMod(p, c.skill) + edge + bodyPenalty(p) - c.difficulty;
 }
 
 /** The five percentages shown before the player commits. */
@@ -158,8 +147,9 @@ export function createGame(): Game {
     act.done++;
     if (act.kind === "work") {
       p.coins += 2;
-      p.fatigue = Math.min(100, p.fatigue + 8);
-      practise(w, p, "smithing", 30);
+      p.fatigue = Math.min(100, p.fatigue + 3);
+      // Three ten-minute parts set by the master to suit the hand, under his eye (teacher +35).
+      for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: (p.skills.smithing ?? 0) + 5, bonus: 35 });
       say(w, `Half an hour at the bellows and the anvil. Dorn drops two coppers in your palm. (${act.done}/${act.parts})`);
       const day = Math.floor(w.core.now / DAY);
       if (act.done === 2 && worldDraw(w, 100, "bellows", day) < 60 && attemptsUsed(w, { actor: p.id, verb: "patch", target: "bellows", window: DAY }) === 0) {
@@ -174,7 +164,7 @@ export function createGame(): Game {
       }
     } else if (act.kind === "rest") {
       const bed = near(p, 7, 18, 1);
-      p.fatigue = Math.max(0, p.fatigue - (bed ? 14 : 8));
+      p.fatigue = Math.max(0, p.fatigue - (bed ? 6 : 3));
       p.mana = Math.min(manaCap(p), p.mana + 3);
       if (p.fatigue === 0 && p.mana >= manaCap(p)) {
         p.activity = null;
@@ -215,6 +205,17 @@ export function createGame(): Game {
       space.begin(w, p, "rest", 30 * MINUTE);
     },
   });
+  engine.command("eat", {
+    validate: (w) => free(w) ?? ((player(w).inv.bread ?? 0) < 1 ? "nothing-to-eat" : null),
+    apply: (w) => {
+      const p = player(w);
+      p.inv.bread -= 1;
+      eat(p, 30, 1);
+      p.path = [];
+      say(w, "You eat a small loaf.");
+      space.begin(w, p, "eat", 5 * MINUTE);
+    },
+  });
   engine.command("halt-activity", {
     validate: (w) => (player(w).activity ? null : "no-activity"),
     apply: (w) => {
@@ -232,7 +233,7 @@ export function createGame(): Game {
       const p = player(w);
       const r = check(w, p, BELLOWS);
       p.pending = null;
-      practise(w, p, "smithing", 20);
+      learn(w, p, "smithing", { difficulty: BELLOWS.difficulty, band: r.band });
       const head = `${BAND_WORDS[r.band]}. `;
       if (r.band === 4) {
         p.coins += 3;
@@ -320,7 +321,7 @@ export function createGame(): Game {
       if (act.k === "cast") {
         const mult = act.mult as number;
         const r = check(w, a, { skill: "heat", difficulty: 15 + 5 * (mult - 1), verb: "ember", target: "c" + (cy * m.w + cx), window: 0 });
-        practise(w, a, "heat", 10 + 5 * mult);
+        learn(w, a, "heat", { difficulty: 15 + 5 * (mult - 1), band: r.band });
         if (r.band >= 2) {
           env.apply(w, m, cx, cy, "heat", r.band === 4 ? 650 : r.band === 3 ? 520 : 320);
           say(w, `${BAND_WORDS[r.band]}. Heat gathers under your palm${r.band === 2 ? ", thin and wavering" : ""}.`);
@@ -333,7 +334,7 @@ export function createGame(): Game {
         }
       } else if (act.k === "forage") {
         const r = check(w, a, { skill: "foraging", difficulty: 20, verb: "forage", target: "c" + (cy * m.w + cx), window: HOUR });
-        practise(w, a, "foraging", 15);
+        learn(w, a, "foraging", { difficulty: 20, parts100: 50, band: r.band });
         if (r.band >= 2) {
           const n = r.band === 4 ? 2 : 1;
           a.inv.tinder = (a.inv.tinder ?? 0) + n;
@@ -421,6 +422,9 @@ export function createGame(): Game {
   recurring(engine, "regen", MINUTE, (w, _id, index) => {
     const p = player(w);
     if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && p.act.k === "cast")) p.mana++;
+    const began = needsMinute(w, p, index, !!p.activity && p.activity.kind === "rest" && near(p, 7, 18, 1));
+    if (began === "hungry") say(w, "You are hungry.");
+    if (began === "starving") say(w, "You are weak with hunger. You must eat.");
     if (index % 1440 === 0) pruneAttempts(w, (k) => (k.includes("|forage|") ? HOUR : k.includes("|patch|") ? DAY : 0));
   });
 
@@ -437,7 +441,7 @@ export function newWorld(seed: number): World {
   for (const row of MAP_ROWS) for (const ch of row) tiles.push(Math.max(0, TERRAINS.findIndex((t) => t.ch === ch)));
   const m: GridMap = { id: MAP_ID, w: W, h: MAP_ROWS.length, tiles, ambient: 12, wind: [1, 0], active: [] };
   w.maps[MAP_ID] = m;
-  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", skills: { smithing: 12, foraging: 8, heat: 14 }, xp: {}, mana: 20, manaCap: 20, fatigue: 10, coins: 5, inv: { tinder: 1 } };
+  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5, inv: { tinder: 1, bread: 2 } };
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {
@@ -445,6 +449,6 @@ export function newWorld(seed: number): World {
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);
   });
   schedule(w, START_TICK + MINUTE, "regen", "world");
-  say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, a pinch of tinder, and a little skill with warmth.");
+  say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, two small loaves, a pinch of tinder, and a little skill with warmth.");
   return w;
 }
