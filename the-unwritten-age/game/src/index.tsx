@@ -1,0 +1,373 @@
+// The Unwritten Age, prototype P0: the card interface. React is global in Yumina's sandbox.
+import { drawPos } from "../../uwe/src/space.ts";
+import type { GridMap } from "../../uwe/src/space.ts";
+import { BURNING, FROZEN, tempWord } from "../../uwe/src/env.ts";
+import { calendar } from "../../uwe/src/world.ts";
+import type { World } from "../../uwe/src/world.ts";
+import type { Contract } from "../../uwe/src/contracts.ts";
+import { fnv1a } from "../../uwe/src/hash.ts";
+import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
+import { BELLOWS, createGame, emberCost, manaCap, MAP_ID, newWorld, odds, player, skillOf, START_YEAR, unlikelihood } from "./rules.ts";
+import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
+
+declare const React: any;
+declare const useYumina: any;
+
+const VIEW_W = 15;
+const VIEW_H = 13;
+const LIVE_SPEED = 12; // game seconds per real second while walking
+const FAST_SPEED = 900; // while working or resting
+const SAVE_EVERY_MS = 4000;
+const MONTHS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth", "Eleventh", "Twelfth"];
+
+const S: Record<string, any> = {
+  root: { display: "flex", flexDirection: "column", height: "100vh", maxWidth: 560, margin: "0 auto", background: "#14161a", color: "#e6e1d6", fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 14, userSelect: "none", WebkitUserSelect: "none" },
+  hud: { display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 10px", background: "#1d2026", borderBottom: "1px solid #33363d", fontSize: 13 },
+  canvas: { display: "block", width: "100%", touchAction: "none", background: "#000" },
+  log: { flex: "1 1 0", minHeight: 70, overflowY: "auto", padding: "6px 10px", lineHeight: 1.35, fontSize: 13.5, borderTop: "1px solid #33363d" },
+  bar: { display: "flex", flexWrap: "wrap", gap: 6, padding: "6px 8px", background: "#1d2026", borderTop: "1px solid #33363d" },
+  btn: { padding: "8px 10px", minHeight: 36, background: "#2b3038", color: "#e6e1d6", border: "1px solid #4a4f59", borderRadius: 6, fontFamily: "inherit", fontSize: 13.5 },
+  btnOn: { padding: "8px 10px", minHeight: 36, background: "#7a5a2a", color: "#fff", border: "1px solid #b98a45", borderRadius: 6, fontFamily: "inherit", fontSize: 13.5 },
+  card: { margin: 8, padding: 10, background: "#22262d", border: "1px solid #b98a45", borderRadius: 8, lineHeight: 1.4 },
+  dim: { color: "#9a958a" },
+  warn: { color: "#e0a060" },
+  hint: { color: "#e8c98a" },
+  h: { fontWeight: "bold", marginBottom: 4, color: "#e8c98a" },
+};
+
+function hhmm(t: number): string {
+  const c = calendar(t, START_YEAR);
+  return (c.hour < 10 ? "0" : "") + c.hour + ":" + (c.minute < 10 ? "0" : "") + c.minute;
+}
+
+export default function App() {
+  const api = useYumina();
+  const ref = React.useRef(null as any);
+  const canvasRef = React.useRef(null as any);
+  const [, setTick] = React.useState(0);
+  const [mode, setMode] = React.useState("live");
+  const [target, setTarget] = React.useState(null as string | null);
+  const [sheet, setSheet] = React.useState(false);
+  const [notice, setNotice] = React.useState("" as string);
+  const refresh = () => setTick((n: number) => n + 1);
+
+  // ----- load once; reload if the platform replaced our state (revert, branch, restore) -----
+  if (!ref.current && api && api.variables) {
+    const game = createGame();
+    const saved = loadWorld(api.variables);
+    const w = saved ?? newWorld(fnv1a(String(api.sessionId || "local")));
+    ref.current = { game, w, clock: w.core.now, last: {}, sent: new Set([w.core.done]), dirty: !saved, lastSave: 0, mode: "live", api };
+  }
+  const st = ref.current;
+  if (st) {
+    st.api = api;
+    const ext = api.variables && (api.variables.uw_core as any);
+    if (ext && typeof ext.done === "number" && !st.sent.has(ext.done) && ext.done !== st.w.core.done) {
+      const again = loadWorld(api.variables);
+      if (again) {
+        st.w = again;
+        st.clock = again.core.now;
+        st.last = {};
+        st.sent = new Set([again.core.done]);
+        st.dirty = false;
+      }
+    }
+  }
+
+  function save(force?: boolean) {
+    const s = ref.current;
+    if (!s || !s.api || !s.api.patchVariables) return;
+    const now = Date.now();
+    if (!force && now - s.lastSave < SAVE_EVERY_MS) return;
+    const vars = changedVars(s.w, s.last);
+    if (Object.keys(vars).length === 0) return;
+    s.lastSave = now;
+    s.sent.add(s.w.core.done);
+    const p = player(s.w);
+    const c = calendar(s.w.core.now, START_YEAR);
+    vars[AI_VIEW_VAR] = `It is ${hhmm(s.w.core.now)} on day ${c.day} of the ${MONTHS[c.month - 1]} month, ${c.year} UA, at the east edge of Hollin by the Greyfen. Recent events: ` + s.w.log.filter((e: any) => e.k === "say").slice(-4).map((e: any) => e.d).join(" ");
+    Promise.resolve(s.api.patchVariables(vars)).catch(() => {
+      s.last = {}; // send everything again next time
+    });
+  }
+
+  function exec(cmd: any) {
+    const s = ref.current;
+    const r = s.game.engine.exec(s.w, cmd);
+    if (!r.ok) setNotice(String(r.error).replace(/-/g, " "));
+    else {
+      setNotice("");
+      if (cmd.type !== "go" && cmd.type !== "move") save(true); // committed outcomes are saved at once
+      if (s.mode === "stop") setModeBoth("live");
+    }
+    refresh();
+    return r;
+  }
+  function setModeBoth(m: string) {
+    if (ref.current) ref.current.mode = m;
+    setMode(m);
+  }
+
+  // ----- the frame loop: advance the clock, draw with interpolation -----
+  React.useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    let lastHud = 0;
+    function frame(now: number) {
+      raf = requestAnimationFrame(frame);
+      const s = ref.current;
+      const canvas = canvasRef.current;
+      if (!s || !canvas) return;
+      const dt = Math.min(100, now - last);
+      last = now;
+      const p = player(s.w);
+      if (s.mode !== "stop" && !document.hidden) {
+        const speed = p.activity ? FAST_SPEED : LIVE_SPEED;
+        s.clock = Math.max(s.clock, s.w.core.now) + (dt / 1000) * speed * 10;
+        const r = s.game.engine.advanceTo(s.w, Math.floor(s.clock), 20000);
+        if (r.halt) {
+          s.clock = s.w.core.now;
+          s.mode = "stop";
+          setMode("stop");
+          save(true);
+          refresh();
+        }
+      } else s.clock = s.w.core.now;
+      draw(canvas, s.w, s.clock, targetRef.current);
+      if (now - lastHud > 250) {
+        lastHud = now;
+        refresh();
+        save(false);
+      }
+    }
+    raf = requestAnimationFrame(frame);
+    const vis = () => {
+      if (document.hidden) save(true);
+    };
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", vis);
+    };
+  }, []);
+  const targetRef = React.useRef(null as string | null);
+  targetRef.current = target;
+
+  if (!st) return <div style={S.root}>Loading…</div>;
+  const w: World = st.w;
+  const p = player(w);
+  const m = w.maps[MAP_ID] as GridMap;
+  const cal = calendar(w.core.now, START_YEAR);
+
+  function onTap(ev: any) {
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const [ox, oy] = camera(w, st.clock);
+    const x = Math.floor(ox + ((ev.clientX - rect.left) / rect.width) * VIEW_W);
+    const y = Math.floor(oy + ((ev.clientY - rect.top) / rect.height) * VIEW_H);
+    if (x < 0 || y < 0 || x >= m.w || y >= m.h) return;
+    if (target) {
+      const t = target;
+      setTarget(null);
+      exec({ type: t, x, y });
+      return;
+    }
+    for (const id in w.ents) {
+      const e = w.ents[id] as any;
+      if (e.kind === "npc" && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) return void exec({ type: "talk", npc: id });
+    }
+    if (p.activity || p.pending) return void setNotice(p.pending ? "decide first" : "you are busy; stop first");
+    exec({ type: "go", actor: "player", x, y });
+  }
+
+  const nearTo = (x: number, y: number) => Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1;
+  const offered = Object.values(w.contracts).find((c) => (c as Contract).state === "offered") as Contract | undefined;
+  const active = Object.values(w.contracts).filter((c) => (c as Contract).state === "active") as Contract[];
+  const lines = w.log.filter((e) => e.k === "say").slice(-7);
+  const btn = (label: string, on: () => void, key?: string, lit?: boolean) => (
+    <button key={key ?? label} style={lit ? S.btnOn : S.btn} onClick={on}>
+      {label}
+    </button>
+  );
+  const pct = (o: number[]) => `great ${o[4]}% · success ${o[3]}% · partial ${o[2]}% · failure ${o[1]}% · disaster ${o[0]}%`;
+
+  let panel: any = null;
+  if (offered) {
+    const d = st.game.contracts.disclose(offered);
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>{d.title}</div>
+        <div style={S.dim}>Bound by {d.binding}</div>
+        {d.grant.map((t: string) => <div key={"g" + t}>You receive: {t}</div>)}
+        {d.price.map((t: string) => <div key={"p" + t}>You pay: {t}</div>)}
+        {d.reward.map((t: string) => <div key={"r" + t}>On completion: {t}</div>)}
+        {d.conditions.map((t: string) => <div key={"c" + t} style={S.dim}>{t}</div>)}
+        <div style={S.bar}>
+          {btn("Accept", () => exec({ type: "contract.accept", id: offered.id }))}
+          {btn("Decline", () => exec({ type: "contract.decline", id: offered.id }))}
+        </div>
+      </div>
+    );
+  } else if (p.pending === "bellows") {
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>The bellows have split</div>
+        <div>Patch the seam yourself (Smithing {skillOf(p, "smithing")} against difficulty {BELLOWS.difficulty}{p.edge ? ", with the Sure Hand" : ""}).</div>
+        <div style={S.dim}>{pct(odds(w, BELLOWS))}</div>
+        <div style={S.dim}>The same attempt gives the same result. Change your preparation, not your luck.</div>
+        <div style={S.bar}>
+          {btn("Patch it", () => exec({ type: "patch" }))}
+          {btn("Tell Dorn", () => exec({ type: "leave-it" }))}
+        </div>
+      </div>
+    );
+  } else if (sheet) {
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>What you have become so far</div>
+        {Object.keys(SKILL_NAMES).map((k) => (
+          <div key={k}>
+            {SKILL_NAMES[k]}: {skillOf(p, k)} ({rankOf(skillOf(p, k))}) <span style={S.dim}>practice {p.xp[k] ?? 0}/100</span>
+          </div>
+        ))}
+        <div>Mana {p.mana}/{manaCap(p)} · Fatigue {p.fatigue} · Coppers {p.coins} · Tinder {p.inv.tinder ?? 0}</div>
+        {p.edge ? <div>Held: +{p.edge.add} to your next {p.edge.skill} attempt</div> : null}
+        {active.map((c) => (
+          <div key={c.id}>
+            Bound: {c.title} {c.need ? `(${c.done ?? 0}/${c.need} ${c.qualifies})` : ""}
+          </div>
+        ))}
+        <div style={S.dim}>Ground here: {tempWord(m.env ? m.env.temp[p.y * m.w + p.x] : m.ambient)}, {unlikelihood(m, p.x, p.y).why}. Ember Hand here would cost {emberCost(m, p.x, p.y)} mana.</div>
+      </div>
+    );
+  }
+
+  const acts: any[] = [];
+  if (!p.pending && !offered) {
+    if (p.activity) acts.push(btn("Stop " + (p.activity.kind === "work" ? "working" : "resting"), () => exec({ type: "halt-activity" })));
+    else {
+      if (nearTo(14, 3)) acts.push(btn("Work a shift (2 h)", () => exec({ type: "work" })));
+      if (nearTo(27, 6)) {
+        acts.push(btn("Stone: ask a bargain", () => exec({ type: "ask-stone", form: "bargain" })));
+        acts.push(btn("Stone: ask a trial", () => exec({ type: "ask-stone", form: "trial" })));
+      }
+      acts.push(btn("Ember Hand", () => setTarget(target === "cast-ember" ? null : "cast-ember"), "ember", target === "cast-ember"));
+      if ((p.inv.tinder ?? 0) > 0) acts.push(btn("Lay tinder", () => setTarget(target === "lay-tinder" ? null : "lay-tinder"), "tinder", target === "lay-tinder"));
+      acts.push(btn("Gather reeds", () => setTarget(target === "forage" ? null : "forage"), "forage", target === "forage"));
+      acts.push(btn("Rest", () => exec({ type: "rest" })));
+    }
+  }
+
+  return (
+    <div style={S.root}>
+      <div style={S.hud}>
+        <span>
+          {hhmm(w.core.now)} · {cal.slot} · {cal.day} {MONTHS[cal.month - 1]} {cal.year} UA
+        </span>
+        <span>
+          Mana {p.mana}/{manaCap(p)} · Tired {p.fatigue} · {p.coins}c
+        </span>
+      </div>
+      <canvas ref={canvasRef} width={VIEW_W * 32} height={VIEW_H * 32} style={S.canvas} onPointerDown={onTap} />
+      {panel}
+      <div style={S.log}>
+        {lines.map((e, i) => (
+          <div key={e.t + "-" + i} style={i === lines.length - 1 ? undefined : S.dim}>
+            <span style={S.dim}>{hhmm(e.t)} </span>
+            {String(e.d)}
+          </div>
+        ))}
+        {notice ? <div style={S.warn}>({notice})</div> : null}
+        {target ? <div style={S.hint}>Tap a tile next to you.</div> : null}
+      </div>
+      <div style={S.bar}>
+        {btn(mode === "stop" ? "▶ Resume" : "⏸ Pause", () => setModeBoth(mode === "stop" ? "live" : "stop"), "clock", mode === "stop")}
+        {btn(sheet ? "Close sheet" : "Sheet", () => setSheet(!sheet), "sheet", sheet)}
+        {acts}
+      </div>
+    </div>
+  );
+}
+
+function camera(w: World, t: number): [number, number] {
+  const p = player(w);
+  const m = w.maps[MAP_ID] as GridMap;
+  const [px, py] = drawPos(p, t);
+  return [Math.max(0, Math.min(m.w - VIEW_W, px + 0.5 - VIEW_W / 2)), Math.max(0, Math.min(m.h - VIEW_H, py + 0.5 - VIEW_H / 2))];
+}
+
+function draw(canvas: any, w: World, t: number, target: string | null) {
+  const g = canvas.getContext("2d");
+  const m = w.maps[MAP_ID] as GridMap;
+  const T = canvas.width / VIEW_W;
+  const [ox, oy] = camera(w, t);
+  const cal = calendar(w.core.now);
+  const dark = cal.slot === "night" ? 0.45 : cal.slot === "dawn" || cal.slot === "evening" ? 0.18 : 0;
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  const x0 = Math.floor(ox);
+  const y0 = Math.floor(oy);
+  for (let y = y0; y <= y0 + VIEW_H && y < m.h; y++) {
+    for (let x = x0; x <= x0 + VIEW_W && x < m.w; x++) {
+      const i = y * m.w + x;
+      const sx = (x - ox) * T;
+      const sy = (y - oy) * T;
+      g.fillStyle = TERRAINS[m.tiles[i]].colour;
+      g.fillRect(sx, sy, T + 1, T + 1);
+      const e = m.env;
+      if (e) {
+        if (e.st[i] === FROZEN) {
+          g.fillStyle = "rgba(200,230,255,0.7)";
+          g.fillRect(sx, sy, T + 1, T + 1);
+        } else if (e.moist[i] >= 10 && !TERRAINS[m.tiles[i]].liquid) {
+          g.fillStyle = "rgba(40,70,110,0.35)";
+          g.fillRect(sx, sy, T + 1, T + 1);
+        }
+        if (e.fuel[i] === 0 && (TERRAINS[m.tiles[i]].fuel ?? 0) > 0) {
+          g.fillStyle = "rgba(20,18,16,0.75)";
+          g.fillRect(sx, sy, T + 1, T + 1);
+        }
+        if (e.st[i] === BURNING) {
+          g.fillStyle = (Math.floor(t / 3) + i) % 2 ? "#f08a2b" : "#f6c445";
+          g.fillRect(sx + 2, sy + 2, T - 3, T - 3);
+        }
+        if (e.vap[i] > 0) {
+          g.fillStyle = "rgba(225,225,225," + Math.min(0.85, e.vap[i] / 60) + ")";
+          g.fillRect(sx, sy, T + 1, T + 1);
+        }
+      }
+    }
+  }
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const ids = Object.keys(w.ents).sort((a, b) => (w.ents[a].kind === "thing" ? 0 : 1) - (w.ents[b].kind === "thing" ? 0 : 1));
+  for (const id of ids) {
+    const e = w.ents[id] as any;
+    const [ex, ey] = drawPos(e, t);
+    const sx = (ex - ox) * T;
+    const sy = (ey - oy) * T;
+    if (sx < -T || sy < -T || sx > canvas.width || sy > canvas.height) continue;
+    if (e.kind === "thing") {
+      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : "#6b5a44";
+      g.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);
+    } else {
+      g.fillStyle = id === "player" ? "#f3ead2" : "#e0b64a";
+      g.beginPath();
+      g.arc(sx + T / 2, sy + T / 2, T * 0.36, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#1a1a1a";
+      g.font = "bold " + Math.floor(T * 0.42) + "px Georgia";
+      g.fillText(id === "player" ? "@" : String(e.name)[0], sx + T / 2, sy + T / 2 + 1);
+    }
+  }
+  if (dark > 0) {
+    g.fillStyle = "rgba(8,10,30," + dark + ")";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  if (target) {
+    const p = player(w);
+    g.strokeStyle = "#e8c98a";
+    g.lineWidth = 2;
+    g.strokeRect((p.x - 1 - ox) * T, (p.y - 1 - oy) * T, T * 3, T * 3);
+  }
+}

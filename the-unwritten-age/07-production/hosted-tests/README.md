@@ -1,0 +1,41 @@
+# Hosted and iPhone tests — what the director needs to do
+
+**Why this exists.** Everything so far was tested in this development container: in Node, and in a headless Chromium browser using the same security rules as Yumina's card sandbox. That is **not** hosted Yumina and **not** an iPhone. Four questions can only be answered with your Yumina account and your phone. None of them blocks current work; the answers decide how large and how fast the real game may be.
+
+**The file to use:** `the-unwritten-age-p0.card.json` in this folder (85 KB). It is prototype P0: one morning at the edge of Hollin. It passes Yumina's card schema from this repository's source. `p0.png` shows what it should look like.
+
+Total time: about 20 minutes. Write short answers under each test (or just tell the next session what you saw).
+
+## Test 1 — Does the card import and start? (TE-01)
+
+1. On a computer, open Yumina, go to your cards, choose **Import**, and pick the `.card.json` file.
+2. Start a new session with the card.
+3. **Expected:** a dark screen with a clock ("06:00 · dawn · 1 First 812 UA"), a green map with a round "@" marker, a text log, and buttons (Pause, Sheet, Ember Hand, Lay tinder, Gather reeds, Rest).
+4. **Report:** did it import (yes/no, any error text)? Did the map appear? Roughly how many seconds until it appeared?
+
+## Test 2 — Does it play and save? (TE-02)
+
+1. Click a spot on the map. The marker should walk there smoothly while the clock runs.
+2. Press **Rest**, wait a few seconds, press **Stop resting**. Note the clock time.
+3. Close the browser tab completely. Open the session again.
+4. **Expected:** the same clock time (within a few game minutes), the same position, the same log lines.
+5. **Report:** was the state kept? Did Yumina show any warning or error while playing (for example about saving too often)?
+
+## Test 3 — Do Yumina's rewind tools keep cost and benefit together? (TE-03)
+
+1. Walk next to the large standing stone east of the village (the **Leaning Stone**) and tap it. Accept **The Sure Hand**. Open **Sheet** and note Fatigue (it should have risen by 30).
+2. Type any message in Yumina's chat box so the AI answers once. Then use Yumina's **regenerate** on that answer two or three times.
+3. **Expected:** Fatigue and the bargain stay exactly as they were; nothing is granted twice.
+4. If Yumina offers **revert**, **branch** or **restore checkpoint** to a point before the bargain, use it.
+5. **Expected:** both the bargain and the added fatigue are gone together — never one without the other.
+6. **Report:** what happened in steps 3 and 5?
+
+## Test 4 — iPhone (TE-07)
+
+1. Open the same session in Safari on the iPhone (or the Yumina app, if you use it).
+2. Tap around the map for a minute. Use Ember Hand next to the fire pit after **Lay tinder**.
+3. **Report:** is movement smooth or jerky? Are the buttons large enough to hit? Does anything fall off the screen edge? Did the page ever reload by itself? Does the game continue correctly after you switch to another app and return?
+
+## If something fails
+
+A failure is useful information, not a problem you need to fix. Copy any error text exactly and note at which step it happened.
