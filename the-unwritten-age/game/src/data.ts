@@ -67,6 +67,7 @@ export const THINGS: ThingDef[] = [
   { id: "firepit", kind: "firepit", name: "the old fire ring", x: 8, y: 12, glyph: "o", solid: false },
   { id: "stone", kind: "threshold", name: "the Leaning Stone", x: 27, y: 6, glyph: "T", solid: true },
   { id: "bed", kind: "bed", name: "your cot", x: 7, y: 18, glyph: "b", solid: false },
+  { id: "stall", kind: "stall", name: "the crossroads stall", x: 16, y: 9, glyph: "$", solid: true },
 ];
 
 export interface NpcDef {
@@ -80,9 +81,9 @@ export interface NpcDef {
 }
 
 export const NPCS: NpcDef[] = [
-  { id: "dorn", name: "Dorn the smith", x: 13, y: 3, line: "Dorn nods at the bellows. \"A shift pays two coppers the half hour. The forge is there.\"", schedule: { dawn: [13, 3], morning: [13, 3], midday: [14, 7], afternoon: [13, 3], evening: [8, 18], night: [8, 18] } },
-  { id: "mira", name: "Mira the reed-cutter", x: 25, y: 9, line: "Mira points east with her sickle. \"The Leaning Stone keeps its word. Mind what you ask of it.\"", schedule: { dawn: [25, 9], morning: [26, 4], midday: [20, 8], afternoon: [31, 12], evening: [16, 8], night: [3, 2] } },
-  { id: "anwe", name: "Anwe, the miller's girl", x: 5, y: 9, line: "Anwe grins. \"Bet you can't light the old ring without a flint.\"", schedule: { dawn: [3, 3], morning: [9, 9], midday: [18, 8], afternoon: [9, 13], evening: [3, 3], night: [3, 3] } },
+  { id: "dorn", name: "Dorn the smith", x: 13, y: 3, line: "Dorn nods at the bellows. \"A shift pays a farthing the half hour, a copper for the two hours. The forge is there.\"", schedule: { dawn: [13, 3], morning: [13, 3], midday: [14, 7], afternoon: [13, 3], evening: [8, 18], night: [8, 18] } },
+  { id: "mira", name: "Mira of Withy End", x: 25, y: 9, line: "Mira points east with her sickle. \"The Leaning Stone keeps its word. Mind what you ask of it.\"", schedule: { dawn: [25, 9], morning: [26, 4], midday: [20, 8], afternoon: [31, 12], evening: [16, 8], night: [3, 2] } },
+  { id: "wynn", name: "Wynn, the miller's girl", x: 5, y: 9, line: "Wynn grins. \"Bet you can't light the old ring without a flint.\"", schedule: { dawn: [3, 3], morning: [9, 9], midday: [18, 8], afternoon: [9, 13], evening: [3, 3], night: [3, 3] } },
 ];
 
 export const SKILL_NAMES: Record<string, string> = { smithing: "Smithing", foraging: "Foraging", heat: "Heat (principle)" };

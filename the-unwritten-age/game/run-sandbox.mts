@@ -35,6 +35,7 @@ const drive = async (host: any) => {
   out.steps.push(["rest", click("Rest")]);
   await wait(1500);
   out.steps.push(["stop", click("Stop resting")]);
+  // Put the character beside the stall by a direct "go" tap is slow; instead check the stall panel via its button once near.
   out.steps.push(["sheet", click("Sheet")]);
   await wait(400);
   out.log = log().slice(-8);

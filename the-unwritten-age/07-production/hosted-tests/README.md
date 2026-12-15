@@ -2,7 +2,7 @@
 
 **Why this exists.** Everything so far was tested in this development container: in Node, and in a headless Chromium browser using the same security rules as Yumina's card sandbox. That is **not** hosted Yumina and **not** an iPhone. Four questions can only be answered with your Yumina account and your phone. None of them blocks current work; the answers decide how large and how fast the real game may be.
 
-**The file to use:** `the-unwritten-age-p0.card.json` in this folder (85 KB). It is prototype P0: one morning at the edge of Hollin. It passes Yumina's card schema from this repository's source. `p0.png` shows what it should look like.
+**The file to use:** `the-unwritten-age-p0.card.json` in this folder (about 100 KB). It is prototype P0 with the first P1 additions (hunger and eating, the learning rules, a market stall at the crossroads whose prices follow stock): the edge of Hollin. It passes Yumina's card schema from this repository's source. `p0.png` shows what it should look like.
 
 Total time: about 20 minutes. Write short answers under each test (or just tell the next session what you saw).
 

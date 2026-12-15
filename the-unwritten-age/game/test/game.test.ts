@@ -38,7 +38,7 @@ test("a morning: walk to the forge, work a shift, get paid, improve", () => {
       g.engine.exec(w, { type: "patch" });
     }
   }
-  assert.ok(p.coins >= 5 + 2, "paid for at least one part");
+  assert.ok(p.coins >= 20 + 1, "paid for at least one part");
   assert.ok(p.fatigue > 10);
   assert.ok((p.lu.smithing ?? 0) > 0 || p.skills.smithing > 12);
   assert.ok(lines(w).some((l) => l.includes("coppers")));
@@ -189,4 +189,48 @@ test("hunger arrives over a day and eating answers it", () => {
   assert.equal(player(w).nourish, p.nourish);
   assert.ok(p.nourish >= 50);
   assert.equal(p.inv.bread, 1);
+});
+
+test("the market: prices follow stock, trades move them, and seasons show", async () => {
+  const { GOOD, marketDay, money, newRegion, price, quote, region, scarcity, SHILLING } = await import("../src/market.ts");
+  assert.equal(money(62), "1s 3½c");
+  assert.equal(money(2), "½c");
+  assert.equal(money(48), "1s");
+  const g = createGame();
+  const w = newWorld(7);
+  // At target cover every good costs its base price.
+  for (const id of ["bread", "grain", "charcoal", "knife"]) assert.equal(price(w, id), GOOD[id].base, id);
+  // Scarcity raises the price, plenty lowers it, within fixed bounds.
+  assert.ok(scarcity(GOOD.grain, 95000) > 3000);
+  assert.equal(scarcity(GOOD.grain, 1), 6000);
+  assert.equal(scarcity(GOOD.knife, 100000000), 250);
+  // Buying at the stall costs the spread and takes stock; a village's worth of knives collapses the price.
+  const p = player(w);
+  p.x = 16; p.y = 10;
+  w.core.now = 9 * 36000; // morning
+  const before = quote(w, "bread", 0);
+  assert.ok(before.buy > before.sell);
+  const coins = p.coins;
+  assert.equal(g.engine.exec(w, { type: "buy", good: "bread" }).ok, true);
+  assert.equal(p.coins, coins - before.buy);
+  assert.equal(p.inv.bread, 3);
+  assert.equal(g.engine.exec(w, { type: "buy", good: "cloak" }).ok, false, "a cloak costs two shillings; the player has five coppers");
+  region(w).stock.knife += 6000;
+  assert.ok(price(w, "knife") < GOOD.knife.base * 0.6);
+  // A year of days: grain is dearest before harvest and cheapest after it.
+  const r = newRegion(0);
+  w.regions[r.id] = r;
+  let min = [1e9, 0], max = [0, 0];
+  for (let day = 1; day <= 360; day++) {
+    marketDay(r, day);
+    const pr = price(w, "grain");
+    if (pr < min[0]) min = [pr, day];
+    if (pr > max[0]) max = [pr, day];
+  }
+  const month = (d: number) => Math.floor(d / 30);
+  assert.ok(month(max[1]) <= 5, "dearest before the harvest month, got day " + max[1]);
+  assert.ok(month(min[1]) >= 6 && month(min[1]) <= 7, "cheapest just after harvest, got day " + min[1]);
+  assert.ok(max[0] <= GOOD.grain.base * 6 && min[0] >= GOOD.grain.base / 4);
+  assert.ok(Math.abs(r.stock.grain - GOOD.grain.stock) < GOOD.grain.stock * 0.15, "the year roughly balances: " + r.stock.grain);
+  assert.ok(SHILLING === 48);
 });

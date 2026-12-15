@@ -26,11 +26,11 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
 
 ## Next steps, in order
 
-1. **Engine follow-ups from TE-11** (`uwe/`): a per-map position index (occupant lookup is O(N)); leaps in bounded batches with a progress callback; a separate `live` save domain for positions and the clock so the frequent save stays small. Keep all 15 tests passing; add tests for each.
+1. **Engine follow-ups from TE-11: deliberately deferred.** (a) A per-map position index is not needed below about 100 people on one map (measured: 100 people cost 2.4 ms of simulation per real second at ×12), and a cached index is a determinism risk; add it only when a map needs it, stored in map state and covered by a consistency test. (b) A separate `live` save domain waits for the hosted save measurements (TE-02), which decide whether 15–20 KB every four seconds is a problem at all. (c) Leaps already run in per-frame slices in the card.
 2. **Prototype P1, "The First Week"** in `game/`, built in this order, each step with Node tests and a sandbox run:
-   1. Needs (nourishment, fatigue, spirits, warmth) and the learning formula of `character-progression.md` §4 replacing P0's simple practice counter.
+   1. ~~Needs and the learning formula~~ **Done** (`game/src/character.ts`): attributes, LU formula with challenge, daily limits, body and spirits factors; hunger, spirits, eating. Not yet: warmth, sleep as the reset of the learning day (it resets at midnight), fatigue in tenths.
    2. Items as form + materials + quality + condition (`items-materials-crafting.md`), carrying, clothing warmth and wet; the forge shift as a full crafting activity.
-   3. Money and a ten-good market with stock-based prices and a sixth-day market (`economy-and-professions.md` §2); food and lodging.
+   3. ~~Money and a ten-good market~~ **Done** (`game/src/market.ts`): farthing money, ten goods, stock-based prices, the daily regional event, market day, buying and selling at the crossroads stall with price impact; sandbox check `game/run-stall.mts`. Not yet: lodging, wages by the day, NPC traders.
    4. About 20 people with traits, schedules, five relationship dimensions, remembered deeds, and the ask / tell / request / offer conversation with the persuasion check (`social-systems.md`).
    5. The encounter clock and combat of `combat-and-interaction.md` (fen boar, wolf, one human); target: the worked example's outcome distribution within ±5 points over 1,000 keyed repeats.
    6. Four magic principles (Heat, Flow, Light, Life) with the cost formula; all three exchanges at the Leaning Stone.

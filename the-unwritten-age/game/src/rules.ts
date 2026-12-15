@@ -14,6 +14,7 @@ import type { CheckResult } from "../../uwe/src/resolve.ts";
 import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
+import { GOOD, isMarketDay, marketDay, money, newRegion, PENNY, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
 import { attrMod, bodyPenalty, DEFAULT_ATTRS, eat, learn, needsMinute } from "./character.ts";
 
 export const START_YEAR = 812;
@@ -146,11 +147,11 @@ export function createGame(): Game {
     if (!act) return;
     act.done++;
     if (act.kind === "work") {
-      p.coins += 2;
+      p.coins += 1;
       p.fatigue = Math.min(100, p.fatigue + 3);
       // Three ten-minute parts set by the master to suit the hand, under his eye (teacher +35).
       for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: (p.skills.smithing ?? 0) + 5, bonus: 35 });
-      say(w, `Half an hour at the bellows and the anvil. Dorn drops two coppers in your palm. (${act.done}/${act.parts})`);
+      say(w, `Half an hour at the bellows and the anvil. Dorn drops a farthing in your palm. (${act.done}/${act.parts})`);
       const day = Math.floor(w.core.now / DAY);
       if (act.done === 2 && worldDraw(w, 100, "bellows", day) < 60 && attemptsUsed(w, { actor: p.id, verb: "patch", target: "bellows", window: DAY }) === 0) {
         p.pending = "bellows";
@@ -206,16 +207,65 @@ export function createGame(): Game {
     },
   });
   engine.command("eat", {
-    validate: (w) => free(w) ?? ((player(w).inv.bread ?? 0) < 1 ? "nothing-to-eat" : null),
-    apply: (w) => {
+    validate: (w, c) => free(w) ?? (!GOOD[c.what ?? "bread"]?.food ? "not-food" : (player(w).inv[c.what ?? "bread"] ?? 0) < 1 ? "nothing-to-eat" : null),
+    apply: (w, c) => {
       const p = player(w);
-      p.inv.bread -= 1;
-      eat(p, 30, 1);
+      const g = GOOD[c.what ?? "bread"];
+      p.inv[g.id] -= 1;
+      eat(p, g.food![0], g.food![1]);
       p.path = [];
-      say(w, "You eat a small loaf.");
+      say(w, `You eat a ${g.name}.`);
       space.begin(w, p, "eat", 5 * MINUTE);
     },
   });
+  // ----- the market stall: prices come from the region's stock (SYS-ECON §2) -----
+  const atStall = (w: World): string | null => {
+    const slot = calendar(w.core.now).slot;
+    return !near(player(w), 16, 9, 1) ? "not-at-the-stall" : slot === "night" || slot === "evening" ? "the-stall-is-shut" : null;
+  };
+  engine.command("buy", {
+    validate: (w, c) => {
+      const g = GOOD[c.good];
+      if (!g) return "no-such-good";
+      const q = quote(w, g.id, Math.floor(w.core.now / DAY));
+      return free(w) ?? atStall(w) ?? (region(w).stock[g.id] < 1 ? "none-for-sale" : player(w).coins < q.buy ? "cannot-afford" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const r = region(w);
+      const q = quote(w, c.good, Math.floor(w.core.now / DAY)).buy;
+      p.coins -= q;
+      r.purse += q;
+      r.stock[c.good] -= 1;
+      p.inv[c.good] = (p.inv[c.good] ?? 0) + 1;
+      say(w, `You buy a ${GOOD[c.good].name} for ${money(q)}.`);
+    },
+  });
+  engine.command("sell", {
+    validate: (w, c) => {
+      const g = GOOD[c.good];
+      if (!g) return "no-such-good";
+      const q = quote(w, g.id, Math.floor(w.core.now / DAY));
+      return free(w) ?? atStall(w) ?? ((player(w).inv[g.id] ?? 0) < 1 ? "nothing-to-sell" : q.sell < 1 ? "worth-nothing-here" : region(w).purse < q.sell ? "dealers-have-no-coin" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const r = region(w);
+      const q = quote(w, c.good, Math.floor(w.core.now / DAY)).sell;
+      p.coins += q;
+      r.purse -= q;
+      r.stock[c.good] += 1;
+      p.inv[c.good] -= 1;
+      say(w, `You sell a ${GOOD[c.good].name} for ${money(q)}.`);
+    },
+  });
+  // The daily regional event, at three in the morning (SYS-SIM §2).
+  recurring(engine, "region.day", DAY, (w) => {
+    const day = Math.floor(w.core.now / DAY);
+    marketDay(region(w), day);
+    if (isMarketDay(day)) say(w, "It is the sixth day: market day in Hollin.");
+  });
+
   engine.command("halt-activity", {
     validate: (w) => (player(w).activity ? null : "no-activity"),
     apply: (w) => {
@@ -236,15 +286,15 @@ export function createGame(): Game {
       learn(w, p, "smithing", { difficulty: BELLOWS.difficulty, band: r.band });
       const head = `${BAND_WORDS[r.band]}. `;
       if (r.band === 4) {
-        p.coins += 3;
-        say(w, head + "Your stitches are tighter than the old seam. Dorn turns it over twice and pays three coppers more.");
+        p.coins += PENNY;
+        say(w, head + "Your stitches are tighter than the old seam. Dorn turns it over twice and pays a copper more.");
       } else if (r.band === 3) say(w, head + "The patch holds. The fire roars up again.");
       else if (r.band === 2) {
         p.fatigue = Math.min(100, p.fatigue + 6);
         say(w, head + "It holds, after two tries and a pricked thumb.");
       } else {
         p.activity = null;
-        if (r.band === 0) p.coins = Math.max(0, p.coins - 2);
+        if (r.band === 0) p.coins = Math.max(0, p.coins - 2 * PENNY);
         say(w, head + (r.band === 0 ? "The awl tears the seam wide open. Dorn takes two coppers for the leather and ends the shift." : "The patch leaks air. Dorn waves you off; the shift is over."));
         return r;
       }
@@ -441,7 +491,7 @@ export function newWorld(seed: number): World {
   for (const row of MAP_ROWS) for (const ch of row) tiles.push(Math.max(0, TERRAINS.findIndex((t) => t.ch === ch)));
   const m: GridMap = { id: MAP_ID, w: W, h: MAP_ROWS.length, tiles, ambient: 12, wind: [1, 0], active: [] };
   w.maps[MAP_ID] = m;
-  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5, inv: { tinder: 1, bread: 2 } };
+  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 } };
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {
@@ -449,6 +499,8 @@ export function newWorld(seed: number): World {
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);
   });
   schedule(w, START_TICK + MINUTE, "regen", "world");
+  w.regions[REGION_ID_] = newRegion(0);
+  schedule(w, 3 * HOUR + DAY, "region.day", "world");
   say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, two small loaves, a pinch of tinder, and a little skill with warmth.");
   return w;
 }

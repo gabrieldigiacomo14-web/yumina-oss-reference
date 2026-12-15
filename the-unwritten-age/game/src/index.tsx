@@ -10,6 +10,7 @@ import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
 import { BELLOWS, createGame, emberCost, manaCap, MAP_ID, newWorld, odds, player, skillOf, START_YEAR, unlikelihood } from "./rules.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
+import { GOOD, GOODS, isMarketDay, money, quote } from "./market.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -27,6 +28,8 @@ const S: Record<string, any> = {
   hud: { display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 10px", background: "#1d2026", borderBottom: "1px solid #33363d", fontSize: 13 },
   canvas: { display: "block", width: "100%", touchAction: "none", background: "#000" },
   log: { flex: "1 1 0", minHeight: 70, overflowY: "auto", padding: "6px 10px", lineHeight: 1.35, fontSize: 13.5, borderTop: "1px solid #33363d" },
+  row: { display: "flex", alignItems: "center", gap: 6, padding: "2px 0" },
+  grow: { flex: 1 },
   bar: { display: "flex", flexWrap: "wrap", gap: 6, padding: "6px 8px", background: "#1d2026", borderTop: "1px solid #33363d" },
   btn: { padding: "8px 10px", minHeight: 36, background: "#2b3038", color: "#e6e1d6", border: "1px solid #4a4f59", borderRadius: 6, fontFamily: "inherit", fontSize: 13.5 },
   btnOn: { padding: "8px 10px", minHeight: 36, background: "#7a5a2a", color: "#fff", border: "1px solid #b98a45", borderRadius: 6, fontFamily: "inherit", fontSize: 13.5 },
@@ -50,6 +53,7 @@ export default function App() {
   const [mode, setMode] = React.useState("live");
   const [target, setTarget] = React.useState(null as string | null);
   const [sheet, setSheet] = React.useState(false);
+  const [stall, setStall] = React.useState(false);
   const [notice, setNotice] = React.useState("" as string);
   const refresh = () => setTick((n: number) => n + 1);
 
@@ -223,6 +227,25 @@ export default function App() {
         </div>
       </div>
     );
+  } else if (stall && nearTo(16, 9)) {
+    const day = Math.floor(w.core.now / 864000);
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>The crossroads stall {isMarketDay(day) ? "· market day" : ""}</div>
+        <div style={S.dim}>You have {money(p.coins)}. Prices follow what the valley holds.</div>
+        {GOODS.map((g) => {
+          const q = quote(w, g.id, day);
+          const have = p.inv[g.id] ?? 0;
+          return (
+            <div key={g.id} style={S.row}>
+              <span style={S.grow}>{g.name}{have ? ` (you have ${have})` : ""}</span>
+              {btn(`Buy ${money(q.buy)}`, () => exec({ type: "buy", good: g.id }), "b" + g.id)}
+              {have > 0 && q.sell > 0 ? btn(`Sell ${money(q.sell)}`, () => exec({ type: "sell", good: g.id }), "s" + g.id) : null}
+            </div>
+          );
+        })}
+      </div>
+    );
   } else if (sheet) {
     panel = (
       <div style={S.card}>
@@ -233,7 +256,8 @@ export default function App() {
           </div>
         ))}
         <div>Mana {p.mana}/{manaCap(p)} · Fatigue {p.fatigue} · Fed {p.nourish} · Spirits {p.spirits}</div>
-        <div>Coppers {p.coins} · Loaves {p.inv.bread ?? 0} · Tinder {p.inv.tinder ?? 0}</div>
+        <div>Purse {money(p.coins)}</div>
+        <div>Carrying: {Object.keys(p.inv).filter((k) => p.inv[k] > 0).map((k) => `${p.inv[k]} ${GOOD[k] ? GOOD[k].name : k}`).join(", ") || "nothing"}</div>
         {p.edge ? <div>Held: +{p.edge.add} to your next {p.edge.skill} attempt</div> : null}
         {active.map((c) => (
           <div key={c.id}>
@@ -258,7 +282,8 @@ export default function App() {
       if ((p.inv.tinder ?? 0) > 0) acts.push(btn("Lay tinder", () => setTarget(target === "lay-tinder" ? null : "lay-tinder"), "tinder", target === "lay-tinder"));
       acts.push(btn("Gather reeds", () => setTarget(target === "forage" ? null : "forage"), "forage", target === "forage"));
       acts.push(btn("Rest", () => exec({ type: "rest" })));
-      if ((p.inv.bread ?? 0) > 0) acts.push(btn("Eat", () => exec({ type: "eat" })));
+      for (const g of GOODS) if (g.food && (p.inv[g.id] ?? 0) > 0) acts.push(btn("Eat " + g.name, () => exec({ type: "eat", what: g.id }), "eat" + g.id));
+      if (nearTo(16, 9)) acts.push(btn(stall ? "Close stall" : "Trade at the stall", () => setStall(!stall), "stall", stall));
     }
   }
 
@@ -269,7 +294,7 @@ export default function App() {
           {hhmm(w.core.now)} · {cal.slot} · {cal.day} {MONTHS[cal.month - 1]} {cal.year} UA
         </span>
         <span>
-          Mana {p.mana}/{manaCap(p)} · Tired {p.fatigue} · Fed {p.nourish} · {p.coins}c
+          Mana {p.mana}/{manaCap(p)} · Tired {p.fatigue} · Fed {p.nourish} · {money(p.coins)}
         </span>
       </div>
       <canvas ref={canvasRef} width={VIEW_W * 32} height={VIEW_H * 32} style={S.canvas} onPointerDown={onTap} />
@@ -352,7 +377,7 @@ function draw(canvas: any, w: World, t: number, target: string | null) {
     const sy = (ey - oy) * T;
     if (sx < -T || sy < -T || sx > canvas.width || sy > canvas.height) continue;
     if (e.kind === "thing") {
-      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : "#6b5a44";
+      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : "#6b5a44";
       g.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);
     } else {
       g.fillStyle = id === "player" ? "#f3ead2" : "#e0b64a";

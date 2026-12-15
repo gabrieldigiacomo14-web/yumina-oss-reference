@@ -54,6 +54,7 @@ export function buildCard() {
       json("uw_core", "Engine: clock and queue", {}, "none", "Engine state. Written only by the interface."),
       json("uw_ents", "Engine: people and things", {}, "none", "Engine state. Written only by the interface."),
       json("uw_maps", "Engine: local maps", {}, "none", "Engine state. Written only by the interface."),
+      json("uw_regions", "Engine: regions and markets", {}, "none", "Engine state. Written only by the interface."),
       json("uw_contracts", "Engine: exchanges and contracts", {}, "none", "Engine state. Written only by the interface."),
       json("uw_log", "Engine: recent events", [], "none", "Engine state. Written only by the interface."),
       { id: "uw_ai_view", name: "What the narrator may know", type: "string", defaultValue: "", aiAccess: "read", description: "A short summary of the current situation, written by the engine." },

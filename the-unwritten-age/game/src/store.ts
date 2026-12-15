@@ -3,7 +3,7 @@
 import { stableStringify } from "../../uwe/src/hash.ts";
 import type { World } from "../../uwe/src/world.ts";
 
-export const DOMAINS = ["core", "ents", "maps", "contracts", "log"];
+export const DOMAINS = ["core", "ents", "maps", "regions", "contracts", "log"];
 export const VAR_PREFIX = "uw_";
 export const AI_VIEW_VAR = "uw_ai_view";
 
@@ -11,7 +11,7 @@ export const AI_VIEW_VAR = "uw_ai_view";
 export function loadWorld(vars: Record<string, unknown> | undefined): World | null {
   const core = vars && (vars[VAR_PREFIX + "core"] as any);
   if (!core || typeof core !== "object" || typeof core.v !== "number" || !Array.isArray(core.q)) return null;
-  const w: any = { regions: {} };
+  const w: any = {};
   for (const d of DOMAINS) {
     const v = (vars as any)[VAR_PREFIX + d];
     if (v === undefined || v === null) return null;

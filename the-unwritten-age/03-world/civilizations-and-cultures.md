@@ -184,7 +184,7 @@ A character has one home culture and can learn others; attitudes are a character
 | Reeve of Hollin | Josse Tarn, 44, cloth-dealer; first term ends 813 |
 | Oathward of the Sallow circuit | Brother Hale, 67; ailing |
 | Tallier | Mira of Withy End (Oshen), 31; in P0 as "Mira" |
-| Clerk of the Charter Roll | Anwe (Sett), 96; in P0 as "Anwe" |
+| Clerk of the Charter Roll | Anwe (Sett), 96; not yet in the prototype |
 | Smith of the east forge | Dorn, 51; in P0 as "Dorn" |
 | Vessary's Toll-captain at Sallowmouth | Ser Aubry Venn, 39 |
 | Licensed Lector, lately arrived | Lector Sione of Ilethen, 35 |
