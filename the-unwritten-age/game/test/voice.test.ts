@@ -96,3 +96,43 @@ test("a journal line from the Chronicler is kept and changes nothing else", () =
   assert.equal(p.diary.length, 1);
   assert.equal(p.coins, coins);
 });
+
+test("words at the moot, in requests and in a denial: malformed words are refused (DEC-0071)", () => {
+  const g = createGame();
+  const w = newWorld(8);
+  const p = player(w) as any;
+  const bad = { approach: "bribe", fit: 30 };
+  p.pending = "moot";
+  assert.equal(g.engine.exec(w, { type: "moot", choice: "for", words: bad }).error, "bad-words");
+  p.pending = "reckoning";
+  p.reckoning = "wynn";
+  (w.ents.wynn as any).grudge = { good: "bread", owed: 3, saw: true };
+  assert.equal(g.engine.exec(w, { type: "reckon", choice: "deny", words: bad }).error, "bad-words");
+  p.pending = null;
+  const n = w.ents.wynn as any;
+  Object.assign(p, { x: n.x + 1, y: n.y, path: [] });
+  n.path = [];
+  assert.equal(g.engine.exec(w, { type: "request", npc: "wynn", what: "lend", words: bad }).error, "bad-words");
+});
+
+test("well-judged words win more requests than nonsense, over many worlds", () => {
+  const wins = { good: 0, nonsense: 0 };
+  for (const kind of ["good", "nonsense"] as const)
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = createGame();
+      const w = newWorld(seed);
+      const p = player(w) as any;
+      g.engine.advanceTo(w, w.core.now + 10);
+      const n = w.ents.dorn as any;
+      n.rel.fam = 30; n.rel.trust = 20; n.rel.aff = 20;
+      Object.assign(p, { x: n.x + 1, y: n.y, path: [] });
+      n.path = [];
+      const coins = p.coins;
+      const words = kind === "good" ? { approach: "reason", fit: 20 } : { approach: "nonsense", fit: 0 };
+      const r = g.engine.exec(w, { type: "request", npc: "dorn", what: "lend", words });
+      assert.ok(r.ok, String(r.error));
+      g.engine.advanceTo(w, w.core.now + 5 * 600);
+      if (p.coins > coins) wins[kind]++;
+    }
+  assert.ok(wins.good > wins.nonsense, JSON.stringify(wins));
+});

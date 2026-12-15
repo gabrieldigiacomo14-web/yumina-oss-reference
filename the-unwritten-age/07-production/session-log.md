@@ -80,3 +80,4 @@
 - 2026-12-15: who the player is becoming: ten trait axes moved by deeds, fights and choices, named at sixty; thirteen descriptive titles; an account at each year's turn (DEC-0068). 158 game tests pass; eighteen sandbox checks pass (Chromium only). Card 538 KB.
 - 2026-12-15: the hand learns the trade (DEC-0069); after a theft, neighbours who saw, accusing rightly or wrongly, a lock (DEC-0070); the 200-year stability run rerun, within the earlier bounds. 162 game tests pass; eighteen sandbox checks pass (Chromium only). Card 547 KB.
 - 2026-12-15: fixed a double brace in the words box (from DEC-0065), which card code must not hold; the build now refuses any. Card schema-checked again (schema ok); hosted README refreshed for DEC-0067 to DEC-0070.
+- 2026-12-15: the player's own words at the moot, in requests and in denying a theft (DEC-0071); the lock is Dorn's work, not Wynn's. 165 game tests pass; eighteen sandbox checks pass (Chromium only). Card 549 KB.

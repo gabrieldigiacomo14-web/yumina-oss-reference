@@ -190,18 +190,18 @@ export function installNight(engine: Engine, space: Space, o: { player: (w: Worl
   engine.command("fit-lock", {
     validate: (w) => {
       const p = o.player(w);
-      const wynn = w.ents.wynn as any;
+      const smith = w.ents.dorn as any;
       if (p.lock) return "already-locked";
-      if (!wynn || wynn.dead || p.map !== o.mapId || cheb(p, wynn) > 1) return "no-smith-here";
+      if (!smith || smith.dead || p.map !== o.mapId || cheb(p, smith) > 1) return "no-smith-here";
       return p.coins < LOCK_PRICE ? "cannot-afford" : null;
     },
     apply: (w) => {
       const p = o.player(w);
       p.coins -= LOCK_PRICE;
-      const h = householdOf((region(w) as any).com, (w.ents.wynn as any).hh);
+      const h = householdOf((region(w) as any).com, (w.ents.dorn as any).hh);
       if (h) h.$ = (h.$ ?? 0) + LOCK_PRICE;
       p.lock = true;
-      say(w, `Wynn fits a lock to your door at the east end for ${money(LOCK_PRICE)}: an iron box and a key on a thong. "It won't stop anyone who means it," he says. "It'll make them think, and it'll make them noisy."`);
+      say(w, `Dorn fits a lock to your door at the east end for ${money(LOCK_PRICE)}: an iron box and a key on a thong. "It won't stop anyone who means it," says Dorn. "It'll make them think, and it'll make them noisy."`);
     },
   });
 

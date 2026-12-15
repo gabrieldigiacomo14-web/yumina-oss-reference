@@ -15,6 +15,7 @@ import { GOOD, money, quote, region } from "./market.ts";
 import { holderOf } from "./offices.ts";
 import { darkAt } from "./light.ts";
 import { deed } from "./people.ts";
+import { checkWords, wordsBonus } from "./voice.ts";
 import type { Person } from "./people.ts";
 
 export const STALL: [number, number] = [16, 9];
@@ -175,6 +176,7 @@ export function installTheft(engine: Engine, space: Space, o: { player: (w: Worl
       const p = o.player(w);
       const n = p.reckoning ? (w.ents[p.reckoning] as unknown as Keeper) : null;
       if (p.pending !== "reckoning" || !n || !n.grudge) return "nothing-to-answer";
+      if (c.words !== undefined && !checkWords(c.words)) return "bad-words";
       if (c.choice === "pay") return p.coins < costOf(p, n.grudge) ? "cannot-afford" : null;
       return ["deny", "fight"].includes(c.choice) ? null : "unknown-choice";
     },
@@ -197,8 +199,10 @@ export function installTheft(engine: Engine, space: Space, o: { player: (w: Worl
       }
       if (c.choice === "deny") {
         // Seen with their own eyes, a keeper stands or shouts; told by someone else, they may doubt the teller.
-        const brave = 50 + Math.trunc((n.traits.courage ?? 0) / 2);
-        if (!g.saw && worldDraw(w, 100, "doubt", n.id, w.core.now) < 40) {
+        // What the player says in denial (DEC-0071) can sow doubt, or steady a keeper's anger, by at most fifteen either way.
+        const said = wordsBonus(checkWords(c.words), n.traits);
+        const brave = 50 + Math.trunc((n.traits.courage ?? 0) / 2) - said;
+        if (!g.saw && worldDraw(w, 100, "doubt", n.id, w.core.now) < 40 + said) {
           say(w, `${short(n)} looks at you a long moment. "Maybe they were wrong. Maybe." It is not forgotten.`);
           return release(w, n);
         }

@@ -69,7 +69,7 @@ New since the last refresh: money is counted in copper, silver and gold (100 cp 
 
 New since the DEC-0062 refresh: a path from the north-west corner of the common leads to the Holt, a wood with a wolf that keeps out of sight by day and comes at dusk and in the lean months; going quietly may get you past it. Someone short of bread may come to your room at night; if you wake, you choose what to do. **Live plainly…** runs days at a time and stops for anything that needs you. With the workshop, you can buy the room, take on a hand, and hang pieces by the door for sale.
 
-New since the DEC-0066 refresh: before the questions you choose your people, human or Oshen (who swim, and must get into water every day or two). The **Sheet** now says what kind of person your character is becoming (bold or cautious, merciful or hard, and so on) and any titles earned; at the turn of each year the game stops and gives an account of the year. Your hand gets better at the work. After a quiet theft you can ask people about the night you were robbed, and say to someone that they did it; Wynn will fit a lock to your door.
+New since the DEC-0066 refresh: before the questions you choose your people, human or Oshen (who swim, and must get into water every day or two). The **Sheet** now says what kind of person your character is becoming (bold or cautious, merciful or hard, and so on) and any titles earned; at the turn of each year the game stops and gives an account of the year. Your hand gets better at the work. After a quiet theft you can ask people about the night you were robbed, and say to someone that they did it; Dorn the smith will fit a lock to your door.
 
 ## If something fails
 

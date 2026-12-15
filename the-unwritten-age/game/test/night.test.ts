@@ -193,3 +193,18 @@ test("accusing: the wrong person resents it; the right one may own to it and pay
   }
   assert.ok(owned > 0, "some thief owns to it");
 });
+
+test("Dorn the smith fits the lock, for its price, once", async () => {
+  const { LOCK_PRICE } = await import("../src/thefts.ts");
+  const g = createGame();
+  const w = newWorld(9);
+  const p = player(w) as any;
+  const dorn = w.ents.dorn as any;
+  p.coins = 100;
+  assert.equal(g.engine.exec(w, { type: "fit-lock" }).error, "no-smith-here");
+  Object.assign(p, { map: dorn.map, x: dorn.x + 1, y: dorn.y, path: [] });
+  assert.ok(g.engine.exec(w, { type: "fit-lock" }).ok);
+  assert.equal(p.coins, 100 - LOCK_PRICE);
+  assert.equal(p.lock, true);
+  assert.equal(g.engine.exec(w, { type: "fit-lock" }).error, "already-locked");
+});

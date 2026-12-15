@@ -14,6 +14,7 @@ import { learnFact, mislearn, stageOf, TOPICS } from "./knowledge.ts";
 import { hopeOf } from "./folk.ts";
 import { mark } from "./self.ts";
 import { openTheft, sawThief } from "./thefts.ts";
+import { checkWords, wordsBonus } from "./voice.ts";
 import { holderOf } from "./offices.ts";
 import { hall } from "./sunkhall.ts";
 
@@ -422,13 +423,14 @@ export function installPeople(engine: Engine, space: Space) {
 
   // Requests: an opposed check with the relationship on the player's side and the size of the ask against (SYS-SOCIAL §6).
   engine.command("request", {
-    validate: (w, c) => can(w, c) ?? (who(w, c.npc)!.sick ? "they-are-ill" : requestsFor(P(w), who(w, c.npc)!).includes(c.what) ? null : "they-cannot-grant-that"),
+    validate: (w, c) => can(w, c) ?? (c.words !== undefined && !checkWords(c.words) ? "bad-words" : who(w, c.npc)!.sick ? "they-are-ill" : requestsFor(P(w), who(w, c.npc)!).includes(c.what) ? null : "they-cannot-grant-that"),
     apply: (w, c) => {
       const p = P(w);
       const n = who(w, c.npc)!;
       const q = REQUESTS[c.what];
       // The same asking on the same day is the same answer: come back when something has changed.
-      const r = resolveCheck(w, { stream: "social", actor: p.id, verb: "ask-" + q.id, target: n.id + ":" + requestBase(p, n, q), base: requestBase(p, n, q), window: DAY, maxAttempts: 1 });
+      // The player's own words, judged for this person, move the ask (DEC-0071); a second asking the same day is still the same answer.
+      const r = resolveCheck(w, { stream: "social", actor: p.id, verb: "ask-" + q.id, target: n.id + ":" + requestBase(p, n, q), base: requestBase(p, n, q) + wordsBonus(checkWords(c.words), n.traits), window: DAY, maxAttempts: 1 });
       p.path = [];
       space.begin(w, p, "talk", 3 * MINUTE);
       if (r.attempt > 1) return void say(w, `${n.name} has given an answer today. Nothing has changed since.`);

@@ -64,6 +64,8 @@ function hhmm(t: number): string {
 }
 
 /** The style of the box for the player's own words (kept out of the JSX: card code must not hold double braces). */
+/** Who hears a speech at the moot, for the judge: the gathered town, of no one temper. */
+const MOOT_CROWD = { name: "The people of Hollin at the moot", short: "The green" };
 const WORDS_BOX = { width: "100%", boxSizing: "border-box", margin: "6px 0", padding: "6px", background: "#1c1c1c", color: "#ddd", border: "1px solid #444", borderRadius: 4 };
 
 export default function App() {
@@ -161,7 +163,7 @@ export default function App() {
     }
     const words = res && !res.fallback && res.fields ? checkWords({ approach: res.fields.approach, fit: res.fields.fit }) : null;
     const r = exec(words ? { ...cmd, words } : cmd);
-    if (r.ok && words && typeof res.fields.gist === "string" && res.fields.gist) setNotice(`${n.name.split(" ")[0]} hears: ${String(res.fields.gist).slice(0, 120)}`);
+    if (r.ok && words && typeof res.fields.gist === "string" && res.fields.gist) setNotice(`${n.short ?? n.name.split(" ")[0]} hears: ${String(res.fields.gist).slice(0, 120)}`);
     return r;
   }
   /** At the end of days lived plainly, the declared Chronicler may write a journal line from the summary. */
@@ -380,10 +382,11 @@ export default function App() {
       <div style={S.card}>
         <div style={S.h}>{n.name} has caught you out</div>
         <div>{g && (p.inv[g.good] ?? 0) > 0 ? `Put the ${GOOD[g.good].name} back and pay its price, ${money(cost)}.` : `The ${g ? GOOD[g.good].name : "good"} is gone: pay twice its price, ${money(cost)}.`} You have {money(p.coins)}.</div>
+        {wordsBox}
         <div style={S.dim}>{g && g.saw ? "They saw it with their own eyes." : "Someone told them; they did not see it themselves."} Deny it, and they may shout it to the lane, or come at you. Fight, and it is a fight.</div>
         <div style={S.bar}>
           {p.coins >= cost ? btn("Pay", () => exec({ type: "reckon", choice: "pay" })) : null}
-          {btn("Deny it", () => exec({ type: "reckon", choice: "deny" }))}
+          {btn("Deny it", () => talk({ type: "reckon", choice: "deny" }, n, `They keep the stall and say you took ${g ? GOOD[g.good].name : "something"} without paying${g && g.saw ? "; they saw it themselves" : "; someone told them"}. You are denying it.`))}
           {btn("Fight", () => exec({ type: "reckon", choice: "fight" }))}
         </div>
       </div>
@@ -425,9 +428,10 @@ export default function App() {
         <div>{c?.moot?.matter?.by ?? "Someone"} asks for a levy of {money(LEVY)} from every household to mend the Sevrin Drain.</div>
         <div style={S.dim}>The water is {Math.floor((c?.fen?.level ?? 0) / 10)} mm above where it stood before the drain broke{c?.fen?.pool === "drowned" ? ", and the Standing Pool is drowned" : ""}.</div>
         <div style={S.dim}>If you speak (Persuasion {skillOf(p, "persuasion")} against 30): {pct(odds(w, spec))}{known ? "" : ". You are not known here yet: you will be heard by half."}</div>
+        {wordsBox}
         <div style={S.bar}>
-          {btn("Speak for the levy", () => exec({ type: "moot", choice: "for" }))}
-          {btn("Speak against", () => exec({ type: "moot", choice: "against" }))}
+          {btn("Speak for the levy", () => talk({ type: "moot", choice: "for" }, MOOT_CROWD, "The town moot on the green: you are speaking for a levy on every household to mend the broken drain while the fen water rises."))}
+          {btn("Speak against", () => talk({ type: "moot", choice: "against" }, MOOT_CROWD, "The town moot on the green: you are speaking against a levy on every household to mend the broken drain."))}
           {btn("Hold your tongue", () => exec({ type: "moot", choice: "silent" }))}
         </div>
       </div>
@@ -534,9 +538,10 @@ export default function App() {
         <div style={S.bar}>
           {topicsFor(w, n).map((t) => btn("Ask: " + t.label, () => exec({ type: "ask", npc: talkTo, topic: t.id }), "t" + t.id))}
         </div>
+        {requestsFor(p as any, n).length ? wordsBox : null}
         {requestsFor(p as any, n).map((id) => (
           <div key={"r" + id}>
-            <div style={S.bar}>{btn(REQUESTS[id].label, () => exec({ type: "request", npc: talkTo, what: id }), "q" + id)}</div>
+            <div style={S.bar}>{btn(REQUESTS[id].label, () => talk({ type: "request", npc: talkTo, what: id }, n, `You are asking them a favour: ${REQUESTS[id].label.toLowerCase()}.`), "q" + id)}</div>
             <div style={S.dim}>{n.rel.fam >= 8 ? pct(requestOdds(p as any, n, id)) : "You do not know them well enough to judge how they would take it."}</div>
           </div>
         ))}
@@ -552,7 +557,7 @@ export default function App() {
             <div style={S.dim}>{p.shop.kept >= BUY_AFTER_KEPT ? "No more rent once it is yours." : "The moot sells to someone who has kept their word to customers a few times first."}</div>
           </div>
         ) : null}
-        {talkTo === "wynn" && !p.lock ? <div style={S.bar}>{btn(`Have a lock fitted to your door (${money(LOCK_PRICE)})`, () => exec({ type: "fit-lock" }), "lock")}</div> : null}
+        {talkTo === "dorn" && !p.lock ? <div style={S.bar}>{btn(`Have a lock fitted to your door (${money(LOCK_PRICE)})`, () => exec({ type: "fit-lock" }), "lock")}</div> : null}
         {openTheft(p as any, Math.floor(w.core.now / 864000)) ? <div style={S.bar}>{btn("Say they robbed you", () => exec({ type: "accuse", npc: talkTo }), "accuse")}</div> : null}
         {n.hh && fitted(p.shop) && !p.shop.hand && !n.hired ? <div style={S.bar}>{btn(`Offer them work at the tollhouse (${money(HAND_WAGE)} a week)`, () => exec({ type: "hire", npc: talkTo }), "hire")}</div> : null}
         {lessonsFor(p as any, n).length ? (

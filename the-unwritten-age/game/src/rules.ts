@@ -29,6 +29,7 @@ import { BUY_AFTER_KEPT, custom, FIT_COST, HAND_START_SKILL, handLearns, handQua
 import { bornOf, householdOf } from "./folk.ts";
 import type { Shop } from "./shop.ts";
 import { becoming, fade, mark, TAGS } from "./self.ts";
+import { checkWords, wordsBonus } from "./voice.ts";
 import type { Axis } from "./self.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn, judgesPrefer, rivalPiece } from "./festivals.ts";
 import { CHAPTERS, originOf, PEOPLE_ATTRS, seededAnswers } from "./origins.ts";
@@ -191,11 +192,13 @@ export interface CheckSpec {
   verb: string;
   target: string;
   window: number;
+  /** what the player's own words add, judged and bounded (DEC-0065, DEC-0071) */
+  add?: number;
 }
 
 function baseOf(p: Player, c: CheckSpec): number {
   const edge = p.edge && p.edge.skill === c.skill ? p.edge.add : 0;
-  return skillOf(p, c.skill) + attrMod(p, c.skill) + edge + bodyPenalty(p) - c.difficulty;
+  return skillOf(p, c.skill) + attrMod(p, c.skill) + edge + bodyPenalty(p) - c.difficulty + (c.add ?? 0);
 }
 
 /** The five percentages shown before the player commits. */
@@ -1628,7 +1631,7 @@ export function createGame(): Game {
     announce(w, day, decide(w, com, day, []), by);
   });
   engine.command("moot", {
-    validate: (w, c) => (player(w).pending !== "moot" ? "no-moot-sitting" : ["for", "against", "silent"].includes(c.choice) ? null : "unknown-choice"),
+    validate: (w, c) => (player(w).pending !== "moot" ? "no-moot-sitting" : c.words !== undefined && !checkWords(c.words) ? "bad-words" : ["for", "against", "silent"].includes(c.choice) ? null : "unknown-choice"),
     apply: (w, c) => {
       const p = player(w);
       const com = region(w).com!;
@@ -1636,7 +1639,8 @@ export function createGame(): Game {
       const by = com.moot!.matter!.by;
       const speeches: Speech[] = [];
       if (c.choice !== "silent") {
-        const r = check(w, p, { skill: "persuasion", difficulty: 30, verb: "moot", target: "drain" + day, window: 0 });
+        // The green has no one temper: words are judged for their fit alone (DEC-0071).
+        const r = check(w, p, { skill: "persuasion", difficulty: 30, verb: "moot", target: "drain" + day, window: 0, add: wordsBonus(checkWords(c.words), undefined) });
         learn(w, p, "persuasion", { difficulty: 30, band: r.band });
         speeches.push({ side: c.choice, band: r.band, half: repute(w).score < 10 }); // a newcomer, or one of poor name, is heard by half
         say(w, r.band >= 3 ? `You speak ${c.choice === "for" ? "for the levy" : "against it"}, and people listen.` : r.band === 0 ? "You stumble over your words and someone laughs. It does your side no good." : `You say your piece ${c.choice === "for" ? "for the levy" : "against it"}. Some nod.`);
