@@ -33,7 +33,7 @@ const S: Record<string, any> = {
   bar: { display: "flex", flexWrap: "wrap", gap: 6, padding: "6px 8px", background: "#1d2026", borderTop: "1px solid #33363d" },
   btn: { padding: "8px 10px", minHeight: 36, background: "#2b3038", color: "#e6e1d6", border: "1px solid #4a4f59", borderRadius: 6, fontFamily: "inherit", fontSize: 13.5 },
   btnOn: { padding: "8px 10px", minHeight: 36, background: "#7a5a2a", color: "#fff", border: "1px solid #b98a45", borderRadius: 6, fontFamily: "inherit", fontSize: 13.5 },
-  card: { margin: 8, padding: 10, background: "#22262d", border: "1px solid #b98a45", borderRadius: 8, lineHeight: 1.4 },
+  card: { margin: 8, padding: 10, background: "#22262d", border: "1px solid #b98a45", borderRadius: 8, lineHeight: 1.4, maxHeight: "36vh", overflowY: "auto" },
   dim: { color: "#9a958a" },
   warn: { color: "#e0a060" },
   hint: { color: "#e8c98a" },
@@ -291,10 +291,10 @@ export default function App() {
     <div style={S.root}>
       <div style={S.hud}>
         <span>
-          {hhmm(w.core.now)} · {cal.slot} · {cal.day} {MONTHS[cal.month - 1]} {cal.year} UA
+          {hhmm(w.core.now)} · {cal.day} {MONTHS[cal.month - 1]} {cal.year}
         </span>
         <span>
-          Mana {p.mana}/{manaCap(p)} · Tired {p.fatigue} · Fed {p.nourish} · {money(p.coins)}
+          Mana {p.mana} · Tired {p.fatigue} · Fed {p.nourish} · {money(p.coins)}
         </span>
       </div>
       <canvas ref={canvasRef} width={VIEW_W * 32} height={VIEW_H * 32} style={S.canvas} onPointerDown={onTap} />
