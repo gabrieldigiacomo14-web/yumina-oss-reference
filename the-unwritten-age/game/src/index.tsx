@@ -75,6 +75,7 @@ export default function App() {
   const [, setTick] = React.useState(0);
   const [mode, setMode] = React.useState("live");
   const [target, setTarget] = React.useState(null as string | null);
+  const [leapWork, setLeapWork] = React.useState("forge");
   const [sheet, setSheet] = React.useState(false);
   const [stall, setStall] = React.useState(false);
   const [quayMarket, setQuayMarket] = React.useState(false);
@@ -778,10 +779,15 @@ export default function App() {
       acts.push(btn("Gather tinder", () => setTarget(target === "forage" ? null : "forage"), "forage", target === "forage"));
       acts.push(btn("Rest", () => exec({ type: "rest" })));
       if (p.map === MAP_ID && !p.away) {
-        acts.push(btn("Live plainly until market day", () => exec({ type: "leap", to: "market" }), "leapm"));
-        acts.push(btn("… for a week", () => exec({ type: "leap", to: "week" }), "leapw"));
-        acts.push(btn("… until the next festival", () => exec({ type: "leap", to: "festival" }), "leapf"));
-        acts.push(btn("… until the season turns", () => exec({ type: "leap", to: "season" }), "leaps"));
+        // What the plain days are spent on (DEC-0073): tap to change.
+        const works = fitted(p.shop) ? ["forge", "forage", "shop"] : ["forge", "forage"];
+        const work = works.includes(leapWork) ? leapWork : "forge";
+        const workName: Record<string, string> = { forge: "shifts at the forge", forage: "the reeds", shop: "your own anvil" };
+        acts.push(btn(`Days spent at: ${workName[work]}`, () => setLeapWork(works[(works.indexOf(work) + 1) % works.length]), "leapwork"));
+        acts.push(btn("Live plainly until market day", () => exec({ type: "leap", to: "market", work }), "leapm"));
+        acts.push(btn("… for a week", () => exec({ type: "leap", to: "week", work }), "leapw"));
+        acts.push(btn("… until the next festival", () => exec({ type: "leap", to: "festival", work }), "leapf"));
+        acts.push(btn("… until the season turns", () => exec({ type: "leap", to: "season", work }), "leaps"));
       }
       for (const g of GOODS) if (g.food && (p.inv[g.id] ?? 0) > 0) acts.push(btn("Eat " + g.name, () => exec({ type: "eat", what: g.id }), "eat" + g.id));
       if (nearTo(16, 9)) acts.push(btn(stall ? "Close stall" : "Trade at the stall", () => setStall(!stall), "stall", stall));

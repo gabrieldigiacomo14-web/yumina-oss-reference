@@ -37,6 +37,10 @@ export interface Routine {
   coins: number;
   skills: Record<string, number>;
   chron: number;
+  /** what the days are spent on (DEC-0073): forge shifts (the default), foraging, or the player's own workshop */
+  work?: "forge" | "forage" | "shop";
+  /** the reed bed chosen for foraging */
+  spot?: [number, number] | null;
 }
 
 /** What the days came to, in a few lines. */

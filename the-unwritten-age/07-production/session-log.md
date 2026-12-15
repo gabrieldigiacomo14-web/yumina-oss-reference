@@ -82,3 +82,4 @@
 - 2026-12-15: fixed a double brace in the words box (from DEC-0065), which card code must not hold; the build now refuses any. Card schema-checked again (schema ok); hosted README refreshed for DEC-0067 to DEC-0070.
 - 2026-12-15: the player's own words at the moot, in requests and in denying a theft (DEC-0071); the lock is Dorn's work, not Wynn's. 165 game tests pass; eighteen sandbox checks pass (Chromium only). Card 549 KB.
 - 2026-12-15: strangers greet the player by title; a steadfast name helps with requests (DEC-0072). 166 game tests pass; eighteen sandbox checks pass (Chromium only).
+- 2026-12-15: living plainly in the reeds or at your own anvil (DEC-0073). 168 game tests pass; eighteen sandbox checks pass (Chromium only). Card 552 KB.

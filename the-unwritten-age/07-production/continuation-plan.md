@@ -60,7 +60,7 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
 P2's systems list is done (DEC-0049 to DEC-0058). What `01-vision/initial-assessment.md` §8.3 and `core-loop.md` still ask of the First Year slice, in the order to build it, each with tests, a sandbox check where it has a screen, and a decision record:
 
 1. ~~A workshop of the player's own~~ (DEC-0059); owning it, a hired hand, pieces for sale (DEC-0066). The hand learns the trade (DEC-0069). Next in it: apprentices; a skilled hand's pay.
-2. ~~The season loop~~: festivals on fixed days (DEC-0060); the leap and the harvest called on the first of Mast (DEC-0064). Still open: leap routines for the player's own workshop and for foraging; a progress display.
+2. ~~The season loop~~: festivals on fixed days (DEC-0060); the leap and the harvest called on the first of Mast (DEC-0064). Leap routines for the workshop and the reeds: done (DEC-0073). Still open: a progress display; choosing what to make in a leap.
 3. ~~More opponents~~: the Holt and its wolf, slipping past (DEC-0062); the thief in the night and talking a person down (DEC-0063). Who robbed you and locks: done (DEC-0070). Still open from them: watchmen; a charge at the moot; wolves taking stock; more than one wolf.
 4. ~~A start of life~~: the quick-start questions (DEC-0061); an Oshen start (DEC-0067). Still open: the played childhood chapters; other peoples.
 5. ~~The AI narrator and one or two checked judges~~: the card side is done (DEC-0065: the Hollin judge and the Chronicler, with a hosted Test 7). Words in requests, the moot and the reckoning: done (DEC-0071). Still open: hosted verification (TE-03, TE-06).

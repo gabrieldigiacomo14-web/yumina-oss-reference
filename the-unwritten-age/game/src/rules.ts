@@ -639,6 +639,8 @@ export function createGame(): Game {
       const p = player(w);
       if (c.stop) return p.routine ? null : "not-leaping";
       if (!["week", "market", "festival", "season"].includes(c.to)) return "no-such-span";
+      if (c.work !== undefined && !["forge", "forage", "shop"].includes(c.work)) return "no-such-work";
+      if (c.work === "shop" && !fitted(p.shop)) return "no-workshop";
       if (p.map !== MAP_ID || p.away) return "only-at-home";
       if (p.fight || (p.body && p.body.bleeding > 0)) return "not-now";
       return free(w);
@@ -652,11 +654,26 @@ export function createGame(): Game {
       }
       const u = leapUntil(w.core.now, c.to as LeapTarget);
       p.path = [];
-      p.routine = { from: w.core.now, until: u.t, label: u.label, next: w.core.now + 1, coins: p.coins, skills: { ...p.skills }, chron: region(w).com?.chron.length ?? 0 };
-      say(w, `You settle into the plain round of days until ${u.label}: the forge if there is work, bread when it runs low, the cot at night.`);
+      const work = (c.work ?? "forge") as "forge" | "forage" | "shop";
+      p.routine = { from: w.core.now, until: u.t, label: u.label, next: w.core.now + 1, coins: p.coins, skills: { ...p.skills }, chron: region(w).com?.chron.length ?? 0, work };
+      const what = work === "forage" ? "the reeds by day" : work === "shop" ? "your own anvil by day" : "the forge if there is work";
+      say(w, `You settle into the plain round of days until ${u.label}: ${what}, bread when it runs low, the cot at night.`);
       schedule(w, w.core.now + 1, "routine.step", "player");
     },
   });
+  /** The nearest tile of a terrain on the home map, by straight-line steps; null if none. */
+  const nearestTerrain = (w: World, x: number, y: number, name: string): [number, number] | null => {
+    const m = w.maps[MAP_ID] as any;
+    let best: [number, number] | null = null;
+    let bd = Infinity;
+    for (let ty = 0; ty < m.h; ty++)
+      for (let tx = 0; tx < m.w; tx++) {
+        if (TERRAINS[m.tiles[ty * m.w + tx]].name !== name) continue;
+        const d = Math.max(Math.abs(tx - x), Math.abs(ty - y));
+        if (d < bd) [bd, best] = [d, [tx, ty]];
+      }
+    return best;
+  };
   engine.on("routine.step", (w, _id, ctx) => {
     const p = player(w);
     const r = p.routine;
@@ -698,7 +715,24 @@ export function createGame(): Game {
       engine.exec(w, { type: "buy", good: "bread" });
       return again(MINUTE);
     }
-    if (hour >= 7 && hour < 17 && p.fatigue < 70 && !ownForge(w) && !forgeShut(w)) {
+    const daylight = hour >= 7 && hour < 17 && p.fatigue < 70;
+    // Your own anvil (DEC-0073): finish what is half made, else make a careful knife from a bar of your own iron, and hang it by the door.
+    if (daylight && r.work === "shop" && fitted(p.shop)) {
+      const spare = p.items.find((i) => i.maker === "you" && i.id !== p.wield && !p.worn.includes(i.id) && !(p.shop!.forSale ?? []).includes(i.id));
+      if (!atOwnShop(p)) return go(8, 18);
+      if (spare && engine.exec(w, { type: "offer", item: spare.id }).ok) return again(MINUTE);
+      if (p.unfinished && engine.exec(w, { type: "resume-make" }).ok) return again(30 * MINUTE);
+      if ((p.inv.iron ?? 0) >= 1 && engine.exec(w, { type: "make", form: "knife", intent: "careful" }).ok) return again(30 * MINUTE);
+    }
+    // The reeds (DEC-0073): the nearest reed bed to the lodging, gathered a little at a time.
+    if (daylight && r.work === "forage") {
+      if (r.spot === undefined) r.spot = nearestTerrain(w, p.x, p.y, "reeds");
+      if (r.spot) {
+        if (!reach(p, r.spot[0], r.spot[1])) return go(r.spot[0], r.spot[1]);
+        if (engine.exec(w, { type: "forage", x: r.spot[0], y: r.spot[1] }).ok) return again(10 * MINUTE);
+      }
+    }
+    if (daylight && (r.work ?? "forge") === "forge" && !ownForge(w) && !forgeShut(w)) {
       if (!near(p, 14, 3, 1)) return go(14, 4);
       if (engine.exec(w, { type: "work" }).ok) return again(30 * MINUTE);
     }

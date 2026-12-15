@@ -104,3 +104,53 @@ test("the harvest is tallied from the weather and called when the last sheaf is 
   assert.equal(harvestDay(com, 570, "clear")!.grade, "good");
   assert.equal(harvestDay(com, 571, "clear"), null);
 });
+
+/** Repeats a leap through any bellows decision, as a player leaving it to the smith would. */
+function liveWeek(g: any, w: any, work: string) {
+  const p = player(w) as any;
+  let last = "";
+  for (let i = 0; i < 10 && last !== "leap-done"; i++) {
+    const r = g.engine.exec(w, { type: "leap", to: "week", work });
+    assert.ok(r.ok, String(r.error));
+    const halts = leap(g, w);
+    last = halts[halts.length - 1];
+    if (last !== "leap-done") {
+      if (p.pending === "bellows") g.engine.exec(w, { type: "leave-it" });
+      else break;
+    }
+  }
+  return last;
+}
+
+test("a week in the reeds: the character gathers by day and sleeps at night (DEC-0073)", () => {
+  const g = createGame();
+  const w = newWorld(4);
+  const p = player(w) as any;
+  g.engine.advanceTo(w, w.core.now + 2 * HOUR);
+  const tinder = p.inv.tinder ?? 0;
+  const last = liveWeek(g, w, "forage");
+  if (last !== "leap-done") assert.ok(p.pending, "only a decision stops it: " + last);
+  assert.ok((p.inv.tinder ?? 0) > tinder, "gathered something");
+  assert.equal(g.engine.exec(w, { type: "leap", to: "week", work: "digging" }).error, "no-such-work");
+});
+
+test("a week at your own anvil: careful knives from your own iron, hung by the door (DEC-0073)", async () => {
+  const { newShop } = await import("../src/shop.ts");
+  const g = createGame();
+  const w = newWorld(5);
+  const p = player(w) as any;
+  g.engine.advanceTo(w, w.core.now + 2 * HOUR);
+  assert.equal(g.engine.exec(w, { type: "leap", to: "week", work: "shop" }).error, "no-workshop");
+  p.shop = newShop(2);
+  p.shop.hearth = true;
+  p.shop.anvil = true;
+  p.inv.iron = 4;
+  p.coins = 500;
+  const items = p.items.length;
+  const last = liveWeek(g, w, "shop");
+  if (last !== "leap-done") assert.ok(p.pending, "only a decision stops it: " + last);
+  assert.ok(p.inv.iron < 4, "iron was worked");
+  const made = p.items.slice(items).filter((i: any) => i.maker === "you");
+  assert.ok(made.length >= 1, "a piece was made");
+  assert.ok((p.shop.forSale ?? []).length >= 1, "and hung by the door");
+});
