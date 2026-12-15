@@ -21,6 +21,8 @@ import { BOOKS } from "./carriers.ts";
 import { hall, hallYear, newHall, sideWayBar } from "./sunkhall.ts";
 import { addPort, MOORING, PORT_MAP, PORT_TOWN, portDay, portHolder } from "./port.ts";
 import { installNight } from "./night.ts";
+import { leapSummary, leapUntil } from "./leap.ts";
+import type { LeapTarget, Routine } from "./leap.ts";
 import { addHolt, HOLLIN_GATE, HOLT_GATE, HOLT_MAP, holtDay, WALK_TICKS } from "./holt.ts";
 import type { Holt } from "./holt.ts";
 import { FIT_COST, FIT_HOURS, fitted, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_RENT, shopWeek } from "./shop.ts";
@@ -29,7 +31,7 @@ import { FAIR_HOURS, FAIR_PRIZE, festivalOn, judgesPrefer, rivalPiece } from "./
 import { CHAPTERS, originOf, seededAnswers } from "./origins.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
-import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
+import { GOOD, GOODS, harvestDay, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
 import { addSow, addWolf, installEncounters, speciesOf, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
 import type { Intent, Item } from "./items.ts";
@@ -85,6 +87,8 @@ export interface Player extends Actor {
   /** the day the player last had their spirits lifted by a festival, and last showed at the smiths' table */
   festDay?: number;
   shownDay?: number;
+  /** days being lived plainly while the world runs fast (DEC-0064) */
+  routine?: Routine | null;
   cold?: number;
   wet?: number;
   exposed?: number;
@@ -501,7 +505,8 @@ export function createGame(): Game {
       for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: (p.skills.smithing ?? 0) + 5, bonus: 35, certain: !!p.borrowed?.smithing });
       say(w, `Half an hour at the bellows and the anvil. ${sn(w)} drops a copper in your palm. (${act.done}/${act.parts})`);
       const day = Math.floor(w.core.now / DAY);
-      if (act.done === 2 && worldDraw(w, 100, "bellows", day) < 60 && attemptsUsed(w, { actor: p.id, verb: "patch", target: "bellows", window: DAY }) === 0) {
+      // A seam once sewn holds for weeks; until it is, the old leather goes on most days (DEC-0064).
+      if (act.done === 2 && day >= ((region(w).com as any)?.bellowsSound ?? 0) && worldDraw(w, 100, "bellows", day) < 60 && attemptsUsed(w, { actor: p.id, verb: "patch", target: "bellows", window: DAY }) === 0) {
         p.pending = "bellows";
         say(w, "The bellows wheeze and go slack: the old leather has split along the seam.");
         return ctx.halt("choice", { kind: "bellows" });
@@ -595,6 +600,80 @@ export function createGame(): Game {
       space.begin(w, p, "work", 30 * MINUTE);
     },
   });
+  // ----- the leap (DEC-0064): days lived plainly, stopping for anything that matters -----
+  engine.command("leap", {
+    validate: (w, c) => {
+      const p = player(w);
+      if (c.stop) return p.routine ? null : "not-leaping";
+      if (!["week", "market", "festival", "season"].includes(c.to)) return "no-such-span";
+      if (p.map !== MAP_ID || p.away) return "only-at-home";
+      if (p.fight || (p.body && p.body.bleeding > 0)) return "not-now";
+      return free(w);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      if (c.stop) {
+        say(w, `You stop living by the day's habit. ${leapSummary(p.routine!, w.core.now, p, region(w).com?.chron ?? [])}`);
+        p.routine = null;
+        return;
+      }
+      const u = leapUntil(w.core.now, c.to as LeapTarget);
+      p.path = [];
+      p.routine = { from: w.core.now, until: u.t, label: u.label, next: w.core.now + 1, coins: p.coins, skills: { ...p.skills }, chron: region(w).com?.chron.length ?? 0 };
+      say(w, `You settle into the plain round of days until ${u.label}: the forge if there is work, bread when it runs low, the cot at night.`);
+      schedule(w, w.core.now + 1, "routine.step", "player");
+    },
+  });
+  engine.on("routine.step", (w, _id, ctx) => {
+    const p = player(w);
+    const r = p.routine;
+    if (!r || r.next !== w.core.now) return;
+    const again = (dt: number) => {
+      r.next = w.core.now + dt;
+      schedule(w, r.next, "routine.step", "player");
+    };
+    // Anything that needs the player ends it at once; the interface stops on the halt that came with it.
+    if (p.pending || p.fight || p.map !== MAP_ID) return void (p.routine = null);
+    if (p.act && p.act.k !== "move") return again(5 * MINUTE);
+    if (p.act || p.path?.length) return again(MINUTE);
+    if (w.core.now >= r.until) {
+      p.routine = null;
+      say(w, `It is ${r.label}. ${leapSummary(r, w.core.now, p, region(w).com?.chron ?? [])}`);
+      return void ctx.halt("leap-done");
+    }
+    const hour = Math.floor((w.core.now % DAY) / HOUR);
+    const day = Math.floor(w.core.now / DAY);
+    const food = GOODS.find((g) => g.food && (p.inv[g.id] ?? 0) > 0);
+    const go = (x: number, y: number) => {
+      engine.exec(w, { type: "go", actor: "player", x, y });
+      again(MINUTE);
+    };
+    if (p.nourish < 35 && food) {
+      engine.exec(w, { type: "eat", what: food.id });
+      return again(MINUTE);
+    }
+    if (hour >= 21 || hour < 6) {
+      if (!near(p, 7, 18, 1)) return go(7, 18);
+      // Rested already: lie awake till the light, without getting up and down all night.
+      if (p.fatigue === 0 && p.mana >= manaCap(p) && !sleepOwed(w, p)) space.begin(w, p, "wait", 30 * MINUTE);
+      else engine.exec(w, { type: "rest" });
+      return again(30 * MINUTE);
+    }
+    // Bread for the days ahead, bought at the stall while it is open.
+    if ((p.inv.bread ?? 0) < 2 && hour >= 8 && hour < 16 && p.coins >= quote(w, "bread", day).buy && !refusal(w)) {
+      if (!near(p, 16, 9, 1)) return go(16, 10);
+      engine.exec(w, { type: "buy", good: "bread" });
+      return again(MINUTE);
+    }
+    if (hour >= 7 && hour < 17 && p.fatigue < 70 && !ownForge(w) && !forgeShut(w)) {
+      if (!near(p, 14, 3, 1)) return go(14, 4);
+      if (engine.exec(w, { type: "work" }).ok) return again(30 * MINUTE);
+    }
+    // Nothing to do just now: the hours pass in small jobs about the lodging.
+    space.begin(w, p, "wait", 30 * MINUTE);
+    again(30 * MINUTE);
+  });
+
   engine.command("rest", {
     validate: (w) => free(w),
     apply: (w) => {
@@ -1381,6 +1460,9 @@ export function createGame(): Game {
     say(w, weatherLine(r.com.wx, tomorrow, (k) => stageOf(p, "sign." + k) >= 2));
     const fest = festivalOn(day);
     if (fest) say(w, fest.dawn);
+    const heard = (r.com as any).heard;
+    if (heard && heard.day === day) say(w, heard.text);
+    if (day % 360 >= 150 && day % 360 < 210 && (r.com.wx.kind === "rain" || r.com.wx.kind === "storm")) say(w, r.com.wx.kind === "storm" ? "The storm is flattening the standing barley. Every reaper in the vale is watching the sky." : "Rain on the standing barley. The reapers wait, and the sheaves in the fields go dark with wet.");
     // Yesterday's sky, borne out by today's weather, is evidence. Twice seen, it is known.
     if (p.sign && p.sign.day === day - 1 && p.sign.kind === r.com.wx.kind) observe(w, p, "sign." + p.sign.kind, "d" + day, 2, "seen");
     const k = signFor(r.com.wx, tomorrow);
@@ -1416,6 +1498,12 @@ export function createGame(): Game {
     }
     if (fest) region(w).com?.chron.push({ day, text: `${fest.name[0].toUpperCase()}${fest.name.slice(1)} was kept in Hollin.` });
     marketDay(region(w), day);
+    // The barley harvest, called when the last of it is in (DEC-0064).
+    const hv = region(w).com ? harvestDay(region(w).com as any, day, region(w).com!.wx.kind) : null;
+    if (hv) {
+      region(w).com!.chron.push({ day, text: hv.text });
+      (region(w).com as any).heard = { day, text: hv.text };
+    }
     // The neighbours, the barges and the news they bring (DEC-0049).
     tradeDay(w, day, (text) => region(w).com?.chron.push({ day, text }));
     // The quay at Sallowmouth: its people's health, and the work of the dead taken up (DEC-0057).
@@ -1499,6 +1587,10 @@ export function createGame(): Game {
       const head = `${BAND_WORDS[r.band]}. `;
       if (r.band === 4) credit(w, "fine-work");
       if (r.band === 0) credit(w, "spoiled-work");
+      const day = Math.floor(w.core.now / DAY);
+      // A good seam lasts; a poor one, or the smith's own hurried mend after a failure, less long.
+      const com = region(w).com as any;
+      if (com) com.bellowsSound = day + (r.band >= 3 ? 40 : 12) + worldDraw(w, r.band >= 3 ? 40 : 12, "bellows.hold", day);
       if (r.band === 4) {
         p.coins += 4;
         say(w, head + `Your stitches are tighter than the old seam. ${sn(w)} turns it over twice and pays four coppers more.`);
@@ -1523,6 +1615,9 @@ export function createGame(): Game {
       p.pending = null;
       p.activity = null;
       say(w, `You tell ${sn(w)}, who grunts, fetches an awl, and ends the shift early.`);
+      const com = region(w).com as any;
+      const day = Math.floor(w.core.now / DAY);
+      if (com) com.bellowsSound = day + 20 + worldDraw(w, 20, "bellows.hold", day);
     },
   });
 

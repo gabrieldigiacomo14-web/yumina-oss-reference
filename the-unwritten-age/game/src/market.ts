@@ -133,6 +133,28 @@ export function quote(w: World, id: string, day: number): { buy: number; sell: n
 /** The share of a harvest day's grain the weather allows, in percent: lodged by storms, sprouting in the rain. Averages about 102 over a summer. */
 export const HARVEST: Record<string, number> = { clear: 125, cloud: 110, fog: 95, rain: 70, storm: 30, snow: 0, frost: 60 };
 
+/**
+ * The barley harvest as the vale sees it (DEC-0064): each harvest day's weather is tallied, and when
+ * the last sheaf is in (the first of Brightening) it is called poor, thin, fair or good. Returns what is said.
+ */
+export function harvestDay(com: { harvest?: { sum: number; n: number } }, day: number, sky: string): { text: string; grade: string } | null {
+  const doy = day % 360;
+  if (doy >= 150 && doy < 210) {
+    const h = (com.harvest ??= { sum: 0, n: 0 });
+    if (doy === 150) [h.sum, h.n] = [0, 0];
+    h.sum += HARVEST[sky] ?? 100;
+    h.n++;
+    return null;
+  }
+  if (doy !== 210 || !com.harvest || com.harvest.n === 0) return null;
+  const avg = Math.floor(com.harvest.sum / com.harvest.n);
+  const tenths = Math.round((avg * 10) / 102);
+  const grade = avg < 80 ? "poor" : avg < 95 ? "thin" : avg < 110 ? "fair" : "good";
+  com.harvest = { sum: 0, n: 0 };
+  const said = grade === "poor" ? "Bread will be dear before the thaw." : grade === "thin" ? "Bread will cost more by winter." : grade === "good" ? "Bread will be cheap this winter." : "There will be bread enough.";
+  return { grade, text: `The barley is in, and the harvest is ${grade}: about ${tenths} in ten of a usual year. ${said}` };
+}
+
 /** How much of the usual bread the bakers can make, in percent, when barley is dear: they buy what they can afford. */
 export function bakingPct(grainScarcity: number): number {
   return grainScarcity <= 1500 ? 100 : Math.max(60, Math.floor(150000 / grainScarcity));

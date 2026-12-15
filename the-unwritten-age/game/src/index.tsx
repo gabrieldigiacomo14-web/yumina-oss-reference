@@ -173,8 +173,13 @@ export default function App() {
         s.clock = Math.max(s.clock, s.w.core.now) + (dt / 1000) * speed * 10;
         // Days aboard a barge pass at once: the clock runs on to the landing (DEC-0050).
         if (p.act && p.act.k === "journey") s.clock = Math.max(s.clock, p.act.t1);
+        // A leap runs the days fast (DEC-0064): two hours of the world each frame.
+        if (p.routine) s.clock = Math.max(s.clock, s.w.core.now + 72000);
         const r = s.game.engine.advanceTo(s.w, Math.floor(s.clock), 20000);
-        if (r.halt) {
+        // In a leap, a finished shift or a night's rest is part of the round; anything else stops it.
+        if (r.halt && p.routine && r.halt.reason === "activity-ended") s.clock = s.w.core.now;
+        else if (r.halt) {
+          if (player(s.w).routine && r.halt.reason !== "leap-done") s.game.engine.exec(s.w, { type: "leap", stop: true });
           s.clock = s.w.core.now;
           s.mode = "stop";
           setMode("stop");
@@ -646,7 +651,8 @@ export default function App() {
 
   const acts: any[] = [];
   if (!p.pending && !offered && p.body && p.body.bleeding > 0 && !p.activity) acts.push(btn("Bind your wounds", () => exec({ type: "bandage" }), "bandage", true));
-  if (!p.pending && !offered) {
+  if (p.routine && !p.pending) acts.push(btn(`Living plainly until ${p.routine.label}: stop now`, () => exec({ type: "leap", stop: true }), "leapstop", true));
+  else if (!p.pending && !offered) {
     if (p.activity) acts.push(btn("Stop " + (p.activity.kind === "work" || p.activity.kind === "make" ? "working" : "resting"), () => exec({ type: "halt-activity" })));
     else {
       if (nearTo(14, 3)) acts.push(btn("Work a shift (2 h)", () => exec({ type: "work" })));
@@ -690,6 +696,12 @@ export default function App() {
       if (p.map === HOLT_MAP && Math.abs(p.x - HOLT_GATE[0]) <= 1 && Math.abs(p.y - HOLT_GATE[1]) <= 1) acts.push(btn("Walk back to Hollin (1 h)", () => exec({ type: "walk", to: "hollin" }), "walkhome"));
       acts.push(btn("Gather tinder", () => setTarget(target === "forage" ? null : "forage"), "forage", target === "forage"));
       acts.push(btn("Rest", () => exec({ type: "rest" })));
+      if (p.map === MAP_ID && !p.away) {
+        acts.push(btn("Live plainly until market day", () => exec({ type: "leap", to: "market" }), "leapm"));
+        acts.push(btn("… for a week", () => exec({ type: "leap", to: "week" }), "leapw"));
+        acts.push(btn("… until the next festival", () => exec({ type: "leap", to: "festival" }), "leapf"));
+        acts.push(btn("… until the season turns", () => exec({ type: "leap", to: "season" }), "leaps"));
+      }
       for (const g of GOODS) if (g.food && (p.inv[g.id] ?? 0) > 0) acts.push(btn("Eat " + g.name, () => exec({ type: "eat", what: g.id }), "eat" + g.id));
       if (nearTo(16, 9)) acts.push(btn(stall ? "Close stall" : "Trade at the stall", () => setStall(!stall), "stall", stall));
     }

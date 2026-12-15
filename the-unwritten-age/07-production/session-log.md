@@ -73,3 +73,4 @@
 - 2026-12-15: the quick start, eight questions about the childhood before Hollin (DEC-0061). 125 game tests pass; fourteen sandbox checks pass (Chromium only). Card 455 KB.
 - 2026-12-15: the Holt, a wood with a grey wolf; beasts as species; slipping past (DEC-0062). 130 game tests pass; fifteen sandbox checks pass (Chromium only). Card 470 KB.
 - 2026-12-15: the thief in the night and talking a person down (DEC-0063). 135 game tests pass; sixteen sandbox checks pass (Chromium only). Card 488 KB.
+- 2026-12-15: the leap (live plainly until a date, stopping for anything that matters), a mended bellows that holds, the harvest called on the first of Mast (DEC-0064). 140 game tests pass; seventeen sandbox checks pass (Chromium only). Card 496 KB.
