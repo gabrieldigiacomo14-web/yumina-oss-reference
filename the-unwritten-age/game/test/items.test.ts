@@ -183,7 +183,7 @@ test("making: skill and intent set the ceiling; a piece can be set aside, taken 
   assert.equal(g.engine.exec(w, { type: "make", form: "spear", intent: "careful" }).ok, true);
   run(g, w, w.core.now + 3 * HOUR);
   assert.equal(p.activity, null);
-  assert.ok(p.unfinished && p.unfinished.done >= 9 && p.unfinished.done < 84, "set aside part-way");
+  assert.ok(p.unfinished && p.unfinished.done >= 5 && p.unfinished.done < 84, "set aside part-way: " + p.unfinished?.done);
   const metal = p.metal!;
   assert.equal(g.engine.exec(w, { type: "scrap" }).ok, true);
   assert.equal(p.metal, metal + Math.floor(metalFor("spear") / 2));

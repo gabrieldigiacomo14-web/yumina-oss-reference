@@ -108,7 +108,7 @@ Real progress is slower than the table, because full challenge is hard to find a
 | Factor | Rule |
 |---|---|
 | **challenge%** | d = task difficulty − skill. d below −30: **0** (trivial, nothing learned). −30 to −16: 25. −15 to −6: 60. −5 to +15: 100. +16 to +30: 60. Above +30: 25. A *certain* outcome (no draw) always gives 0 |
-| **day%** | Two counters reset at the character's sleep. s = parts today in this skill: 1–12 → 100, 13–24 → 50, 25–36 → 25, beyond → 0. t = learning parts today in all skills: up to capacity (36 + Memory/10) → 100, the next 24 → 50, beyond → 25. day% = the lower of the two |
+| **day%** | Two counters reset at the character's sleep (four hours of it, at least twelve hours after the last reset: DEC-0040). s = parts today in this skill: 1–12 → 100, 13–24 → 50, 25–36 → 25, beyond → 0. t = learning parts today in all skills: up to capacity (36 + Memory/10) → 100, the next 24 → 50, beyond → 25. day% = the lower of the two |
 | **teacher** | A teacher whose skill is at least 10 above the learner adds 20 + teacher's Teaching / 2 (20 to 70). A text adds its clarity (0 to 30) |
 | **tool** | Poor −20, standard 0, fine +10, superb +20 (SYS-ITEMS quality) |
 | **talent** | 15 × affinity, affinity −2 to +3 (§6) |
@@ -161,7 +161,7 @@ At birth every character receives an **affinity** from −2 to +3 for each of th
 | Need | Range | Change | Thresholds |
 |---|---|---|---|
 | Nourishment | 0–100 | −1 per 2 parts awake, −1 per 6 parts asleep (about −56 a day). Snack +15, plain meal +30, good meal +40 | Below 30 *hungry* (learning ×75%, stamina recovery halved). Below 10 *starving* (condition; physical checks −10; interrupts activities). At 0 the *wasting* condition deepens weekly and ends in death in about three weeks |
-| Fatigue | 0–100 (stored in tenths) | Per part: light 0.3, work or study 0.7, heavy labour, training or combat 1.3. Sleep −2.0 per part | 60, 80, 95 as in §4; at 100 the character collapses into sleep |
+| Fatigue | 0–100 (whole points; the rates below are met per thirty-minute activity part, DEC-0040) | Per part: light 0.3, work or study 0.7, heavy labour, training or combat 1.3. Sleep −2.0 per part | 60, 80, 95 as in §4; at 100 the character collapses into sleep |
 | Warmth | felt temperature | Clothing, shelter, fire, weather (SYS-ITEMS §6) | *Chilled* and *overheated* conditions |
 | Spirits | 0–100 | Drifts 1 a day toward 50. Raised by good food, company, festivals, rest days, music, great successes, a comfortable home. Lowered by hunger, cold, pain, grief, three days without company, ten days without a rest day, acting against a named trait | 70 or more: learning +10%, social checks +5. Below 30: learning −25%, Resolve −10. Below 10: *despondent* (activities may be interrupted) |
 

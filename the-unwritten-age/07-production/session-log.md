@@ -52,3 +52,4 @@
 - The player falls sick and can die of it by the same rates as everyone; healers treat sickness (DEC-0038). 72 tests pass.
 - P1 step 6 in part: the Borrowing exchange and a taught Flow technique. 40 tests pass (15 engine, 25 game).
 - Theft with witnesses, the stall keeper as a third office, the reckoning (pay, deny, fight), fights with people who yield, and two combat rules (head blows stun, pain downs) found by measurement (DEC-0039). 78 tests pass (16 engine, 62 game); nine sandbox checks pass. Card rebuilt (290 KB).
+- Sleep ends the learning day; waking hours tire; collapse at the end of endurance (DEC-0040). 80 tests pass (16 engine, 64 game); nine sandbox checks pass. Card rebuilt (292 KB).

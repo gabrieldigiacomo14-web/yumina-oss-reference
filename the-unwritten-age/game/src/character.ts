@@ -11,7 +11,7 @@ export interface Learner {
   /** learning units banked toward the next point of each skill */
   lu: Record<string, number>;
   /** today's learning, in hundredths of a part */
-  learnDay?: { day: number; total: number; by: Record<string, number> };
+  learnDay?: LearnDay;
   fatigue: number;
   nourish: number;
   spirits: number;
@@ -69,6 +69,43 @@ function stepPct(parts100: number, full: number, half: number, quarter: number):
   return 0;
 }
 
+/**
+ * The character's own day, from sleep to sleep (character-progression.md §5): what has been
+ * practised since the last real sleep, and how much sleep has been had since then.
+ */
+export interface LearnDay {
+  /** the calendar day it began, for display only */
+  day: number;
+  total: number;
+  by: Record<string, number>;
+  /** when it began */
+  since?: number;
+  /** minutes slept since it began, counted only once eight hours into it */
+  slept?: number;
+}
+
+/** Four hours of sleep, at least twelve hours after the last such reset, begin a new learning day. */
+export const SLEEP_RESET_MINUTES = 240;
+export const LEARN_DAY_MIN = 12 * 36000;
+
+/** Whether sleeping now would count toward a new learning day: people sleep on until they have had it. */
+export function sleepOwed(w: World, p: Learner): boolean {
+  const d = p.learnDay;
+  return !!d && d.total > 0 && w.core.now - (d.since ?? 0) >= 8 * 36000;
+}
+
+/** Count sleep toward the next learning day. Returns true if a new one began. */
+export function slept(w: World, p: Learner, minutes: number): boolean {
+  const d = p.learnDay;
+  if (!d) return false;
+  const since = d.since ?? 0;
+  if (w.core.now - since < 8 * 36000) return false;
+  d.slept = (d.slept ?? 0) + minutes;
+  if (d.slept < SLEEP_RESET_MINUTES || w.core.now - since < LEARN_DAY_MIN) return false;
+  p.learnDay = { day: Math.floor(w.core.now / DAY), total: 0, by: {}, since: w.core.now, slept: 0 };
+  return true;
+}
+
 /** Learning falls off within a day: per skill after 12 parts, overall after the daily capacity. */
 export function dayPct(p: Learner, skill: string): number {
   const d = p.learnDay;
@@ -101,7 +138,7 @@ export interface LearnOpts {
 /** Bank learning units for a part of practice. Returns the units gained. */
 export function learn(w: World, p: Learner, skill: string, o: LearnOpts = {}): number {
   const day = Math.floor(w.core.now / DAY);
-  if (!p.learnDay || p.learnDay.day !== day) p.learnDay = { day, total: 0, by: {} };
+  if (!p.learnDay) p.learnDay = { day, total: 0, by: {}, since: w.core.now, slept: 0 };
   const parts = o.parts100 ?? 100;
   const v = p.skills[skill] ?? 0;
   const difficulty = o.difficulty ?? Math.min(v, 40);
@@ -124,7 +161,7 @@ export function learn(w: World, p: Learner, skill: string, o: LearnOpts = {}): n
 }
 
 /** Needs change once a game minute. `asleep` slows hunger. Returns a condition that began, if any. */
-export function needsMinute(w: World, p: Learner, minuteIndex: number, asleep: boolean): string | null {
+export function needsMinute(w: World, p: Learner, minuteIndex: number, asleep: boolean, resting: boolean = asleep): string | null {
   let began: string | null = null;
   if (minuteIndex % (asleep ? 60 : 20) === 0 && p.nourish > 0) {
     p.nourish--;
@@ -133,8 +170,8 @@ export function needsMinute(w: World, p: Learner, minuteIndex: number, asleep: b
   }
   // Spirits: hunger wears them down; otherwise they drift one point a day toward 50.
   if ((p.nourish < 30 || (p.cold ?? 0) >= 40 || p.sick) && minuteIndex % 120 === 0 && p.spirits > 0) p.spirits--;
-  // Sickness wears at the body: tiredness creeps up unless lying still.
-  if (p.sick && !asleep && minuteIndex % 30 === 0) p.fatigue = Math.min(100, p.fatigue + 1);
+  // Being awake tires (0.3 a ten-minute part); sickness wears at the body faster. Lying still costs nothing.
+  if (!resting && minuteIndex % (p.sick ? 30 : 33) === 0) p.fatigue = Math.min(100, p.fatigue + 1);
   else if (minuteIndex % 1440 === 0 && p.spirits !== 50) p.spirits += p.spirits < 50 ? 1 : -1;
   return began;
 }

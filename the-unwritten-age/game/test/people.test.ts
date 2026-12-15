@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { advanceExactly } from "../../uwe/src/engine.ts";
 import { createGame, newWorld, player } from "../src/rules.ts";
 import { answer, deed, LOAN, requestOdds, standing, topicsFor } from "../src/people.ts";
 import { hashState } from "../../uwe/src/hash.ts";
@@ -108,7 +109,7 @@ test("an unpaid debt falls due and is remembered", () => {
   const { g, w, p } = setup(5);
   const dorn = w.ents.dorn as any;
   p.debts = [{ to: "dorn", amount: 24, due: w.core.now + 2 * 864000 }];
-  g.engine.advanceTo(w, w.core.now + 3 * 864000);
+  advanceExactly(g.engine, w, w.core.now + 3 * 864000);
   assert.equal(p.debts.length, 0);
   assert.ok(dorn.rel.trust <= -20);
   assert.ok(dorn.mem.some((m: any) => m.deed === "defaulted"));

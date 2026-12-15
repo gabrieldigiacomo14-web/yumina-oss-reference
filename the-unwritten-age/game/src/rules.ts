@@ -32,7 +32,8 @@ import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
 import type { Person } from "./people.ts";
-import { airOffset, attrMod, bodyPenalty, coldStep, DEFAULT_ATTRS, eat, learn, needsMinute } from "./character.ts";
+import type { LearnDay } from "./character.ts";
+import { airOffset, attrMod, bodyPenalty, coldStep, DEFAULT_ATTRS, eat, learn, needsMinute, sleepOwed, slept } from "./character.ts";
 
 export const START_YEAR = 812;
 export const START_TICK = 6 * HOUR; // the first morning, at dawn
@@ -43,7 +44,7 @@ export interface Player extends Actor {
   attrs: Record<string, number>;
   skills: Record<string, number>;
   lu: Record<string, number>;
-  learnDay?: { day: number; total: number; by: Record<string, number> };
+  learnDay?: LearnDay;
   nourish: number;
   spirits: number;
   mana: number;
@@ -222,6 +223,7 @@ export function upgrade(w: World): World {
     }
   }
   if (p && !p.facts) p.facts = startingFacts(w.core.now);
+  if (p && p.learnDay && p.learnDay.since === undefined) p.learnDay = { day: Math.floor(w.core.now / DAY), total: 0, by: {}, since: w.core.now, slept: 0 };
   const r = w.regions[REGION_ID_] as any;
   if (r && r.com && !r.com.offices) r.com.offices = newOffices();
   if (r && r.com && r.com.offices && !r.com.offices.stall) {
@@ -442,8 +444,10 @@ export function createGame(): Game {
     } else if (act.kind === "rest") {
       const bed = near(p, 7, 18, 1);
       p.fatigue = Math.max(0, p.fatigue - (bed ? 6 : 3));
+      // Sleep, not the calendar, ends the character's learning day.
+      if (slept(w, p, 30)) say(w, "You have slept properly. Your head is clear for new work.");
       if (!((p.strain ?? 0) > 0)) p.mana = Math.min(manaCap(p), p.mana + 3);
-      if (p.fatigue === 0 && p.mana >= manaCap(p)) {
+      if (p.fatigue === 0 && p.mana >= manaCap(p) && !sleepOwed(w, p)) {
         p.activity = null;
         say(w, "You are rested.");
         return ctx.halt("activity-ended");
@@ -1173,7 +1177,15 @@ export function createGame(): Game {
       if (index % (resting ? 5 : 20) === 0) p.strain!--;
       if (p.strain === 0) say(w, "The hollow ache behind your breastbone is gone. Your reserve begins to fill again.");
     } else if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && (p.act.k === "cast" || p.act.k === "working"))) p.mana++;
-    const began = needsMinute(w, p, index, !!p.activity && p.activity.kind === "rest" && near(p, 7, 18, 1));
+    const began = needsMinute(w, p, index, resting && near(p, 7, 18, 1), resting);
+    // Past all endurance the body takes its sleep where it stands (character-progression.md §4).
+    if (p.fatigue >= 100 && !resting && !p.fight && !p.pending && (!p.act || p.act.k === "move" || p.act.k === "idle")) {
+      p.path = [];
+      p.activity = { kind: "rest", parts: 16, done: 0 };
+      say(w, "You cannot keep your eyes open. You go down where you stand and sleep like the dead.");
+      space.begin(w, p, "rest", 30 * MINUTE);
+      return void ctx.halt("collapsed");
+    }
     // Warmth, every ten minutes: the air where you stand, what you wear, and how wet it is.
     if (index % 10 === 0 && p.pending !== "dead") {
       const m = map(w);

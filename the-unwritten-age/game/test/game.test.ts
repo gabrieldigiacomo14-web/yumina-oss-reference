@@ -261,13 +261,16 @@ test("a Borrowing: a skill held for a day, no learning from it, and a price when
   assert.equal(p.skills.smithing, raw);
   // A day later it ends: the skill is gone and the hand is dulled for three days.
   const fatigue = p.fatigue;
-  g.engine.advanceTo(w, w.core.now + 864000);
+  // (a day and more awake: the character drops asleep on their feet at some point, and the clock runs on)
+  advanceExactly(g.engine, w, w.core.now + 864000);
   assert.equal(c.state, "settled");
   assert.equal(skillOf(p, "smithing"), raw - 8);
   assert.ok(p.fatigue >= Math.min(100, fatigue) || p.fatigue >= 20);
-  g.engine.advanceTo(w, w.core.now + 3 * 864000 + 10);
+  advanceExactly(g.engine, w, w.core.now + 3 * 864000 + 10);
   assert.equal(skillOf(p, "smithing"), raw);
   // Borrowing again from the same future is dearer.
+  if (p.activity) g.engine.exec(w, { type: "halt-activity" }); // woken, if asleep where they fell
+  advanceExactly(g.engine, w, w.core.now + 600);
   p.x = 26; p.y = 6; p.path = [];
   const r2 = g.engine.exec(w, { type: "ask-stone", form: "borrowing" });
   assert.equal(r2.ok, true, String(r2.error));
