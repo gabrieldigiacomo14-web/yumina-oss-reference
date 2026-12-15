@@ -11,6 +11,7 @@ import { attrMod } from "./character.ts";
 import { GOODS, money, PENNY, price, scarcity, region } from "./market.ts";
 import { recentNews } from "./region.ts";
 import { learnFact } from "./knowledge.ts";
+import { hopeOf } from "./folk.ts";
 
 export interface Rel {
   /** familiarity 0–100; the rest −100…100 */
@@ -37,6 +38,10 @@ export interface Person extends Actor {
   born?: number;
   sick?: boolean;
   dead?: boolean;
+  /** for people promoted from a household: which one, and which member (folk.ts) */
+  hh?: string;
+  serial?: number;
+  trade?: string;
   traits: Record<string, number>;
   goal: string;
   rel: Rel;
@@ -67,6 +72,26 @@ export const DEEDS: Record<string, { text: string; weight: number; d: Partial<Re
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/**
+ * What is said of the player in the valley: the weighty deeds people remember, once they are
+ * two days old and have had time to be told. No hidden number is kept: it is counted from memories.
+ */
+export function repute(w: World): { score: number; said: string | null } {
+  let score = 0;
+  let best: Memory | null = null;
+  for (const id in w.ents) {
+    const n = w.ents[id] as unknown as Person;
+    if (n.kind !== "npc" || !n.mem) continue;
+    for (const m of n.mem) {
+      if (m.weight < 5 || w.core.now - m.t < 2 * DAY) continue;
+      const d = DEEDS[m.deed].d;
+      score += Math.sign((d.trust ?? 0) + (d.resp ?? 0) + (d.aff ?? 0)) * m.weight;
+      if (!best || m.weight > best.weight || (m.weight === best.weight && m.t > best.t)) best = m;
+    }
+  }
+  return { score: clamp(score, -60, 60), said: best ? DEEDS[best.deed].text : null };
+}
 
 /** Record a deed: the relationship moves now and the memory stays. Returns false if it did not count. */
 export function deed(w: World, n: Person, kind: string, oncePerDay: boolean = false): boolean {
@@ -187,7 +212,10 @@ export function answer(w: World, n: Person, topic: string): string {
     const news = com ? recentNews(com, Math.floor(w.core.now / DAY)) : [];
     return news.length ? `${n.name} tells you what is being said. ${news.join(" ")}` : `"Nothing worth the telling," says ${n.name}. "And long may it stay so."`;
   }
-  if (topic === "hopes") return n.rel.fam < 8 ? `${n.name} looks you over. "That's my own affair, till I know you better."` : `${n.name} thinks. "${n.goal}"`;
+  if (topic === "hopes") {
+    const goal = n.hh !== undefined ? hopeOf(w, region(w).com, n as any, Math.floor(w.core.now / DAY)) : n.goal;
+    return n.rel.fam < 8 ? `${n.name} looks you over. "That's my own affair, till I know you better."` : `${n.name} thinks. "${goal}"`;
+  }
   if (topic === "prices") {
     const day = Math.floor(w.core.now / DAY);
     let dear = GOODS[0], cheap = GOODS[0];
@@ -253,6 +281,15 @@ export function installPeople(engine: Engine, space: Space) {
     apply: (w, c) => {
       const p = P(w);
       const n = who(w, c.npc)!;
+      if (n.mem.length === 0) {
+        // A stranger has still heard what is said of you, and meets you with it.
+        const rep = repute(w);
+        if (rep.score !== 0) {
+          n.rel.trust = clamp(n.rel.trust + Math.trunc(rep.score / 6), -100, 100);
+          n.rel.resp = clamp(n.rel.resp + Math.trunc(rep.score / 8), -100, 100);
+          say(w, `${n.name} has heard of you: that ${rep.said}.`);
+        }
+      }
       deed(w, n, n.mem.length === 0 ? "met" : "talked", n.mem.length > 0);
       const text = answer(w, n, c.topic);
       say(w, text);

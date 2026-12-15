@@ -161,12 +161,12 @@ test("the named are mortal too: sickness keeps them abed and shuts the forge; de
   // News is made from the chronicle.
   region(w).com!.chron.push({ day: Math.floor(w.core.now / DAY), text: "Dorn the smith died of a sickness." });
   assert.ok(answer(w, mira, "news").includes("Dorn the smith died"));
-  // And over a long run the daily draw does reach the named: somebody takes a fever in two years.
+  // And over a long run the daily draw does reach the named: somebody takes a fever within a year or three.
   let fevers = 0;
   for (let seed = 1; seed <= 3 && fevers === 0; seed++) {
     const w2 = newWorld(seed);
     player(w2).pending = "dead"; // nobody playing: the valley on its own
-    run(createGame(), w2, 720 * DAY);
+    run(createGame(), w2, 360 * DAY);
     for (const id of ["dorn", "mira", "wynn"]) if ((w2.ents[id] as any).sick || (w2.ents[id] as any).dead) fevers++;
     fevers += region(w2).com!.chron.filter((e) => /taken to bed|up and about/.test(e.text)).length;
   }

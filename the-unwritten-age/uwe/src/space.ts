@@ -202,7 +202,12 @@ export class Space {
     this.onReady(w, a, ctx);
   }
 
-  /** A* on the grid. Returns cell indices after the start, or null when there is no way. */
+  /**
+   * A* on the grid. Returns cell indices after the start, or null when there is no way.
+   * A tile someone stands on is not a wall but a wait: it costs OCCUPIED extra, so a route goes
+   * round a person when there is room and through the doorway they block when there is not
+   * (the walker then waits at it). A goal shut off by walls alone is the only failure.
+   */
   findPath(w: World, mapId: string, sx: number, sy: number, tx: number, ty: number, limit: number = 4000): number[] | null {
     const m = this.map(w, mapId);
     const W = m.w;
@@ -210,8 +215,6 @@ export class Space {
     const goal = ty * W + tx;
     if (start === goal) return [];
     if (this.cost(m, tx, ty) === 0) return null;
-    // Whatever stands in the way now is walked around; the goal itself may be occupied
-    // (the walker then stops beside it).
     const taken = new Set<number>();
     for (const id in w.ents) {
       const e = w.ents[id] as Actor;
@@ -221,13 +224,16 @@ export class Space {
     taken.delete(goal);
     const g = new Map<number, number>([[start, 0]]);
     const from = new Map<number, number>();
-    const open: [number, number, number][] = [[0, 0, start]]; // [f, order, cell]
+    const closed = new Set<number>();
+    const heap = new MinHeap();
+    heap.push(0, 0, start);
     let order = 1;
     let seen = 0;
-    while (open.length && seen++ < limit) {
-      let bi = 0;
-      for (let i = 1; i < open.length; i++) if (open[i][0] < open[bi][0] || (open[i][0] === open[bi][0] && open[i][1] < open[bi][1])) bi = i;
-      const cur = open.splice(bi, 1)[0][2];
+    while (heap.size && seen < limit) {
+      const cur = heap.pop();
+      if (closed.has(cur)) continue;
+      closed.add(cur);
+      seen++;
       if (cur === goal) {
         const out: number[] = [];
         for (let c = goal; c !== start; c = from.get(c) as number) out.push(c);
@@ -239,20 +245,73 @@ export class Space {
         const x = cx + dx;
         const y = cy + dy;
         if (x < 0 || y < 0 || x >= W || y >= m.h) continue;
-        const cost = this.cost(m, x, y);
-        if (cost === 0 || taken.has(y * W + x)) continue;
-        if (dx !== 0 && dy !== 0 && (this.cost(m, cx + dx, cy) === 0 || this.cost(m, cx, cy + dy) === 0)) continue;
-        const ng = (g.get(cur) as number) + (dx !== 0 && dy !== 0 ? Math.floor((cost * 7) / 5) : cost);
         const n = y * W + x;
+        const cost = this.cost(m, x, y);
+        if (cost === 0 || closed.has(n)) continue;
+        if (dx !== 0 && dy !== 0 && (this.cost(m, cx + dx, cy) === 0 || this.cost(m, cx, cy + dy) === 0)) continue;
+        const ng = (g.get(cur) as number) + (dx !== 0 && dy !== 0 ? Math.floor((cost * 7) / 5) : cost) + (taken.has(n) ? OCCUPIED : 0);
         if (g.has(n) && (g.get(n) as number) <= ng) continue;
         g.set(n, ng);
         from.set(n, cur);
         const hx = Math.abs(tx - x);
         const hy = Math.abs(ty - y);
-        open.push([ng + 5 * Math.max(hx, hy) + 2 * Math.min(hx, hy), order++, n]);
+        heap.push(ng + 5 * Math.max(hx, hy) + 2 * Math.min(hx, hy), order++, n);
       }
     }
     return null;
+  }
+}
+
+/** Extra route cost of a tile someone is standing on: about four steps' worth. */
+export const OCCUPIED = 25;
+
+/** A binary heap ordered by (priority, insertion order): deterministic ties. */
+class MinHeap {
+  private f: number[] = [];
+  private o: number[] = [];
+  private v: number[] = [];
+  get size(): number {
+    return this.v.length;
+  }
+  private less(a: number, b: number): boolean {
+    return this.f[a] < this.f[b] || (this.f[a] === this.f[b] && this.o[a] < this.o[b]);
+  }
+  private swap(a: number, b: number): void {
+    [this.f[a], this.f[b]] = [this.f[b], this.f[a]];
+    [this.o[a], this.o[b]] = [this.o[b], this.o[a]];
+    [this.v[a], this.v[b]] = [this.v[b], this.v[a]];
+  }
+  push(f: number, o: number, v: number): void {
+    this.f.push(f);
+    this.o.push(o);
+    this.v.push(v);
+    let i = this.v.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (!this.less(i, p)) break;
+      this.swap(i, p);
+      i = p;
+    }
+  }
+  pop(): number {
+    const top = this.v[0];
+    const last = this.v.length - 1;
+    this.swap(0, last);
+    this.f.pop();
+    this.o.pop();
+    this.v.pop();
+    let i = 0;
+    for (;;) {
+      const l = 2 * i + 1;
+      const r = l + 1;
+      let s = i;
+      if (l < this.v.length && this.less(l, s)) s = l;
+      if (r < this.v.length && this.less(r, s)) s = r;
+      if (s === i) break;
+      this.swap(i, s);
+      i = s;
+    }
+    return top;
   }
 }
 

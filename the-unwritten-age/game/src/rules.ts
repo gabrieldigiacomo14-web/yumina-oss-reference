@@ -25,6 +25,7 @@ import type { Fact } from "./knowledge.ts";
 import { delivered, overdraw, planWorking, REFINE_AFTER, tendency, VERBS, WORK_FORMS } from "./magic.ts";
 import type { Overdraw, WorkForm, WorkingPlan, WorkVerb } from "./magic.ts";
 import { canFight, harm, testResolve } from "./combat.ts";
+import { folkOf } from "./folk.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
@@ -190,6 +191,16 @@ export function castPlan(w: World, verb: WorkVerb, form: WorkForm, n: number, x:
   return { ...plan, mult: t.mult, why: t.why, known: knowsWorking(p, plan.key), odds: odds(w, spec), over: overdraw(p.mana, plan.cost, p.strain ?? 0), dist };
 }
 
+/** Put the housed households' people on the map (SYS-SIM §3, promotion). */
+function addFolk(w: World): void {
+  const com = (w.regions[REGION_ID_] as any).com;
+  folkOf(w, com, Math.floor(w.core.now / DAY)).forEach((f, i) => {
+    const id = "f" + f.hh.slice(1) + "_" + f.serial;
+    addEnt(w, "npc", { map: MAP_ID, ...f, goal: "", ...personProps(w, id) }, id);
+    schedule(w, w.core.now + 10 + i, "npc.start", id);
+  });
+}
+
 /** Bring a world saved by an earlier build up to this one. Changes nothing in a current save. */
 export function upgrade(w: World): World {
   const p = w.ents.player as Player | undefined;
@@ -274,20 +285,59 @@ export function createGame(): Game {
     const def = NPCS.find((n) => n.id === a.id);
     const n = ((a.n as number) ?? 0) + 1;
     a.n = n;
-    if (def) {
-      const [tx, ty] = def.schedule[a.sick ? "night" : calendar(w.core.now).slot]; // the sick keep to their beds
-      if (!near(a, tx, ty, 0)) {
-        const path = space.findPath(w, a.map, a.x, a.y, tx, ty);
-        if (path && path.length) {
-          a.path = path.slice(0, 12);
-          const c = a.path[0];
-          const m = map(w);
-          if (space.canStep(w, a, (c % m.w) - a.x, Math.floor(c / m.w) - a.y) === null) return space.next(w, a, ctx);
-          a.path = [];
-        }
-      }
+    const sched = (a.sched as Record<string, [number, number]> | undefined) ?? def?.schedule;
+    const jitter = (span: number) => worldDraw(w, span, "idle", a.id, n);
+    // Once where they mean to be, people have nothing to decide until the part of the day changes.
+    const settle = () => {
+      let h = Math.floor((w.core.now % DAY) / HOUR);
+      const slot = calendar(w.core.now).slot;
+      let hours = 0;
+      do {
+        h = (h + 1) % 24;
+        hours++;
+      } while (calendar(h * HOUR).slot === slot && hours < 24);
+      space.begin(w, a, "idle", hours * HOUR - (w.core.now % HOUR) + jitter(20 * MINUTE));
+    };
+    if (!sched) return settle();
+    const [tx, ty] = sched[a.sick ? "night" : calendar(w.core.now).slot]; // the sick keep to their beds
+    a.waiting = false;
+    if (near(a, tx, ty, 0)) {
+      a.waits = 0;
+      return settle();
     }
-    space.begin(w, a, "idle", 30 * SECOND + worldDraw(w, 60 * SECOND, "idle", a.id, n));
+    const path = space.findPath(w, a.map, a.x, a.y, tx, ty);
+    if (path && path.length) {
+      const c = path[0];
+      const m = map(w);
+      const dx = (c % m.w) - a.x, dy = Math.floor(c / m.w) - a.y;
+      // Two people waiting on each other in a doorway squeeze past: they change places.
+      const o = space.occupant(w, a.map, a.x + dx, a.y + dy) as any;
+      if (o && o.kind === "npc" && o.waiting && !o.dead) {
+        [o.x, o.y, a.x, a.y] = [a.x, a.y, o.x, o.y];
+        o.waiting = false;
+        a.waiting = false;
+        a.path = path.slice(1);
+        return space.next(w, a, ctx);
+      }
+      if (space.canStep(w, a, dx, dy) === null) {
+        a.waiting = false;
+        a.path = path;
+        return space.next(w, a, ctx);
+      }
+      // Someone is standing on the very spot: beside it will do.
+      if (path.length === 1) return settle();
+    }
+    // The way is shut or crowded for now: wait a little and look again.
+    a.path = [];
+    // Twice turned back and the place is full: stay where you are until the day moves on.
+    a.waits = ((a.waits as number) ?? 0) + 1;
+    if ((a.waits as number) > 2) {
+      a.waits = 0;
+      a.waiting = false;
+      return settle();
+    }
+    a.waiting = true;
+    space.begin(w, a, "idle", 3 * MINUTE + jitter(3 * MINUTE));
   };
   engine.on("npc.start", (w, id: string, ctx) => space.next(w, w.ents[id] as Actor, ctx));
 
@@ -580,6 +630,19 @@ export function createGame(): Game {
     const mira = w.ents.mira as unknown as Person | undefined;
     const healer = !!mira && !mira.dead && !mira.sick;
     healthDay(w, com, day, scarcity(GOOD.bread, r.stock.bread), healer);
+    // People on the map who belong to a household are that household's members: its sickness and its deaths are theirs.
+    for (const id in w.ents) {
+      const f = w.ents[id] as unknown as Person;
+      if (f.kind !== "npc" || f.hh === undefined || f.dead) continue;
+      const h = com.hh.find((x) => x.id === f.hh);
+      if (!h || !h.k.includes(f.serial!)) {
+        f.dead = true;
+        f.sick = false;
+        f.solid = false;
+        f.path = [];
+        if (f.rel.fam > 0) say(w, `Word goes round at first light: ${f.name}, whom you knew, has died.`);
+      } else f.sick = h.s.includes(f.serial!);
+    }
     // The named are exactly as mortal as the unnamed (DEC-0019 rule 1): the same rates, the same kind of draw.
     for (const def of NPCS) {
       const n = w.ents[def.id] as unknown as Person | undefined;
@@ -1116,6 +1179,7 @@ export function newWorld(seed: number): World {
   w.regions[REGION_ID_] = newRegion(0);
   (w.regions[REGION_ID_] as any).com = newCommunity(w, REGION_ID_);
   schedule(w, DAY + 6 * HOUR, "dawn", "world");
+  addFolk(w);
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
   say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;
