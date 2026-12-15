@@ -10,6 +10,7 @@ import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
 import { BELLOWS, createGame, emberCost, manaCap, MAP_ID, newWorld, odds, player, skillOf, START_YEAR, unlikelihood } from "./rules.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
+import { woundsText } from "./encounter.ts";
 import { GOOD, GOODS, isMarketDay, money, quote } from "./market.ts";
 
 declare const React: any;
@@ -109,6 +110,15 @@ export default function App() {
     refresh();
     return r;
   }
+  function restart() {
+    const s = ref.current;
+    s.w = newWorld(fnv1a(String(s.api.sessionId || "local") + ":" + s.w.core.done));
+    s.clock = s.w.core.now;
+    s.last = {};
+    s.dirty = true;
+    save(true);
+    refresh();
+  }
   function setModeBoth(m: string) {
     if (ref.current) ref.current.mode = m;
     setMode(m);
@@ -127,7 +137,10 @@ export default function App() {
       const dt = Math.min(100, now - last);
       last = now;
       const p = player(s.w);
-      if (s.mode !== "stop" && !document.hidden) {
+      // The world never moves while a decision is waiting for the player (DEC-0005), whatever the mode,
+      // including straight after loading a game saved in the middle of a choice.
+      const waiting = !!p.pending && !p.act;
+      if (s.mode !== "stop" && !waiting && !document.hidden) {
         const speed = p.activity ? FAST_SPEED : LIVE_SPEED;
         s.clock = Math.max(s.clock, s.w.core.now) + (dt / 1000) * speed * 10;
         const r = s.game.engine.advanceTo(s.w, Math.floor(s.clock), 20000);
@@ -198,7 +211,35 @@ export default function App() {
   const pct = (o: number[]) => `great ${o[4]}% · success ${o[3]}% · partial ${o[2]}% · failure ${o[1]}% · disaster ${o[0]}%`;
 
   let panel: any = null;
-  if (offered) {
+  const fv = st.game.fightView(w);
+  if (p.pending === "dead") {
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>You have died</div>
+        <div>Your Thread is cut. The world goes on without you: the forge is lit tomorrow, the market meets on the sixth day.</div>
+        <div style={S.dim}>The platform's own rewind restores an earlier moment, with everything as it was then. Or begin another life.</div>
+        <div style={S.bar}>{btn("Begin another life", () => restart())}</div>
+      </div>
+    );
+  } else if (fv) {
+    const busy = !!p.act;
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>{fv.foeName} · {fv.foeLooks}</div>
+        <div>You: {fv.you}.</div>
+        <div style={S.dim}>If you guard, her strike: {pct(fv.guardOdds)}</div>
+        <div style={S.dim}>If you strike with your knife: {pct(fv.strikeOdds)}</div>
+        <div style={S.dim}>Backing away takes two seconds to get clear of her ground. She will strike as you go.</div>
+        {busy ? <div style={S.hint}>…</div> : (
+          <div style={S.bar}>
+            {btn("Guard", () => exec({ type: "fight", choice: "guard" }))}
+            {btn("Strike", () => exec({ type: "fight", choice: "strike" }))}
+            {btn("Back away", () => exec({ type: "fight", choice: "back" }))}
+          </div>
+        )}
+      </div>
+    );
+  } else if (offered) {
     const d = st.game.contracts.disclose(offered);
     panel = (
       <div style={S.card}>
@@ -256,6 +297,7 @@ export default function App() {
           </div>
         ))}
         <div>Mana {p.mana}/{manaCap(p)} · Fatigue {p.fatigue} · Fed {p.nourish} · Spirits {p.spirits}</div>
+        <div>Body: {p.body ? woundsText(p.body) : "unhurt"}{p.body && p.body.blood < 100 ? ` · blood ${p.body.blood}` : ""}</div>
         <div>Purse {money(p.coins)}</div>
         <div>Carrying: {Object.keys(p.inv).filter((k) => p.inv[k] > 0).map((k) => `${p.inv[k]} ${GOOD[k] ? GOOD[k].name : k}`).join(", ") || "nothing"}</div>
         {p.edge ? <div>Held: +{p.edge.add} to your next {p.edge.skill} attempt</div> : null}
@@ -270,6 +312,7 @@ export default function App() {
   }
 
   const acts: any[] = [];
+  if (!p.pending && !offered && p.body && p.body.bleeding > 0 && !p.activity) acts.push(btn("Bind your wounds", () => exec({ type: "bandage" }), "bandage", true));
   if (!p.pending && !offered) {
     if (p.activity) acts.push(btn("Stop " + (p.activity.kind === "work" ? "working" : "resting"), () => exec({ type: "halt-activity" })));
     else {
@@ -376,6 +419,16 @@ function draw(canvas: any, w: World, t: number, target: string | null) {
     const sx = (ex - ox) * T;
     const sy = (ey - oy) * T;
     if (sx < -T || sy < -T || sx > canvas.width || sy > canvas.height) continue;
+    if (e.kind === "beast") {
+      // Seen only once its signs have been read and it is close.
+      const pl = w.ents.player as any;
+      if (!e.warned || Math.abs(pl.x - e.x) > 6 || Math.abs(pl.y - e.y) > 6 || e.body.dead) continue;
+      g.fillStyle = "#5a3b2a";
+      g.beginPath();
+      g.ellipse(sx + T / 2, sy + T / 2, T * 0.45, T * 0.3, 0, 0, Math.PI * 2);
+      g.fill();
+      continue;
+    }
     if (e.kind === "thing") {
       g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : "#6b5a44";
       g.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);

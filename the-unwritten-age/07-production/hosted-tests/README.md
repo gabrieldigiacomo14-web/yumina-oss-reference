@@ -36,6 +36,10 @@ Total time: about 20 minutes. Write short answers under each test (or just tell 
 2. Tap around the map for a minute. Use Ember Hand next to the fire pit after **Lay tinder**.
 3. **Report:** is movement smooth or jerky? Are the buttons large enough to hit? Does anything fall off the screen edge? Did the page ever reload by itself? Does the game continue correctly after you switch to another app and return?
 
+## A warning for testers
+
+In the reeds at the south-east corner of the map a boar sow guards her young. The game warns you once when you come near ("the mud here is torn up…"). If you go on, she charges, and with the starting knife and no armour the fight usually ends in a grave wound. This is intended. To try the fight panel on purpose: walk in, choose **Guard**, then **Back away** until clear, then press **Bind your wounds**.
+
 ## If something fails
 
 A failure is useful information, not a problem you need to fix. Copy any error text exactly and note at which step it happened.

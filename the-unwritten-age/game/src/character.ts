@@ -22,6 +22,8 @@ export const SKILL_ATTRS: Record<string, [string, string]> = {
   smithing: ["str", "dex"],
   foraging: ["per", "mem"],
   heat: ["ctl", "con"],
+  blades: ["agi", "str"],
+  evasion: ["agi", "per"],
 };
 
 export const DEFAULT_ATTRS: Record<string, number> = { str: 50, agi: 50, dex: 50, end: 50, vit: 50, int: 50, mem: 50, per: 50, con: 50, wil: 50, cap: 50, ctl: 50, rec: 50, sen: 50, res: 50 };

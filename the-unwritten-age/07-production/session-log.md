@@ -39,3 +39,5 @@
 - Reviewed the five agent-written documents against canon: accepted. Month names taken into the game.
 - Wrote the remaining world and systems documents (four world, eight systems). Decisions DEC-0023 to DEC-0031. Closed Q-0005, Q-0006, Q-0017.
 - No subagents used. Next: `07-production/continuation-plan.md` (engine follow-ups, then P1).
+- P1 begun in `game/`: learning formula and needs (step 1), farthing money and a ten-good market with stock-based prices and the daily regional event (step 3), combat rules calibrated over 1,000 fights and one opponent on the map with the encounter clock (step 5). 31 tests pass (15 engine, 16 game); three sandbox checks pass. The first calibration showed the drafted combat numbers killed or downed a novice in 97% of fights; retuned and the document corrected.
+- Fixed: the clock now never advances while a decision is pending, including straight after loading a game saved mid-choice.

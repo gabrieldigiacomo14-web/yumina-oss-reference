@@ -86,7 +86,7 @@ export const NPCS: NpcDef[] = [
   { id: "wynn", name: "Wynn, the miller's girl", x: 5, y: 9, line: "Wynn grins. \"Bet you can't light the old ring without a flint.\"", schedule: { dawn: [3, 3], morning: [9, 9], midday: [18, 8], afternoon: [9, 13], evening: [3, 3], night: [3, 3] } },
 ];
 
-export const SKILL_NAMES: Record<string, string> = { smithing: "Smithing", foraging: "Foraging", heat: "Heat (principle)" };
+export const SKILL_NAMES: Record<string, string> = { smithing: "Smithing", foraging: "Foraging", heat: "Heat (principle)", blades: "Blades", evasion: "Evasion" };
 export const RANKS = ["Untrained", "Novice", "Apprentice", "Practitioner", "Expert", "Master", "Grandmaster"];
 export function rankOf(v: number): string {
   return RANKS[v < 10 ? 0 : v < 25 ? 1 : v < 40 ? 2 : v < 55 ? 3 : v < 70 ? 4 : v < 85 ? 5 : 6];

@@ -1,0 +1,261 @@
+// The encounter clock on the map (DEC-0007; 04-systems/combat-and-interaction.md §1).
+// No rounds: each side acts when its own action ends; the clock stops for the player's
+// choice whenever the character is ready. P1 scope: one opponent, fought at arm's length.
+import type { Engine, Ctx } from "../../uwe/src/engine.ts";
+import { schedule } from "../../uwe/src/engine.ts";
+import type { Space, Actor } from "../../uwe/src/space.ts";
+import { logEvent, MINUTE } from "../../uwe/src/world.ts";
+import type { World } from "../../uwe/src/world.ts";
+import { bleed, canFight, fenBoarSow, fighter, strike, strikeOdds, testResolve } from "./combat.ts";
+import type { Fighter, Weapon } from "./combat.ts";
+import { attrMod, learn } from "./character.ts";
+
+export const HEDGE_KNIFE: Weapon = { name: "hedge-knife", force: 8, type: "cut", ticks: 12 };
+export const WOOL = { cut: 1, pierce: 0, crush: 1 };
+
+export interface FightState {
+  foe: string;
+  /** the foe opens with a charge */
+  first: boolean;
+  /** tick at which the player began backing away, or −1 */
+  backing: number;
+}
+
+interface Combatant extends Actor {
+  body: Fighter;
+  fight?: FightState | null;
+  pending?: string | null;
+  activity?: unknown;
+  skills: Record<string, number>;
+  attrs: Record<string, number>;
+  name: string;
+}
+
+const say = (w: World, t: string) => logEvent(w, "say", t.charAt(0).toUpperCase() + t.slice(1));
+const near = (a: Actor, b: Actor, r: number) => a.map === b.map && Math.abs(a.x - b.x) <= r && Math.abs(a.y - b.y) <= r;
+const WOUND = ["", "a graze", "a light wound", "a serious wound", "a grave wound", "a mortal wound"];
+
+/** The player's body for fighting, rebuilt from current skills each time it is used. */
+export function playerBody(p: Combatant): Fighter {
+  if (!p.body) p.body = fighter({ id: p.id, name: "You", attack: 0, defence: 0, weapon: HEDGE_KNIFE, cover: WOOL, resolve: 55 });
+  const b = p.body;
+  b.attack = (p.skills.blades ?? 0) + attrMod(p, "blades");
+  b.defence = (p.skills.evasion ?? 0) + attrMod(p, "evasion");
+  b.str = p.attrs.str;
+  b.agi = p.attrs.agi;
+  b.wil = p.attrs.wil;
+  b.vit = p.attrs.vit;
+  return b;
+}
+
+export function woundsText(b: Fighter): string {
+  if (!b.wounds.length) return "unhurt";
+  const worst = b.wounds.reduce((m, x) => Math.max(m, x.severity), 0);
+  return `${b.wounds.length} wound${b.wounds.length > 1 ? "s" : ""}, the worst ${WOUND[worst]}` + (b.bleeding > 0 ? "; bleeding" : "");
+}
+
+/** What the character can see of an opponent: never numbers. */
+export function foeLooks(b: Fighter): string {
+  const worst = b.wounds.reduce((m, x) => Math.max(m, x.severity), 0);
+  return (worst >= 3 ? "badly hurt" : worst >= 2 ? "bleeding" : worst >= 1 ? "scratched" : "unhurt") + (b.morale >= 1 ? ", wavering" : "");
+}
+
+export interface FightView {
+  foeName: string;
+  foeLooks: string;
+  you: string;
+  /** her odds against you if you guard; your odds if you strike */
+  guardOdds: number[];
+  strikeOdds: number[];
+  options: string[];
+}
+
+export function installEncounters(engine: Engine, space: Space, mapId: string) {
+  const P = (w: World) => w.ents.player as unknown as Combatant;
+  const foeOf = (w: World): Combatant | null => {
+    const p = P(w);
+    return p.fight ? ((w.ents[p.fight.foe] as unknown as Combatant) ?? null) : null;
+  };
+  const muddy = (w: World, a: Actor) => {
+    const m = w.maps[mapId] as any;
+    const name = space.terrains[m.tiles[a.y * m.w + a.x]].name;
+    return name === "mud" || name === "reeds" || name === "marsh water";
+  };
+  const speed = (f: Fighter, ticks: number) => Math.max(1, Math.floor((ticks * 100) / (75 + Math.trunc(f.agi / 2))));
+
+  function end(w: World, text: string, ctx: Ctx, reason: string): void {
+    const p = P(w);
+    const foe = foeOf(w);
+    p.fight = null;
+    p.pending = null;
+    if (foe) (foe as any).calmUntil = w.core.now + 30 * MINUTE;
+    say(w, text);
+    ctx.halt("fight-ended", { reason });
+  }
+
+  /** Signs first (DEC-0019 rule 7), then the charge. Called when the player enters a tile. */
+  function onPlayerMoved(w: World, p: Combatant, ctx: Ctx): void {
+    if (p.fight) return;
+    for (const id in w.ents) {
+      const e = w.ents[id] as any;
+      if (e.kind !== "beast" || e.gone || e.body.dead) continue;
+      if (!e.warned && near(p, e, 7)) {
+        e.warned = true;
+        say(w, "The mud here is torn up in long furrows, and a wallow lies wet under the reeds. A sow has young close by. She will not bear anyone nearer.");
+        p.path = [];
+        return void ctx.halt("sign", { kind: "boar-rootings" });
+      }
+      if (near(p, e, 3) && (e.calmUntil ?? 0) <= w.core.now && canFight(e.body)) {
+        p.path = [];
+        p.activity = null;
+        p.fight = { foe: id, first: true, backing: -1 };
+        p.pending = "fight";
+        playerBody(p);
+        e.body.morale = 0;
+        say(w, "The reeds burst apart. The sow comes at you, low and very fast.");
+        schedule(w, w.core.now + 20, "fight.foe", id);
+        return void ctx.halt("fight", { foe: id });
+      }
+    }
+  }
+
+  // The opponent acts when her own action ends, whatever the player is doing.
+  engine.on("fight.foe", (w, id: string, ctx) => {
+    const p = P(w);
+    const foe = w.ents[id] as unknown as Combatant | undefined;
+    if (!foe || !p.fight || p.fight.foe !== id) return;
+    const me = playerBody(p);
+    const her = foe.body;
+    bleed(her, 20);
+    if (!canFight(her)) return end(w, her.dead ? "The sow staggers and falls." : "The sow breaks off and crashes away through the reeds, her young squealing after her.", ctx, "foe-out");
+    if (p.fight.backing >= 0 && w.core.now - p.fight.backing >= 20) return end(w, "You are clear of her ground. She stands over her wallow, watching you go.", ctx, "fled");
+    const r = strike(w, her, me, { poorFooting: muddy(w, p), charging: p.fight.first, attack: p.fight.backing >= 0 ? 8 : 0 });
+    p.fight.first = false;
+    say(w, r.text.replace("You's", "your"));
+    if (me.dead) {
+      p.pending = "dead";
+      p.fight = null;
+      say(w, "The world narrows to reeds and grey sky, and then to nothing.");
+      return void ctx.halt("death");
+    }
+    if (me.down) {
+      me.down = false;
+      p.fight = null;
+      p.pending = null;
+      (foe as any).calmUntil = w.core.now + 30 * MINUTE;
+      say(w, "You go down in the mud. The sow stands over you a long moment, then turns back to her young. You lie there until the sky stops turning.");
+      space.begin(w, p, "stunned", 10 * MINUTE);
+      return void ctx.halt("fight-ended", { reason: "down" });
+    }
+    if (r.severity >= 2) testResolve(w, me, 0, "hurt" + me.wounds.length); // shown as shaking hands, never as lost control
+    schedule(w, w.core.now + speed(her, her.weapon.ticks) + 5, "fight.foe", id);
+  });
+
+  engine.command("fight", {
+    validate: (w, c) => {
+      const p = P(w);
+      if (!p.fight || p.pending !== "fight") return "no-fight";
+      if (p.act) return "busy";
+      return ["guard", "strike", "back"].includes(c.choice) ? null : "unknown-choice";
+    },
+    apply: (w, c) => {
+      const p = P(w);
+      const me = playerBody(p);
+      if (c.choice === "guard") {
+        me.guarding = true;
+        space.begin(w, p, "fight", 12, { choice: "guard" });
+      } else if (c.choice === "strike") space.begin(w, p, "fight", speed(me, me.weapon.ticks), { choice: "strike" });
+      else {
+        if (p.fight!.backing < 0) {
+          p.fight!.backing = w.core.now;
+          say(w, "You give ground, a step at a time, knife out.");
+        }
+        me.defended = 0;
+        space.begin(w, p, "fight", 10, { choice: "back" });
+      }
+    },
+  });
+
+  /** Called from the act.done handler when a fight action finishes. */
+  function onActDone(w: World, p: Combatant, act: { choice?: string }, ctx: Ctx): void {
+    const foe = foeOf(w);
+    if (!p.fight || !foe) return;
+    const me = playerBody(p);
+    const her = foe.body;
+    if (act.choice === "strike") {
+      const r = strike(w, me, her, { poorFooting: muddy(w, p) });
+      learn(w, p as any, "blades", { difficulty: her.defence, parts100: 34, band: r.band });
+      say(w, r.text.replace("You hits", "You hit").replace("You misses", "You miss").replace("You overreaches and stumbles", "You overreach and stumble"));
+      if (r.severity >= 2 && !her.dead && !her.down) testResolve(w, her, 10 * r.severity + (her.blood < 70 ? 15 : 0), "wound" + her.wounds.length);
+      if (!canFight(her)) return end(w, her.dead ? "The sow staggers and falls." : "The sow breaks off and crashes away through the reeds, her young squealing after her.", ctx, "foe-out");
+    } else if (act.choice === "back" && w.core.now - p.fight.backing >= 20) {
+      return end(w, "You are clear of her ground. She stands over her wallow, watching you go.", ctx, "fled");
+    }
+    ctx.halt("your-move");
+  }
+
+  /** Bleeding continues after a fight until it is bound. Called once a game minute. */
+  function minute(w: World, ctx: Ctx): void {
+    const p = P(w);
+    if (!p.body || p.body.dead) return;
+    bleed(p.body, MINUTE);
+    if (p.body.dead) {
+      p.pending = "dead";
+      p.fight = null;
+      say(w, "You have lost too much blood. The cold comes up from the ground and you do not get up again.");
+      return void ctx.halt("death");
+    }
+    if (p.body.down) p.body.down = false; // faintness passes if the bleeding is stopped in time
+    if (p.body.pain > 0 && Math.floor(w.core.now / MINUTE) % 30 === 0) p.body.pain--;
+    if (p.body.stamina < 100) p.body.stamina = Math.min(100, p.body.stamina + 5);
+  }
+
+  engine.command("bandage", {
+    validate: (w) => {
+      const p = P(w);
+      return p.fight ? "not-now" : p.pending ? "decide-first" : p.act && p.act.k !== "move" ? "busy" : !p.body || p.body.bleeding <= 0 ? "nothing-to-bind" : null;
+    },
+    apply: (w) => {
+      const p = P(w);
+      p.path = [];
+      const grave = p.body.wounds.some((x) => x.severity >= 4);
+      p.body.bleeding = grave ? 1 : 0;
+      say(w, grave ? "You bind what you can with strips of your shirt. The worst wound still seeps: it needs better hands than yours, and soon." : "You bind the wounds with strips of your shirt. The bleeding stops.");
+      space.begin(w, p, "bandage", 5 * MINUTE);
+    },
+  });
+
+  /** Wounds close with time: called once a game day. Each severity has its own span of days. */
+  function day(w: World): void {
+    const p = P(w);
+    if (!p.body) return;
+    const span = [0, 2, 10, 40, 120, 0];
+    const kept = [];
+    for (const x of p.body.wounds) {
+      const age = Math.floor((w.core.now - x.t) / (1440 * MINUTE));
+      if (age < span[x.severity]) kept.push(x);
+      else if (x.severity >= 3) kept.push({ ...x, severity: x.severity - 2, t: w.core.now }); // a deep wound closes into a lesser one first
+    }
+    p.body.wounds = kept;
+    p.body.blood = Math.min(100, p.body.blood + 6);
+  }
+
+  function view(w: World): FightView | null {
+    const p = P(w);
+    const foe = foeOf(w);
+    if (!p.fight || !foe) return null;
+    const me = playerBody(p);
+    const foot = muddy(w, p);
+    const wasGuarding = me.guarding;
+    me.guarding = true;
+    const guardOdds = strikeOdds(foe.body, me, { poorFooting: foot });
+    me.guarding = wasGuarding;
+    return { foeName: foe.name, foeLooks: foeLooks(foe.body), you: woundsText(me) + (me.morale >= 1 ? "; your hands are shaking" : ""), guardOdds, strikeOdds: strikeOdds(me, foe.body, { poorFooting: foot }), options: ["guard", "strike", "back"] };
+  }
+
+  return { onPlayerMoved, onActDone, minute, day, view };
+}
+
+export function addSow(w: World, addEnt: (w: World, kind: string, props: Record<string, unknown>, id?: string) => unknown, mapId: string, x: number, y: number): void {
+  addEnt(w, "beast", { map: mapId, x, y, name: "the sow", glyph: "S", body: fenBoarSow("sow") }, "sow");
+}

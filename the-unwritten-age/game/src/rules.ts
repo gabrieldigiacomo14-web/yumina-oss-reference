@@ -15,6 +15,9 @@ import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } fr
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, PENNY, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
+import { addSow, installEncounters } from "./encounter.ts";
+import type { FightState, FightView } from "./encounter.ts";
+import type { Fighter } from "./combat.ts";
 import { attrMod, bodyPenalty, DEFAULT_ATTRS, eat, learn, needsMinute } from "./character.ts";
 
 export const START_YEAR = 812;
@@ -40,10 +43,13 @@ export interface Player extends Actor {
   /** a decision the player must take before going on */
   pending?: string | null;
   trialsDone?: number;
+  body?: Fighter;
+  fight?: FightState | null;
   alertUntil?: number;
 }
 
 export interface Game {
+  fightView: (w: World) => FightView | null;
   engine: Engine;
   space: Space;
   env: Environment;
@@ -116,6 +122,10 @@ export function createGame(): Game {
   const contracts = new Contracts(engine);
   installEffects(engine);
   const map = (w: World) => w.maps[MAP_ID] as GridMap;
+  const enc = installEncounters(engine, space, MAP_ID);
+  space.onEnter = (w, a, ctx) => {
+    if (a.kind === "player") enc.onPlayerMoved(w, a as any, ctx);
+  };
 
   // ----- people -----
   space.onReady = (w, a, ctx) => {
@@ -263,6 +273,7 @@ export function createGame(): Game {
   recurring(engine, "region.day", DAY, (w) => {
     const day = Math.floor(w.core.now / DAY);
     marketDay(region(w), day);
+    enc.day(w);
     if (isMarketDay(day)) say(w, "It is the sixth day: market day in Hollin.");
   });
 
@@ -364,6 +375,10 @@ export function createGame(): Game {
   engine.on("act.done", (w, id: string, ctx) => {
     const a = w.ents[id] as Player | undefined;
     const act = a && a.act && a.act.t1 === w.core.now ? a.act : null;
+    if (a && act && a.kind === "player" && act.k === "fight") {
+      a.act = null;
+      return enc.onActDone(w, a as any, act as any, ctx);
+    }
     if (a && act && a.kind === "player") {
       const m = map(w);
       const cx = act.cx as number;
@@ -469,8 +484,9 @@ export function createGame(): Game {
   };
 
   // ----- slow recovery, once a game minute -----
-  recurring(engine, "regen", MINUTE, (w, _id, index) => {
+  recurring(engine, "regen", MINUTE, (w, _id, index, ctx) => {
     const p = player(w);
+    enc.minute(w, ctx);
     if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && p.act.k === "cast")) p.mana++;
     const began = needsMinute(w, p, index, !!p.activity && p.activity.kind === "rest" && near(p, 7, 18, 1));
     if (began === "hungry") say(w, "You are hungry.");
@@ -478,7 +494,7 @@ export function createGame(): Game {
     if (index % 1440 === 0) pruneAttempts(w, (k) => (k.includes("|forage|") ? HOUR : k.includes("|patch|") ? DAY : 0));
   });
 
-  return { engine, space, env, contracts };
+  return { engine, space, env, contracts, fightView: enc.view };
 }
 
 export const BELLOWS: CheckSpec = { skill: "smithing", difficulty: 30, verb: "patch", target: "bellows", window: DAY };
@@ -491,16 +507,17 @@ export function newWorld(seed: number): World {
   for (const row of MAP_ROWS) for (const ch of row) tiles.push(Math.max(0, TERRAINS.findIndex((t) => t.ch === ch)));
   const m: GridMap = { id: MAP_ID, w: W, h: MAP_ROWS.length, tiles, ambient: 12, wind: [1, 0], active: [] };
   w.maps[MAP_ID] = m;
-  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 } };
+  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 } };
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {
     addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line }, n.id);
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);
   });
+  addSow(w, addEnt as any, MAP_ID, 33, 14);
   schedule(w, START_TICK + MINUTE, "regen", "world");
   w.regions[REGION_ID_] = newRegion(0);
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
-  say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, two small loaves, a pinch of tinder, and a little skill with warmth.");
+  say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;
 }
