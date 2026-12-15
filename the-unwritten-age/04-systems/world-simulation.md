@@ -104,6 +104,8 @@ The world must be able to change deeply (kings die, states fall, knowledge is lo
 
 These targets are tests. A nightly headless run (once the regional model exists) simulates 100 seeds for 200 years and reports every target. A failed target is a design bug in a rule, to be fixed by adjusting pressures, never by exempting anyone from death or change.
 
+**First run (2026-12-15, DEC-0056).** `game/stability.mts` runs the middle vale and its two trading neighbours for 200 years per world through the game's own daily event; `game/test/stability.test.ts` runs two worlds on every test pass. Results and the defects it found are in DEC-0056 and `07-production/stability/`. What the targets above mean at the vale's present scale: population is the vale's (households and crowd); governing institution is the reeve; wealth is the households' savings, reported as the richest tenth's share, since the top 1% of forty households is less than one household; essential capabilities and the major mystery are the entries of the routes table (`carriers.ts`); peoples are the humans and the Oshen of the vale. States, mana thinning and the other regions' peoples wait until those exist.
+
 **A rare catastrophe is permitted.** A second Closing can happen if a faction completes a large Inscription. It is hard, slow, visible for years in advance, opposed by several institutions, and stoppable by more than one route. If it happens, the game continues in the changed world.
 
 ## 7. Warnings

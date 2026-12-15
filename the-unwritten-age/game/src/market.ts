@@ -107,6 +107,11 @@ export function price(w: World, id: string): number {
   return priceIn(region(w), id);
 }
 
+/** How scarce a good is in a region's market, counting how many people there use it. */
+export function scarcityIn(r: Region, id: string): number {
+  return scarcity(GOOD[id], r.stock[id], r.us?.[id] ?? 100);
+}
+
 /** The price of one unit in any region's market, in coppers. */
 export function priceIn(r: Region, id: string): number {
   const g = GOOD[id];
@@ -137,7 +142,7 @@ export function bakingPct(grainScarcity: number): number {
 export function marketDay(r: Region, day: number): void {
   const month = Math.floor((day % 360) / 30);
   const sky = r.com?.wx.kind;
-  const bake = bakingPct(scarcity(GOOD.grain, r.stock.grain));
+  const bake = bakingPct(scarcityIn(r, "grain"));
   for (const g of GOODS) {
     let make = Math.floor((g.make[month] * (r.mk?.[g.id] ?? 100)) / 100);
     const base = Math.floor((g.use * (r.us?.[g.id] ?? 100)) / 100);

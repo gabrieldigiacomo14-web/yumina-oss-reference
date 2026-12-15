@@ -21,6 +21,24 @@ const SPREAD = 10;
 /** What the middle vale itself makes, in percent of the base table, now that iron, stores and cloth come by river. */
 export const VALE_MAKE: Record<string, number> = { grain: 105, iron: 29, store: 0, cloak: 20 };
 
+/** What the land gives, however many work it: the fields, the fen and the pasture (DEC-0056). */
+export const LAND_BOUND: Record<string, number> = { grain: 110, eel: 110, cheese: 110, tinder: 120 };
+
+/**
+ * The vale's making and using follow its people (DEC-0056): each mouth uses its share, each pair
+ * of hands makes its share, but the fields and the fen give only so much however many work them.
+ * `pct` is the vale's headcount in percent of what it was when the world began.
+ */
+export function valeEconomy(pct: number): { mk: Record<string, number>; us: Record<string, number> } {
+  const mk: Record<string, number> = {}, us: Record<string, number> = {};
+  for (const g of GOODS) {
+    us[g.id] = pct;
+    const hands = LAND_BOUND[g.id] !== undefined ? Math.min(pct, LAND_BOUND[g.id]) : pct;
+    mk[g.id] = Math.floor(((VALE_MAKE[g.id] ?? 100) * hands) / 100);
+  }
+  return { mk, us };
+}
+
 export interface Neighbour extends Region {
   name: string;
   /** people there who teach, and copies of the Lector's primer for sale (carriers.ts) */
@@ -59,7 +77,7 @@ export interface Trade {
   fleets: Fleet[];
 }
 
-const NEIGHBOURS: Record<string, { name: string; mk: Record<string, number>; us: Record<string, number>; toll?: number; days: [number, number] }> = {
+export const NEIGHBOURS: Record<string, { name: string; mk: Record<string, number>; us: Record<string, number>; toll?: number; days: [number, number] }> = {
   // A port of about 4,000: bakes and brews its own, buys barley and cheese, sends iron, stores and knives up.
   sallowmouth: {
     name: "Sallowmouth",
@@ -136,7 +154,7 @@ export function installTrade(w: World, day: number): void {
   }
 }
 
-function pricesAt(r: Region): Record<string, number> {
+export function pricesAt(r: Region): Record<string, number> {
   return Object.fromEntries(TRADED.map((g) => [g, priceIn(r, g)]));
 }
 

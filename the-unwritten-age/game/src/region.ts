@@ -180,6 +180,38 @@ export function newCommunity(w: World, regionId: string): Community {
   return { hh, rest: { n: [500, 760, 140], sick: [0, 0, 0] }, wx: weatherFor(w, regionId, 0), chron: [], births: 0, deaths: 0 };
 }
 
+/** Human households kept in the record on the first day: 34 at the east end and 4 at Withy End. */
+export const KEPT_HUMAN = 38;
+
+/**
+ * Promotion (SYS-SIM §3, DEC-0056): when fewer human households are kept than on the first day,
+ * a family of the rest of the town takes their place in the record: two grown people and such
+ * children as the crowd has, of a trade drawn as on the first day. People move; none are made.
+ * The Oshen have no crowd of their own in the vale and are never replenished this way.
+ */
+export function promoteFromCrowd(w: World, c: Community & { nextHh?: number }, day: number, regionId: string): Household | null {
+  if (c.hh.filter((h) => h.pe === "human").length >= KEPT_HUMAN) return null;
+  const R = c.rest;
+  if (R.n[1] - R.sick[1] < 2) return null;
+  if (c.nextHh === undefined) c.nextHh = 1 + Math.max(...c.hh.map((h) => Number(h.id.slice(1)) || 0), 47);
+  const id = "h" + c.nextHh++;
+  const d = (n: number, ...k: (string | number)[]) => worldDraw(w, n, "hh.up", regionId, id, ...k);
+  const h: Household = { id, pl: "east", pe: "human", tr: EAST_TRADES[d(EAST_TRADES.length, "tr")], w: 1, m: [], k: [], s: [], n: 0, $: 60 };
+  const add = (ageDays: number) => {
+    h.m.push(day - ageDays);
+    h.k.push(h.n++);
+  };
+  for (let a = 0; a < 2; a++) add((20 + d(20, "aa", a)) * YEAR + d(YEAR, "ad", a));
+  R.n[1] -= 2;
+  const kids = Math.min(R.n[0] - R.sick[0], pickWeighted(d(100, "kid"), [20, 25, 25, 20, 10]));
+  for (let k = 0; k < kids; k++) add(d(12, "ka", k) * YEAR + d(YEAR, "kd", k));
+  R.n[0] -= kids;
+  c.hh.push(h);
+  c.chron.push({ day, text: `A family of ${h.tr}s, the ${SURNAME[h.tr] ?? "Hale"}s, have taken a house at the east end.` });
+  if (c.chron.length > 40) c.chron.splice(0, c.chron.length - 40);
+  return h;
+}
+
 export interface Member {
   serial: number;
   name: string;
@@ -245,6 +277,30 @@ export function personDay(w: World, key: string, sick: boolean, band: 0 | 1 | 2,
 
 /** Chance per 100,000 household-days of a birth, for a household with two adults able to have one. */
 export const BIRTH_RATE = 62;
+
+/** The vale's headcount, households and crowd, in percent of what it was when first counted (p0). */
+export function headPct(c: Community & { p0?: number }): number {
+  const now = c.hh.reduce((a, h) => a + h.m.length, 0) + c.rest.n[0] + c.rest.n[1] + c.rest.n[2];
+  c.p0 ??= now;
+  return Math.max(10, Math.min(500, Math.floor((now * 100) / Math.max(1, c.p0))));
+}
+
+/**
+ * Room (DEC-0056): where houses stand empty and land goes begging, people marry younger and have
+ * children sooner; where the town is crowded, later. Births in percent of the usual rate, the same
+ * for households and the crowd (the fidelity rule).
+ */
+export function roomFactor(pct: number): number {
+  return Math.max(60, Math.min(140, 100 + (100 - pct)));
+}
+
+/** One people's headcount in the vale, in percent of their first count: room is felt by each people on its own ground. */
+export function peoplePct(c: Community & { p0s?: Record<string, number> }, pe: string): number {
+  const now = c.hh.reduce((a, h) => a + (h.pe === pe ? h.m.length : 0), 0) + (pe === "human" ? c.rest.n[0] + c.rest.n[1] + c.rest.n[2] : 0);
+  c.p0s ??= {};
+  c.p0s[pe] ??= now;
+  return Math.max(10, Math.min(500, Math.floor((now * 100) / Math.max(1, c.p0s[pe]))));
+}
 /** Months (0-based) in which the fen breeds fever: Greening's end to first frosts. */
 export function feverSeason(day: number): boolean {
   const month = Math.floor((((day % 360) + 360) % 360) / 30);
@@ -269,6 +325,9 @@ function note(c: Community, day: number, text: string): void {
 
 /** One day of births, sickness, recovery and death for every household and for the crowd. */
 export function healthDay(w: World, c: Community, day: number, breadScarcity: number, healer: boolean): void {
+  const rooms: Record<string, number> = {};
+  for (const pe of Object.keys(LIFE)) rooms[pe] = roomFactor(peoplePct(c, pe));
+  const room = rooms.human;
   for (const h of c.hh) {
     const cond = conditionsFor(h.w, day, c.wx, breadScarcity, healer, h.hu);
     // Withy End sleeps in the damp once the fen is over its platforms (moot.ts MARKS.platforms).
@@ -303,7 +362,7 @@ export function healthDay(w: World, c: Community, day: number, breadScarcity: nu
     const kids = h.m.filter((b) => day - b < life.adult * YEAR).length;
     // Oshen children are quickened only in clean still water: in the vale, the Standing Pool (races.md).
     const nursery = h.pe !== "oshen" || !c.fen || c.fen.pool === "clear";
-    if (nursery && parents >= 2 && kids < 6 && worldDraw(w, 100000, "hh.birth", h.id, day) < Math.floor(BIRTH_RATE / (cond.hungry ? 2 : 1))) {
+    if (nursery && parents >= 2 && kids < 6 && worldDraw(w, 100000, "hh.birth", h.id, day) < Math.floor((BIRTH_RATE * rooms[h.pe]) / (cond.hungry ? 200 : 100))) {
       h.m.push(day);
       h.k.push(h.n++);
       c.births++;
@@ -343,7 +402,7 @@ export function healthDay(w: World, c: Community, day: number, breadScarcity: nu
   R.n[1] += grow - age;
   R.n[2] += age;
   // About two adults in three are of an age and a household to have children.
-  const born = countOf(w, Math.floor(R.n[1] / 3), Math.floor((BIRTH_RATE * (2000 - hungryPm)) / 2000), "crowd.b", day);
+  const born = countOf(w, Math.floor(R.n[1] / 3), Math.floor((BIRTH_RATE * room * (2000 - hungryPm)) / 200000), "crowd.b", day);
   R.n[0] += born;
   c.births += born;
 }

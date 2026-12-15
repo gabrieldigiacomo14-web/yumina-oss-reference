@@ -15,7 +15,7 @@ import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } fr
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
 import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
-import { changerCut, FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay, VALE_MAKE } from "./trade.ts";
+import { changerCut, FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay, VALE_MAKE, valeEconomy } from "./trade.ts";
 import { eventsDay, makeWith } from "./events.ts";
 import { BOOKS } from "./carriers.ts";
 import { hall, hallYear, newHall, sideWayBar } from "./sunkhall.ts";
@@ -25,8 +25,8 @@ import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_I
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
 import type { Intent, Item } from "./items.ts";
-import { bandOf, feverSeason, healthDay, personDay, newCommunity, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
-import { scarcity } from "./market.ts";
+import { bandOf, feverSeason, healthDay, personDay, newCommunity, promoteFromCrowd, headPct, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
+import { scarcity, scarcityIn } from "./market.ts";
 import { contradict, heldWrong, learnFact, observe, stageOf, startingFacts } from "./knowledge.ts";
 import type { Fact } from "./knowledge.ts";
 import { delivered, overdraw, planWorking, REFINE_AFTER, tendency, VERBS, WORK_FORMS } from "./magic.ts";
@@ -225,6 +225,32 @@ function addFolk(w: World): void {
     addEnt(w, "npc", { map: MAP_ID, ...f, goal: "", ...personProps(w, id) }, id);
     schedule(w, w.core.now + 10 + i, "npc.start", id);
   });
+}
+
+/**
+ * Once a year the town's faces change (DEC-0056): children old enough to be out, and people of
+ * households newly in a house, come onto the map; the long dead leave it. Without this the folk
+ * placed at the start would be the only folk the map ever had, and when the last of them died no
+ * one would be left to take up an office.
+ */
+function refreshFolk(w: World, day: number): void {
+  const com = (w.regions[REGION_ID_] as any).com;
+  if (!com) return;
+  const keep = new Set<string>();
+  folkOf(w, com, day).forEach((f, i) => {
+    const id = "f" + f.hh.slice(1) + "_" + f.serial;
+    keep.add(id);
+    const e = w.ents[id] as any;
+    if (!e) {
+      addEnt(w, "npc", { map: MAP_ID, ...f, goal: "", ...personProps(w, id) }, id);
+      schedule(w, w.core.now + 10 + i, "npc.start", id);
+    } else if (!e.dead && !e.office) e.sched = f.sched; // a household that moved house goes home to the new one
+  });
+  // The dead are forgotten by the map a year on, unless they meant something to the player.
+  for (const id of Object.keys(w.ents)) {
+    const e = w.ents[id] as any;
+    if (e.kind === "npc" && e.dead && e.hh !== undefined && !keep.has(id) && !(e.rel?.fam > 0)) delete w.ents[id];
+  }
 }
 
 /** Bring a world saved by an earlier build up to this one. Changes nothing in a current save. */
@@ -730,7 +756,9 @@ export function createGame(): Game {
     const wise = holderOf(w, "healer");
     const healer = !!wise && !wise.sick;
     householdsDay(w, r, com, day);
-    healthDay(w, com, day, scarcity(GOOD.bread, r.stock.bread), healer);
+    healthDay(w, com, day, scarcityIn(r, "bread"), healer);
+    // Families of the wider town are taken into the record when the kept households thin (DEC-0056).
+    if (day % 360 === 180) for (let i = 0; i < 3 && promoteFromCrowd(w, com, day, r.id); i++);
     // Grown children found households; anyone shown on the map follows themself to the new one.
     formHouseholds(w, com, day, (from, to) => {
       for (const id in w.ents) {
@@ -1184,13 +1212,18 @@ export function createGame(): Game {
     const day = Math.floor(w.core.now / DAY);
     // The vale's own event rules, then its market (DEC-0052).
     eventsDay(w, region(w) as any, day, (text) => region(w).com?.chron.push({ day, text }));
-    region(w).mk = makeWith(VALE_MAKE, region(w) as any);
+    // The vale makes and uses in step with its people; the land caps what the fields give (DEC-0056).
+    const com0 = region(w).com as any;
+    const econ = valeEconomy(com0 ? headPct(com0) : 100);
+    region(w).us = econ.us;
+    region(w).mk = makeWith(econ.mk, region(w) as any);
     marketDay(region(w), day);
     // The neighbours, the barges and the news they bring (DEC-0049).
     tradeDay(w, day, (text) => region(w).com?.chron.push({ day, text }));
     enc.day(w);
     folk.day(w);
     regionDay(w, day);
+    if (region(w).com && day % 360 === 0) refreshFolk(w, day);
     if (region(w).com) succession(w, day, (k) => skillOf(player(w), k));
     // Wasting: weeks without food end a life (SYS-PROG §7). Signs come long before the end.
     const p = player(w);

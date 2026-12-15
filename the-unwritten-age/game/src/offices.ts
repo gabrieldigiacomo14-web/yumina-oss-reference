@@ -100,11 +100,17 @@ export function succession(w: World, day: number, playerSkill: (skill: string) =
 
 /** The trade's custom: the steadiest grown hand from the households that could take the office up. */
 export function customHeir(w: World, com: Community & { offices?: Record<string, Office> }, o: Office, day: number): string | null {
+  const heir = pickHeir(w, com, o, day, o.from);
+  // The vale will not go without a reeve for want of a weaver: the moot takes any steady householder (DEC-0056).
+  return heir ?? (o.id === "reeve" ? pickHeir(w, com, o, day, null) : null);
+}
+
+function pickHeir(w: World, com: Community & { offices?: Record<string, Office> }, o: Office, day: number, from: string[] | null): string | null {
   let heir: string | null = null;
   let best = -1;
   for (const id in w.ents) {
     const f = w.ents[id] as any;
-    if (f.kind !== "npc" || f.dead || f.sick || f.hh === undefined || !o.from.includes(f.trade)) continue;
+    if (f.kind !== "npc" || f.dead || f.sick || f.hh === undefined || (from && !from.includes(f.trade))) continue;
     const h = com.hh.find((x) => x.id === f.hh);
     const i = h ? h.k.indexOf(f.serial) : -1;
     if (!h || i < 0 || bandOf(h.pe, day - h.m[i]) !== 1) continue;

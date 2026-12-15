@@ -6,7 +6,7 @@
 // prices reach the households, not the other way round. The harvest moves prices.
 import type { World } from "../../uwe/src/world.ts";
 import { worldDraw } from "../../uwe/src/resolve.ts";
-import { GOOD, scarcity } from "./market.ts";
+import { GOOD, scarcityIn } from "./market.ts";
 import type { Region } from "./market.ts";
 import { bandOf, LIFE, memberName } from "./region.ts";
 import type { Community, Household } from "./region.ts";
@@ -33,7 +33,7 @@ export function bandFor(savings: number): number {
 
 /** The day's price of a good, in thousandths of its base price. */
 function priceRatio(r: Region, id: string): number {
-  return scarcity(GOOD[id], r.stock[id]);
+  return scarcityIn(r, id);
 }
 
 export interface DayBook {

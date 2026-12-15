@@ -8,7 +8,7 @@ import { oddsPercent, resolveCheck, worldDraw } from "../../uwe/src/resolve.ts";
 import { DAY, HOUR, logEvent, MINUTE } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { attrMod } from "./character.ts";
-import { GOODS, money, price, scarcity, region } from "./market.ts";
+import { GOODS, money, price, scarcityIn, region } from "./market.ts";
 import { recentNews } from "./region.ts";
 import { learnFact, mislearn, stageOf, TOPICS } from "./knowledge.ts";
 import { hopeOf } from "./folk.ts";
@@ -265,11 +265,11 @@ export function answer(w: World, n: Person, topic: string): string {
     const day = Math.floor(w.core.now / DAY);
     let dear = GOODS[0], cheap = GOODS[0];
     for (const g of GOODS) {
-      if (scarcity(g, region(w).stock[g.id]) > scarcity(dear, region(w).stock[dear.id])) dear = g;
-      if (scarcity(g, region(w).stock[g.id]) < scarcity(cheap, region(w).stock[cheap.id])) cheap = g;
+      if (scarcityIn(region(w), g.id) > scarcityIn(region(w), dear.id)) dear = g;
+      if (scarcityIn(region(w), g.id) < scarcityIn(region(w), cheap.id)) cheap = g;
     }
-    const dearM = scarcity(dear, region(w).stock[dear.id]);
-    const cheapM = scarcity(cheap, region(w).stock[cheap.id]);
+    const dearM = scarcityIn(region(w), dear.id);
+    const cheapM = scarcityIn(region(w), cheap.id);
     const a = dearM > 1150 ? `${cap(dear.name)} is dear just now, ${money(price(w, dear.id))} the ${dear.unit}` : "Nothing is dear just now";
     const b = cheapM < 870 ? `; ${cheap.name} is cheap, ${money(price(w, cheap.id))}` : "";
     const c = day % 6 === 4 ? " Market day is tomorrow: the dealers take a smaller cut then." : day % 6 === 5 ? " It is market day: buy today if you are buying." : "";

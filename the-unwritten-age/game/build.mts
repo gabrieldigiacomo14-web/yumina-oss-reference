@@ -7,7 +7,7 @@ import { bundle, cardBytes, collect } from "../tools/bundle.mts";
 export function cardFiles(): Record<string, string> {
   const files: Record<string, string> = {};
   collect("../uwe/src", "uwe/", files, (n) => n !== "index.ts");
-  const game = collect("src", "", {});
+  const game = collect("src", "", {}, (n) => n !== "stability.ts"); // the headless run is a development tool
   for (const [name, src] of Object.entries(game)) files[name] = src.replaceAll('"../../uwe/src/', '"./uwe/');
   return files;
 }
