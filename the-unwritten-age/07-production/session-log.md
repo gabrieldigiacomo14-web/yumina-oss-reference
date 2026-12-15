@@ -26,3 +26,10 @@
 - Verified (S): 5 MiB covers every /api request body including game-state saves; 10 MiB covers only creating or saving the card in the editor. The A1 wording was corrected.
 - Evidence (S): STGAAB's live movement on one time-unit clock with debounced saves. Live movement plus deterministic simulation judged plausible on hosted Yumina (I); TE-11 proposed, not run.
 - Group B prepared: `session-1/group-b-time-and-resolution.md` (B1 to B8).
+
+## Autonomous session 1 — 2026-12-15
+- Authority transferred by the director; new branch `claude/unwritten-age-autonomous`.
+- Decided DEC-0005 to DEC-0022 (Group B, simulation grammar, metaphysics, magic, exchange, emergent-world rules, technology).
+- Built UWE core v0.1 (15 tests) and ran TE-11 locally (passed; hosted and iPhone untested).
+- Two writing agents (world, systems) stopped when usage credits ran out; five files written and unreviewed, the rest still stubs.
+- Next: `07-production/continuation-plan.md`.

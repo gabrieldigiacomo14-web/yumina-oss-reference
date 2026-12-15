@@ -2,7 +2,7 @@
 
 An original open-world fantasy sandbox RPG, designed first for Yumina and kept portable to a future standalone release.
 
-**Current state:** Design Foundation v0.2 (source audit complete, Session 1 prepared). No game or framework code exists yet, on purpose. The only code here is a throwaway feasibility test in `06-technical/experiments/`.
+**Current state (branch `claude/unwritten-age-autonomous`):** foundations decided (DEC-0001 to DEC-0022); the UWE simulation core exists with passing tests (`uwe/`); experiment TE-11 passed locally. World and systems documents are partly written; no playable prototype yet. **Read [`07-production/continuation-plan.md`](07-production/continuation-plan.md) first.**
 
 ## Start here
 
