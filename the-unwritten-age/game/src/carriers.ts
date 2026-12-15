@@ -95,6 +95,11 @@ export const ROUTES: Record<string, Route[]> = {
     { kind: "teacher", how: "Mira's lessons", open: lesson("mira", "sp.fen-boar") },
     { kind: "told", how: "asking about the fen", open: (w) => alive(w, "mira") },
   ],
+  "sp.grey-wolf": [
+    { kind: "experiment", how: "reading wolf-sign and meeting wolves (the hills always have more)", open: () => true },
+    { kind: "teacher", how: "Mira's lessons", open: lesson("mira", "sp.grey-wolf") },
+    { kind: "told", how: "asking about the Holt", open: (w) => alive(w, "mira") },
+  ],
   "law.exchange.price": [
     { kind: "threshold", how: "asking at the Leaning Stone", open: () => true },
     { kind: "teacher", how: "Mira's lessons", open: lesson("mira", "law.exchange.price") },

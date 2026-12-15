@@ -299,3 +299,10 @@ export function townBody(id: string, name: string, courage: number, armed: boole
 export function fenBoarSow(id: string = "sow"): Fighter {
   return fighter({ id, name: "the sow", attack: 30, defence: 20, str: 70, agi: 55, vit: 65, size: 150, weapon: TUSKS, cover: BOAR_HIDE, resolve: 80 });
 }
+
+export const FANGS: Weapon = { name: "fangs", force: 9, type: "pierce", ticks: 10, charge: 120 };
+export const WOLF_PELT = { cut: 2, pierce: 1, crush: 2 };
+/** A grey wolf (DEC-0062): quicker than a man and lighter, quick to break off when hurt. */
+export function greyWolf(id: string = "wolf"): Fighter {
+  return fighter({ id, name: "the wolf", attack: 32, defence: 30, str: 45, agi: 80, vit: 50, size: 70, weapon: FANGS, cover: WOLF_PELT, resolve: 45 });
+}

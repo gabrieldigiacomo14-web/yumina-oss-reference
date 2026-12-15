@@ -71,3 +71,4 @@
 - 2026-12-15: the Pool's recovery and Oshen kin from the lower river (DEC-0058); a workshop of the player's own in the tollhouse back room (DEC-0059). 119 game tests pass; thirteen sandbox checks pass (Chromium only). Card 437 KB.
 - 2026-12-15: Hollin's six festivals, with fairs, the green and the smiths' table (DEC-0060). 122 game tests pass; thirteen sandbox checks pass (Chromium only).
 - 2026-12-15: the quick start, eight questions about the childhood before Hollin (DEC-0061). 125 game tests pass; fourteen sandbox checks pass (Chromium only). Card 455 KB.
+- 2026-12-15: the Holt, a wood with a grey wolf; beasts as species; slipping past (DEC-0062). 130 game tests pass; fifteen sandbox checks pass (Chromium only). Card 470 KB.

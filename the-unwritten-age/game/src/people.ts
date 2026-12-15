@@ -170,7 +170,7 @@ export const REQUESTS: Record<string, Request> = {
  */
 export const LESSONS: Record<string, { fact: string; to: number }[]> = {
   dorn: [{ fact: "method.forging", to: 3 }, { fact: "mat.steel", to: 2 }],
-  mira: [{ fact: "sp.fen-boar", to: 3 }, { fact: "place.wallow", to: 2 }, { fact: "law.exchange.price", to: 2 }, { fact: "sign.gnats", to: 2 }, { fact: "principle.light", to: 2 }],
+  mira: [{ fact: "sp.fen-boar", to: 3 }, { fact: "place.wallow", to: 2 }, { fact: "law.exchange.price", to: 2 }, { fact: "sign.gnats", to: 2 }, { fact: "principle.light", to: 2 }, { fact: "sp.grey-wolf", to: 2 }],
 };
 export const LESSON_FEE = 4;
 
@@ -229,6 +229,7 @@ export function topicsFor(w: World, n: Person): Topic[] {
     { id: "hopes", label: "What they want" },
     { id: "news", label: "News" },
   ];
+  if (n.heals || n.id === "wynn") t.push({ id: "holt", label: "The Holt" });
   if (n.heals) t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" }, { id: "weather", label: "Reading the sky" });
   if (n.id === "wynn") t.push({ id: "stone", label: "The Leaning Stone" }, { id: "sow", label: "The fen" }, { id: "weather", label: "Reading the sky" });
   if (holderOf(w, "reeve")?.id === n.id) t.push({ id: "charter", label: "The Charter Roll" });
@@ -282,6 +283,13 @@ export function answer(w: World, n: Person, topic: string): string {
       return `"There's a sow farrowed in the south reeds, by the old wallow," says ${n.name}. "Leave her be till Seedfall is out. She put the miller's dog in the ground last year." And the water is a hand higher than it was at Icebreak last, she adds; it has been rising these six years.`;
     }
     return `"The south reeds are quiet now," says ${n.name}. "The water is a hand higher than last year. It has been rising these six years."`;
+  }
+  if (topic === "holt") {
+    if (n.id === "wynn") return `"There's a wolf up the Holt," says Wynn. "Gran says it won't come near anyone carrying iron. So I take a nail."`;
+    const wolf = Object.values(w.ents).some((e: any) => e.foe === "wolf" && !e.gone && !e.body?.dead);
+    return wolf
+      ? `"There's a wolf in the Holt, denned under the rocks at the top end," says ${n.name}. "By day, in a good season, it keeps out of your way. Don't be in the trees at dusk, and don't go up at all between the Long Vigil and the thaw. If it comes, face it and back off. Don't run. And fire: it hates fire."`
+      : `"The Holt's quiet now," says ${n.name}. "No wolf. There'll be another down from the hills one winter; there always is. Face it and back off, if one comes. Don't run."`;
   }
   if (topic === "stone")
     return n.id === "wynn"
@@ -352,6 +360,11 @@ export function installPeople(engine: Engine, space: Space) {
         learnFact(w, p as any, "hist.hall", 1, "told", n.name);
       } else if (n.id === "wynn" && c.topic === "sow") mislearn(w, p as any, "sp.fen-boar", n.name);
       else if (n.id === "wynn" && c.topic === "weather") mislearn(w, p as any, "sign.gnats", n.name);
+      else if (n.id === "wynn" && c.topic === "holt") mislearn(w, p as any, "sp.grey-wolf", n.name);
+      else if (c.topic === "holt") {
+        told("sp.grey-wolf", 2);
+        if (text.includes("denned")) told("place.holt-den", 2);
+      }
       else if (c.topic === "sow") {
         told("sp.fen-boar", 2);
         told("place.wallow", 2);

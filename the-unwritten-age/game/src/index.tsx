@@ -11,7 +11,7 @@ import { atOwnShop, BELLOWS, createGame, emberCost, FORGE_FORMS, ITEM_GOODS, mak
 import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmthOf, weaponOf } from "./items.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
-import { woundsText, wornItems } from "./encounter.ts";
+import { speciesOf, woundsText, wornItems } from "./encounter.ts";
 import { lessonFee, lessonsFor, repute, REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
 import { GOOD, GOODS, isMarketDay, money, priceIn, purse, quote, region } from "./market.ts";
 import { journalOf, showOdds, stageOf, TOPICS } from "./knowledge.ts";
@@ -22,6 +22,7 @@ import { movables } from "./motion.ts";
 import { changerCut, FARE, neighbour, PORT_SPREAD, trade, TRADED } from "./trade.ts";
 import { LEVY } from "./moot.ts";
 import { PORT_MAP, portHolder } from "./port.ts";
+import { HOLLIN_GATE, HOLT_GATE, HOLT_MAP } from "./holt.ts";
 import { FIT_COST, FIT_HOURS, LEAVE, SHOP_ANVIL, SHOP_RENT } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn } from "./festivals.ts";
 import { CHAPTERS } from "./origins.ts";
@@ -258,7 +259,8 @@ export default function App() {
   const fv = st.game.fightView(w);
   const fe = p.fight ? (w.ents[p.fight.foe] as any) : null;
   const beast = !fe || fe.kind === "beast";
-  const foeStage = beast ? stageOf(p, "sp.fen-boar") : 2; // people are known well enough to judge roughly
+  const foeStage = beast ? stageOf(p, speciesOf(fe ?? {}).fact) : 2;
+  const her = fe?.foe === "wolf" ? "its" : "her"; // people are known well enough to judge roughly
   if (p.pending === "dead") {
     panel = (
       <div style={S.card}>
@@ -274,9 +276,9 @@ export default function App() {
       <div style={S.card}>
         <div style={S.h}>{fv.foeName} · {fv.foeLooks}</div>
         <div>You: {fv.you}.</div>
-        <div style={S.dim}>If you guard, {beast ? "her" : "their"} strike: {showOdds(fv.guardOdds, foeStage)}</div>
+        <div style={S.dim}>If you guard, {beast ? her : "their"} strike: {showOdds(fv.guardOdds, foeStage)}</div>
         <div style={S.dim}>If you strike: {showOdds(fv.strikeOdds, foeStage)}</div>
-        <div style={S.dim}>{beast ? "Backing away takes two seconds to get clear of her ground. She will strike as you go." : "Backing away takes two seconds to get out of reach; they will strike as you go. Yielding ends it at once: they take what is owed, and say so to everyone."}</div>
+        <div style={S.dim}>{beast ? (fe?.foe === "wolf" ? "Backing away, face to it, takes two seconds. It will snap at you as you go." : "Backing away takes two seconds to get clear of her ground. She will strike as you go.") : "Backing away takes two seconds to get out of reach; they will strike as you go. Yielding ends it at once: they take what is owed, and say so to everyone."}</div>
         {busy ? <div style={S.hint}>…</div> : (
           <div style={S.bar}>
             {btn("Guard", () => exec({ type: "fight", choice: "guard" }))}
@@ -668,7 +670,9 @@ export default function App() {
       acts.push(btn("Ember Hand", () => setTarget(target === "cast-ember" ? null : "cast-ember"), "ember", target === "cast-ember"));
       if (p.tech && p.tech.quench) acts.push(btn("Quenching Palm", () => setTarget(target === "cast-quench" ? null : "cast-quench"), "quench", target === "cast-quench"));
       if ((p.inv.tinder ?? 0) > 0) acts.push(btn("Lay tinder", () => setTarget(target === "lay-tinder" ? null : "lay-tinder"), "tinder", target === "lay-tinder"));
-      acts.push(btn("Gather reeds", () => setTarget(target === "forage" ? null : "forage"), "forage", target === "forage"));
+      if (p.map === MAP_ID && Math.abs(p.x - HOLLIN_GATE[0]) <= 1 && Math.abs(p.y - HOLLIN_GATE[1]) <= 1) acts.push(btn("Walk up to the Holt (1 h)", () => exec({ type: "walk", to: "holt" }), "walkholt"));
+      if (p.map === HOLT_MAP && Math.abs(p.x - HOLT_GATE[0]) <= 1 && Math.abs(p.y - HOLT_GATE[1]) <= 1) acts.push(btn("Walk back to Hollin (1 h)", () => exec({ type: "walk", to: "hollin" }), "walkhome"));
+      acts.push(btn("Gather tinder", () => setTarget(target === "forage" ? null : "forage"), "forage", target === "forage"));
       acts.push(btn("Rest", () => exec({ type: "rest" })));
       for (const g of GOODS) if (g.food && (p.inv[g.id] ?? 0) > 0) acts.push(btn("Eat " + g.name, () => exec({ type: "eat", what: g.id }), "eat" + g.id));
       if (nearTo(16, 9)) acts.push(btn(stall ? "Close stall" : "Trade at the stall", () => setStall(!stall), "stall", stall));
@@ -770,14 +774,14 @@ function draw(canvas: any, w: World, t: number, target: string | null) {
       // Seen only once its signs have been read and it is close.
       const pl = w.ents.player as any;
       if (!e.warned || Math.abs(pl.x - e.x) > 6 || Math.abs(pl.y - e.y) > 6 || e.body.dead) continue;
-      g.fillStyle = "#5a3b2a";
+      g.fillStyle = e.foe === "wolf" ? "#8c8c84" : "#5a3b2a";
       g.beginPath();
       g.ellipse(sx + T / 2, sy + T / 2, T * 0.45, T * 0.3, 0, 0, Math.PI * 2);
       g.fill();
       continue;
     }
     if (e.kind === "thing") {
-      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : e.type === "cart" ? "#9a7a4e" : e.type === "log" ? "#4e3a26" : e.type === "portmarket" ? "#c9a24a" : e.type === "changer" ? "#b08d57" : e.type === "copyist" ? "#8d7a5c" : e.type === "mooring" ? "#3b2c1c" : e.type === "shop-hearth" ? "#c2552d" : e.type === "shop-anvil" ? "#55595e" : "#6b5a44";
+      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : e.type === "cart" ? "#9a7a4e" : e.type === "log" ? "#4e3a26" : e.type === "portmarket" ? "#c9a24a" : e.type === "changer" ? "#b08d57" : e.type === "copyist" ? "#8d7a5c" : e.type === "mooring" ? "#3b2c1c" : e.type === "shop-hearth" ? "#c2552d" : e.type === "shop-anvil" ? "#55595e" : e.type === "path" ? "#c8b98a" : "#6b5a44";
       if (e.type === "log") g.fillRect(sx + T * 0.05, sy + T * 0.35, T * 0.9, T * 0.3);
       else g.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);
     } else {

@@ -6,10 +6,10 @@ import { schedule } from "../../uwe/src/engine.ts";
 import type { Space, Actor } from "../../uwe/src/space.ts";
 import { logEvent, MINUTE } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
-import { bleed, canFight, fenBoarSow, fighter, strike, strikeOdds, testResolve } from "./combat.ts";
+import { bleed, canFight, fenBoarSow, fighter, greyWolf, strike, strikeOdds, testResolve } from "./combat.ts";
 import type { Fighter, Weapon } from "./combat.ts";
 import { attrMod, learn } from "./character.ts";
-import { worldDraw } from "../../uwe/src/resolve.ts";
+import { resolveCheck, worldDraw } from "../../uwe/src/resolve.ts";
 import { burdened, FISTS, FORMS, MATERIALS, weaponOf, zoneCover } from "./items.ts";
 import type { Item } from "./items.ts";
 import { observe } from "./knowledge.ts";
@@ -106,17 +106,85 @@ export interface FoeText {
   fact?: string;
 }
 
-export function foeText(e: { name: string; kind: string; foe?: string }): FoeText {
-  if (e.foe === "sow" || e.kind === "beast")
-    return {
+/** A kind of beast: how its signs read, when it comes, and whether it can be slipped past (DEC-0062). */
+export interface Species {
+  fact: string;
+  /** what the character sees first, and what it teaches */
+  sign: string;
+  signFacts: [string, number][];
+  signRange: number;
+  chargeRange: number;
+  /** whether it will come at all, now: the sow always defends her young; a wolf comes at dusk and in the hungry months */
+  bold: (w: World) => boolean;
+  /** what is said when it will not come */
+  shy: string;
+  /** a beast that can be got past unseen: the difficulty for evasion, or null */
+  slip: number | null;
+  slipText: string;
+  /** the last thing the character sees if it kills them */
+  death: string;
+  burnt: [string, string, string];
+  text: Omit<FoeText, "fact">;
+}
+
+const hourOf = (w: World) => Math.floor((w.core.now % (1440 * MINUTE)) / (60 * MINUTE));
+const doyOf = (w: World) => Math.floor(w.core.now / (1440 * MINUTE)) % 360;
+
+export const SPECIES: Record<string, Species> = {
+  sow: {
+    fact: "sp.fen-boar",
+    sign: "The mud here is torn up in long furrows, and a wallow lies wet under the reeds. A sow has young close by. She will not bear anyone nearer.",
+    signFacts: [["sp.fen-boar", 3], ["place.wallow", 1]],
+    signRange: 7,
+    chargeRange: 3,
+    bold: () => true,
+    shy: "",
+    slip: null,
+    slipText: "",
+    death: "The world narrows to reeds and grey sky, and then to nothing.",
+    burnt: ["The sow goes down in the smoking reeds and does not rise.", "The sow screams and plunges away from the heat, crashing off through the reeds.", "The sow flinches from it and stands her ground."],
+    text: {
       charge: "The reeds burst apart. The sow comes at you, low and very fast.",
       provoked: "The sow wheels on you and comes, screaming, straight through the reeds.",
       dead: "The sow staggers and falls.",
       broke: "The sow breaks off and crashes away through the reeds, her young squealing after her.",
       fled: "You are clear of her ground. She stands over her wallow, watching you go.",
       down: "You go down in the mud. The sow stands over you a long moment, then turns back to her young. You lie there until the sky stops turning.",
-      fact: "sp.fen-boar",
-    };
+    },
+  },
+  wolf: {
+    fact: "sp.grey-wolf",
+    sign: "A deer's leg lies on the path, gnawed clean, and the prints round it are as wide as your palm. A wolf hunts this wood.",
+    signFacts: [["sp.grey-wolf", 1], ["place.holt-den", 1]],
+    signRange: 8,
+    chargeRange: 3,
+    // Dusk to dawn, or in the lean months from the Long Vigil to the thaw.
+    bold: (w) => hourOf(w) >= 19 || hourOf(w) < 6 || doyOf(w) >= 314 || doyOf(w) < 30,
+    shy: "Grey moves between the trunks: a wolf, watching you. When you look straight at it, it is gone.",
+    slip: 30,
+    slipText: "The wolf lifts its head. You keep the trunks between you and go on, slow and quiet, and it does not come.",
+    death: "The world narrows to bracken and a grey shape, and then to nothing.",
+    burnt: ["The wolf goes down in the smoking bracken and does not rise.", "The wolf yelps and bolts from the heat, away through the trees.", "The wolf shies from it, and circles."],
+    text: {
+      charge: "It comes out of the bracken without a sound, low and grey, straight at your legs.",
+      provoked: "The wolf turns, and comes at you.",
+      dead: "The wolf goes down, kicks once, and is still.",
+      broke: "The wolf breaks off and lopes away into the trees, looking back once.",
+      fled: "You keep your face to it and give ground. It follows a few strides, then sits, and lets you go.",
+      down: "You go down among the roots. Teeth close on your arm, worry it, and let go. When you can lift your head the wood is empty.",
+    },
+  },
+};
+
+export function speciesOf(e: { foe?: string }): Species {
+  return SPECIES[e.foe ?? "sow"] ?? SPECIES.sow;
+}
+
+export function foeText(e: { name: string; kind: string; foe?: string }): FoeText {
+  if (e.kind === "beast") {
+    const sp = speciesOf(e);
+    return { ...sp.text, fact: sp.fact };
+  }
   const n = e.name.split(" ")[0];
   return {
     charge: `${e.name} comes at you.`,
@@ -141,9 +209,9 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
     return p.fight ? ((w.ents[p.fight.foe] as unknown as Combatant) ?? null) : null;
   };
   const muddy = (w: World, a: Actor) => {
-    const m = w.maps[mapId] as any;
+    const m = (w.maps[a.map] ?? w.maps[mapId]) as any;
     const name = space.terrains[m.tiles[a.y * m.w + a.x]].name;
-    return name === "mud" || name === "reeds" || name === "marsh water";
+    return name === "mud" || name === "reeds" || name === "marsh water" || name === "bracken";
   };
   const speed = (f: Fighter, ticks: number) => Math.max(1, Math.floor((ticks * 100) / (75 + Math.trunc(f.agi / 2))));
 
@@ -191,15 +259,32 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
     for (const id in w.ents) {
       const e = w.ents[id] as any;
       if (e.kind !== "beast" || e.gone || e.body.dead) continue;
-      if (!e.warned && near(p, e, 7)) {
+      const sp = speciesOf(e);
+      if (!e.warned && near(p, e, sp.signRange)) {
         e.warned = true;
-        say(w, "The mud here is torn up in long furrows, and a wallow lies wet under the reeds. A sow has young close by. She will not bear anyone nearer.");
-        observe(w, p as any, "sp.fen-boar", "sign", 3);
-        observe(w, p as any, "place.wallow", "sign", 1);
+        say(w, sp.sign);
+        for (const [f, st] of sp.signFacts) observe(w, p as any, f, "sign", st);
         p.path = [];
-        return void ctx.halt("sign", { kind: "boar-rootings" });
+        return void ctx.halt("sign", { kind: e.foe ?? "sow" });
       }
-      if (near(p, e, 3) && (e.calmUntil ?? 0) <= w.core.now && canFight(e.body)) {
+      if (near(p, e, sp.chargeRange) && (e.calmUntil ?? 0) <= w.core.now && canFight(e.body)) {
+        // A beast that is not bold now watches and goes (DEC-0062).
+        if (!sp.bold(w)) {
+          e.calmUntil = w.core.now + 2 * 60 * MINUTE;
+          say(w, sp.shy);
+          return;
+        }
+        // One that can be slipped past is tested against the character's quiet going, once a passing.
+        if (sp.slip !== null) {
+          const quiet = (p.skills.evasion ?? 0) + attrMod(p as any, "evasion") - (p.items && burdened(p as any) ? 15 : 0);
+          const r = resolveCheck(w, { stream: "slip", actor: p.id, verb: "slip", target: id, base: quiet - sp.slip, window: 30 * MINUTE });
+          learn(w, p as any, "evasion", { difficulty: sp.slip, parts100: 40, band: r.band });
+          if (r.band >= 3) {
+            e.calmUntil = w.core.now + 30 * MINUTE;
+            say(w, sp.slipText);
+            return;
+          }
+        }
         begin(w, p, id);
         return void ctx.halt("fight", { foe: id });
       }
@@ -235,7 +320,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       p.pending = "dead";
       p.fight = null;
       onEnd(w, id, "player-dead");
-      say(w, foe.kind === "beast" ? "The world narrows to reeds and grey sky, and then to nothing." : "The world narrows to a ring of faces, and then to nothing.");
+      say(w, foe.kind === "beast" ? speciesOf(foe as any).death : "The world narrows to a ring of faces, and then to nothing.");
       return void ctx.halt("death");
     }
     if (me.down) {
@@ -406,4 +491,8 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
 
 export function addSow(w: World, addEnt: (w: World, kind: string, props: Record<string, unknown>, id?: string) => unknown, mapId: string, x: number, y: number): void {
   addEnt(w, "beast", { map: mapId, x, y, name: "the sow", glyph: "S", body: fenBoarSow("sow") }, "sow");
+}
+
+export function addWolf(w: World, addEnt: (w: World, kind: string, props: Record<string, unknown>, id?: string) => unknown, mapId: string, x: number, y: number, id = "wolf"): void {
+  addEnt(w, "beast", { map: mapId, x, y, name: "the wolf", glyph: "W", foe: "wolf", body: greyWolf(id) }, id);
 }

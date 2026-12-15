@@ -20,6 +20,8 @@ import { eventsDay, makeWith } from "./events.ts";
 import { BOOKS } from "./carriers.ts";
 import { hall, hallYear, newHall, sideWayBar } from "./sunkhall.ts";
 import { addPort, MOORING, PORT_MAP, PORT_TOWN, portDay, portHolder } from "./port.ts";
+import { addHolt, HOLLIN_GATE, HOLT_GATE, HOLT_MAP, holtDay, WALK_TICKS } from "./holt.ts";
+import type { Holt } from "./holt.ts";
 import { FIT_COST, FIT_HOURS, fitted, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_RENT, shopWeek } from "./shop.ts";
 import type { Shop } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn, judgesPrefer, rivalPiece } from "./festivals.ts";
@@ -27,7 +29,7 @@ import { CHAPTERS, originOf, seededAnswers } from "./origins.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
-import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
+import { addSow, addWolf, installEncounters, speciesOf, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
 import type { Intent, Item } from "./items.ts";
 import { bandOf, familyName, feverSeason, healthDay, personDay, newCommunity, promoteFromCrowd, oshenArrive, headPct, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
@@ -332,6 +334,8 @@ export function upgrade(w: World): World {
       [p.x, p.y] = MOORING;
     }
   }
+  // The Holt (DEC-0062): an older world gains the wood and its wolf.
+  if (p && !w.maps[HOLT_MAP] && r) (r as any).holt = addHolt(w, addEnt as any, addWolf as any, TERRAINS);
   return w;
 }
 
@@ -832,6 +836,7 @@ export function createGame(): Game {
     for (const it of player(w).items) if (it.form === "phial" && leak(it) && it.mana === 0) say(w, "The phial in your pack has leaked itself empty.");
     pruneLight(w, map(w));
     if (w.maps[PORT_MAP]) pruneLight(w, w.maps[PORT_MAP] as GridMap);
+    if (w.maps[HOLT_MAP]) pruneLight(w, w.maps[HOLT_MAP] as GridMap);
     // The Greyfen fills with what the broken drain cannot carry off.
     if (day % 360 === 0) hallYear(w, day, (text) => com.chron.push({ day, text }));
     const fenNews = fenDay(com, com.wx.kind, day);
@@ -1414,6 +1419,11 @@ export function createGame(): Game {
       const n = w.regions[PORT_TOWN] as any;
       portDay(w, addEnt as any, day, (id) => personProps(w, id), (text) => n?.chron.push({ day, text })).forEach((id, i) => schedule(w, w.core.now + 20 + i, "npc.start", id));
     }
+    const holt = (region(w) as any).holt as Holt | undefined;
+    if (holt) {
+      const news = holtDay(w, holt, day, addEnt as any, addWolf as any);
+      if (news) region(w).com?.chron.push({ day, text: news });
+    }
     enc.day(w);
     folk.day(w);
     regionDay(w, day);
@@ -1522,8 +1532,26 @@ export function createGame(): Game {
     },
   });
 
+  // The path between the common and the Holt (DEC-0062): an hour on foot each way.
+  engine.command("walk", {
+    validate: (w, c) => {
+      const p = player(w);
+      if (c.to !== "holt" && c.to !== "hollin") return "no-such-path";
+      const [gx, gy] = c.to === "holt" ? HOLLIN_GATE : HOLT_GATE;
+      const on = c.to === "holt" ? MAP_ID : HOLT_MAP;
+      if (p.map !== on || Math.abs(p.x - gx) > 1 || Math.abs(p.y - gy) > 1) return "not-at-the-path";
+      return free(w);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      p.path = [];
+      say(w, c.to === "holt" ? "You take the path up past the last field-walls, north-west, toward the dark line of the Holt." : "You take the path out of the trees and down toward Hollin's smoke.");
+      space.begin(w, p, "walk", WALK_TICKS, { to: c.to });
+    },
+  });
+
   engine.command("forage", {
-    validate: (w, c) => free(w) ?? (!reach(player(w), c.x, c.y) ? "too-far" : TERRAINS[here(w).tiles[c.y * here(w).w + c.x]].name !== "reeds" ? "nothing-to-gather" : null),
+    validate: (w, c) => free(w) ?? (!reach(player(w), c.x, c.y) ? "too-far" : !["reeds", "bracken"].includes(TERRAINS[here(w).tiles[c.y * here(w).w + c.x]].name) ? "nothing-to-gather" : null),
     apply: (w, c) => {
       const p = player(w);
       p.path = [];
@@ -1666,12 +1694,13 @@ export function createGame(): Game {
           const sev = verb === "heat" && temp >= 150 ? harm(w, b.body, "heat", Math.floor(temp / 40), "working") : 0;
           // Beasts fear fire more than steel.
           testResolve(w, b.body, 30 + 10 * sev, "fire" + w.core.now);
-          if (b.body.dead) say(w, "The sow goes down in the smoking reeds and does not rise.");
+          const burnt = speciesOf(b).burnt;
+          if (b.body.dead) say(w, burnt[0]);
           else if (!canFight(b.body)) {
             b.calmUntil = w.core.now + 2 * HOUR;
-            say(w, "The sow screams and plunges away from the heat, crashing off through the reeds.");
+            say(w, burnt[1]);
           } else if (sev > 0) enc.provoke(w, id, ctx);
-          else say(w, "The sow flinches from it and stands her ground.");
+          else say(w, burnt[2]);
         }
       }
     }
@@ -1702,7 +1731,14 @@ export function createGame(): Game {
       return enc.onActDone(w, a as any, act as any, ctx);
     }
     if (a && act && a.kind === "player" && act.k === "working") workingDone(w, a, act, ctx);
-    else if (a && act && a.kind === "player" && act.k === "journey") {
+    else if (a && act && a.kind === "player" && act.k === "walk") {
+      a.act = null;
+      const into = act.to === "holt";
+      a.map = into ? HOLT_MAP : MAP_ID;
+      [a.x, a.y] = into ? HOLT_GATE : HOLLIN_GATE;
+      say(w, into ? "The Holt. Old oaks and birch, bracken to the knee, and a quiet that is not empty." : "The north corner of the common, and Hollin below you.");
+      return void ctx.halt("arrived", { at: act.to });
+    } else if (a && act && a.kind === "player" && act.k === "journey") {
       a.act = null;
       return landed(w, a, ctx);
     } else if (a && act && a.kind === "player" && act.k === "expedition") {
@@ -1787,7 +1823,7 @@ export function createGame(): Game {
           const n = r.band === 4 ? 2 : 1;
           a.inv.tinder = (a.inv.tinder ?? 0) + n;
           if (r.band === 2) a.fatigue = Math.min(100, a.fatigue + 3);
-          say(w, `${BAND_WORDS[r.band]}. You gather ${n === 2 ? "two handfuls" : "a handful"} of dry reed-down for tinder.`);
+          say(w, `${BAND_WORDS[r.band]}. You gather ${n === 2 ? "two handfuls" : "a handful"} of ${TERRAINS[m.tiles[cy * m.w + cx]].name === "bracken" ? "dead bracken and dry twigs" : "dry reed-down"} for tinder.`);
         } else say(w, `${BAND_WORDS[r.band]}. Nothing here is dry enough. Try another stand, or come back later.`);
       }
     }
@@ -2046,6 +2082,7 @@ export function newWorld(seed: number): World {
   installTrade(w, 0);
   (w.regions[REGION_ID_] as any).com.hall = newHall(w);
   addPort(w, addEnt as any, 0, (id) => personProps(w, id), TERRAINS).forEach((id, i) => schedule(w, START_TICK + 20 + i, "npc.start", id));
+  (w.regions[REGION_ID_] as any).holt = addHolt(w, addEnt as any, addWolf as any, TERRAINS);
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
   say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have twenty coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;

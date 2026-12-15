@@ -12,6 +12,8 @@ export const TERRAINS: (Terrain & { ch: string; colour: string })[] = [
   { ch: ":", name: "mud", cost: 12, colour: "#5b4a38" },
   { ch: "o", name: "stone", cost: 6, colour: "#77736c" },
   { ch: "w", name: "river water", cost: 0, liquid: true, colour: "#2a4a66" },
+  { ch: "T", name: "trees", cost: 0, opaque: true, colour: "#24402a" },
+  { ch: "b", name: "bracken", cost: 9, fuel: 45, colour: "#5f6b33" },
 ];
 
 export const FUELS: (FuelProps | undefined)[] = [
@@ -24,6 +26,8 @@ export const FUELS: (FuelProps | undefined)[] = [
   undefined,
   undefined,
   undefined,
+  undefined,
+  { ign: 210, damp: 30, rate: 7 },
 ];
 
 // 36 x 39. The smithy is the walled building in the north; the Greyfen lies to the east; East Lane with its
