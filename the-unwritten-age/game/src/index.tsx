@@ -215,7 +215,7 @@ export default function App() {
     for (const id in w.ents) {
       const e = w.ents[id] as any;
       if (e.kind === "npc" && !e.dead && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) {
-        const hurt = p.body && (p.body.bleeding > 0 || p.body.wounds.some((x: any) => x.severity >= 3 && !x.tended));
+        const hurt = (p.body && (p.body.bleeding > 0 || p.body.wounds.some((x: any) => x.severity >= 3 && !x.tended))) || (p.sick && p.tended !== Math.floor(w.core.now / 864000));
         if (e.heals && hurt) return void exec({ type: "treat", npc: id });
         setStall(false);
         setSheet(false);
@@ -489,7 +489,7 @@ export default function App() {
           {hhmm(w.core.now)} · {cal.day} {MONTHS[cal.month - 1]} {cal.year}
         </span>
         <span>
-          Mana {p.mana} · Tired {p.fatigue} · Fed {p.nourish}{(p.strain ?? 0) > 0 ? " · Strained" : ""}{(p.cold ?? 0) >= 100 ? " · Freezing" : (p.cold ?? 0) >= 70 ? " · Shivering" : (p.cold ?? 0) >= 40 ? " · Cold" : ""} · {money(p.coins)}
+          Mana {p.mana} · Tired {p.fatigue} · Fed {p.nourish}{p.sick ? " · Sick" : ""}{(p.strain ?? 0) > 0 ? " · Strained" : ""}{(p.cold ?? 0) >= 100 ? " · Freezing" : (p.cold ?? 0) >= 70 ? " · Shivering" : (p.cold ?? 0) >= 40 ? " · Cold" : ""} · {money(p.coins)}
         </span>
       </div>
       <canvas ref={canvasRef} width={VIEW_W * 32} height={VIEW_H * 32} style={S.canvas} onPointerDown={onTap} />

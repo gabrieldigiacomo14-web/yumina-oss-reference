@@ -7,7 +7,7 @@ import type { GridMap } from "../../uwe/src/space.ts";
 import { createGame, emberCost, MAP_ID, newWorld, player } from "../src/rules.ts";
 import { region } from "../src/market.ts";
 import { answer } from "../src/people.ts";
-import { headcount, healthDay, membersOf, newCommunity, weatherFor, weatherLine, weatherSeason } from "../src/region.ts";
+import { headcount, healthDay, membersOf, personDay, newCommunity, weatherFor, weatherLine, weatherSeason } from "../src/region.ts";
 import type { WeatherKind } from "../src/region.ts";
 
 const run = (g: ReturnType<typeof createGame>, w: World, t: number) => advanceExactly(g.engine, w, t);
@@ -171,4 +171,50 @@ test("the named are mortal too: sickness keeps them abed and shuts the forge; de
     fevers += region(w2).com!.chron.filter((e) => /taken to bed|up and about/.test(e.text)).length;
   }
   assert.ok(fevers > 0, "a named person fell sick within the run");
+});
+
+test("the player is as mortal as anyone: the same daily chances of sickness, and a healer's care helps", () => {
+  // The shared daily step, run for 2,000 people over a fever season, fed and warm.
+  const w = newWorld(1);
+  let sick = 0, died = 0, ill = 0, illTended = 0, diedTended = 0, diedUntended = 0;
+  for (let who = 0; who < 2000; who++) {
+    let s = false;
+    let caught = false;
+    for (let d = 151; d <= 240; d++) {
+      const r = personDay(w, "t" + who, s, 1, { fever: true }, d);
+      if (r === "fell-sick") (s = true), (caught = true);
+      else if (r === "recovered") s = false;
+      else if (r === "died") {
+        died++;
+        break;
+      }
+    }
+    if (caught) sick++;
+    // The course of one illness, with and without a healer.
+    for (const healer of [false, true]) {
+      let d = 0, r: string | null = null;
+      while (r === null && d < 200) r = personDay(w, `c${who}${healer}`, true, 1, { fever: true, healer }, ++d);
+      if (healer) (illTended += d), (diedTended += r === "died" ? 1 : 0);
+      else (ill += d), (diedUntended += r === "died" ? 1 : 0);
+    }
+  }
+  console.log(`2,000 people over a fever season: fell sick ${sick}, died ${died}; one illness: ${Math.round(ill / 2000)} days, ${diedUntended} of 2,000 die untended, ${diedTended} tended`);
+  assert.ok(sick > 200 && sick < 800, "about one in four takes the fever in a season: " + sick);
+  assert.ok(died < 60, "few die of it when fed and warm: " + died);
+  assert.ok(diedUntended >= 60 && diedUntended <= 140, "about one illness in twenty kills untended: " + diedUntended);
+  assert.ok(diedTended < diedUntended * 0.7, "a healer roughly halves the danger: " + diedTended);
+  // A healer tends a sickness, not only wounds.
+  const g = createGame();
+  const w2 = newWorld(3);
+  const p = player(w2);
+  const mira = w2.ents.mira as any;
+  mira.path = [];
+  p.x = mira.x + 1;
+  p.y = mira.y;
+  assert.equal(g.engine.exec(w2, { type: "treat", npc: "mira" }).error, "nothing-to-treat");
+  p.sick = true;
+  assert.equal(g.engine.exec(w2, { type: "treat", npc: "mira" }).error, undefined);
+  assert.equal(p.tended, 0);
+  assert.equal(g.engine.exec(w2, { type: "treat", npc: "mira" }).error, "nothing-to-treat", "once a day");
+  void illTended;
 });

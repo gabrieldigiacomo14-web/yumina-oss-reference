@@ -292,17 +292,26 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
       if (!h || !h.heals || h.dead) return "they-cannot-help";
       if (h.sick) return "they-are-ill";
       if (!near(p, h, 1)) return "too-far";
-      return !p.body || (p.body.bleeding <= 0 && !p.body.wounds.some((x) => x.severity >= 3 && !(x as any).tended)) ? "nothing-to-treat" : null;
+      const wounded = !!p.body && (p.body.bleeding > 0 || p.body.wounds.some((x) => x.severity >= 3 && !(x as any).tended));
+      const fevered = !!(p as any).sick && (p as any).tended !== Math.floor(w.core.now / (1440 * MINUTE));
+      return !wounded && !fevered ? "nothing-to-treat" : null;
     },
     apply: (w, c) => {
       const p = P(w) as any;
       const h = w.ents[c.npc] as any;
       p.path = [];
-      p.body.bleeding = 0;
-      for (const x of p.body.wounds) if (x.severity >= 3) x.tended = true;
+      if (p.sick) {
+        // A healer's care for a sickness lasts the day: the daily course is run as if a healer lived near.
+        p.tended = Math.floor(w.core.now / (1440 * MINUTE));
+        say(w, `${h.name} feels your forehead, looks at your tongue, and makes you drink something bitter. "Keep warm. Eat if you can. Come back tomorrow."`);
+      }
+      if (p.body) {
+        p.body.bleeding = 0;
+        for (const x of p.body.wounds) if (x.severity >= 3) x.tended = true;
+      }
       const fee = Math.min(p.coins, 4);
       p.coins -= fee;
-      say(w, `${h.name} washes the wounds with boiled water, packs them with woundwort and binds them tight. ` + (fee >= 4 ? "You pay her a copper." : "\"You can cut reeds for me when you can stand,\" she says."));
+      say(w, `${h.name} washes the wounds with boiled water, packs them with woundwort and binds them tight. ` + (fee >= 4 ? "You pay a copper." : "\"You can cut reeds for me when you can stand,\" she says."));
       space.begin(w, p, "treated", 20 * MINUTE);
     },
   });

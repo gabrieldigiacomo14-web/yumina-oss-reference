@@ -23,6 +23,8 @@ export interface Learner {
   exposed?: number;
   /** 0–100: what overdrawn workings have taken out of the character (magic.md §4) */
   strain?: number;
+  /** down with a sickness (region.ts: the same rates as everyone's) */
+  sick?: boolean;
 }
 
 /** Primary and secondary attribute of each skill. */
@@ -130,7 +132,9 @@ export function needsMinute(w: World, p: Learner, minuteIndex: number, asleep: b
     if (p.nourish === 9) began = "starving";
   }
   // Spirits: hunger wears them down; otherwise they drift one point a day toward 50.
-  if ((p.nourish < 30 || (p.cold ?? 0) >= 40) && minuteIndex % 120 === 0 && p.spirits > 0) p.spirits--;
+  if ((p.nourish < 30 || (p.cold ?? 0) >= 40 || p.sick) && minuteIndex % 120 === 0 && p.spirits > 0) p.spirits--;
+  // Sickness wears at the body: tiredness creeps up unless lying still.
+  if (p.sick && !asleep && minuteIndex % 30 === 0) p.fatigue = Math.min(100, p.fatigue + 1);
   else if (minuteIndex % 1440 === 0 && p.spirits !== 50) p.spirits += p.spirits < 50 ? 1 : -1;
   return began;
 }
@@ -142,7 +146,7 @@ export function eat(p: Learner, nourish: number, spirits: number): void {
 
 /** Penalty on checks from the body's state. */
 export function bodyPenalty(p: Learner): number {
-  return (p.fatigue >= 80 ? -10 : p.fatigue >= 60 ? -5 : 0) + (p.nourish < 10 ? -10 : 0) + ((p.cold ?? 0) >= 70 ? -10 : (p.cold ?? 0) >= 40 ? -5 : 0) + ((p.strain ?? 0) >= 30 ? -10 : (p.strain ?? 0) > 0 ? -5 : 0);
+  return (p.fatigue >= 80 ? -10 : p.fatigue >= 60 ? -5 : 0) + (p.nourish < 10 ? -10 : 0) + ((p.cold ?? 0) >= 70 ? -10 : (p.cold ?? 0) >= 40 ? -5 : 0) + ((p.strain ?? 0) >= 30 ? -10 : (p.strain ?? 0) > 0 ? -5 : 0) + (p.sick ? -10 : 0);
 }
 
 // ----- warmth (SYS-PROG needs; clothing in SYS-ITEMS §3) -----

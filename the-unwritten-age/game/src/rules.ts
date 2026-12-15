@@ -18,7 +18,7 @@ import { GOOD, isMarketDay, marketDay, money, newRegion, PENNY, quote, region, R
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
 import type { Intent, Item } from "./items.ts";
-import { bandOf, dayRisk, healthDay, newCommunity, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
+import { bandOf, feverSeason, healthDay, personDay, newCommunity, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
 import { scarcity } from "./market.ts";
 import { learnFact, observe, stageOf, startingFacts } from "./knowledge.ts";
 import type { Fact } from "./knowledge.ts";
@@ -65,6 +65,9 @@ export interface Player extends Actor {
   strain?: number;
   /** clean successes with each composed working not yet made a technique */
   tries?: Record<string, number>;
+  /** day a healer last tended a sickness */
+  tended?: number;
+  sickDays?: number;
   /** what the character knows, in stages (SYS-KNOW) */
   facts?: Record<string, Fact>;
   /** a sign in the sky last noted, waiting to be borne out */
@@ -649,6 +652,34 @@ export function createGame(): Game {
     const wise = holderOf(w, "healer");
     const healer = !!wise && !wise.sick;
     healthDay(w, com, day, scarcity(GOOD.bread, r.stock.bread), healer);
+    // The player is as mortal as anyone (DEC-0019 rule 1): the same rates, the same conditions.
+    const p = player(w);
+    if (p.pending !== "dead") {
+      const cond = { fever: feverSeason(day), cold: (p.cold ?? 0) >= 70, hungry: p.nourish < 30, healer: p.tended !== undefined && day - p.tended <= 1 };
+      const what = personDay(w, "player.day", !!p.sick, 1, cond, day);
+      if (p.sick) {
+        p.sickDays = (p.sickDays ?? 0) + 1;
+        if (what === "died") {
+          p.pending = "dead";
+          p.activity = null;
+          com.chron.push({ day, text: "A newcomer at the east end died of a fever." });
+          say(w, "The fever does not break. In the small hours it stops mattering.");
+        } else if (what === "recovered") {
+          p.sick = false;
+          say(w, `The fever breaks in the night. You wake weak and wrung out, and hungry for the first time in ${p.sickDays} days.`);
+          p.sickDays = 0;
+        } else if (p.sickDays === 3) say(w, "Still the fever. You need a healer's care, warmth and food, or luck.");
+      } else if (what === "fell-sick") {
+        p.sick = true;
+        p.sickDays = 0;
+        say(w, cond.fever ? "You wake shivering with your head splitting: the fen fever. Rest, keep warm, eat; someone who knows herbs would help." : "You wake hot and aching with a sickness. Rest, keep warm, eat; someone who knows herbs would help.");
+      } else if (what === "died") {
+        // Death by mischance: the same small daily chance a stranger of the same age has.
+        p.pending = "dead";
+        p.activity = null;
+        say(w, "A cart on the Ledger Road, a slip on the bridge stones: a stupid, ordinary death. It happens to someone every year.");
+      }
+    }
     // People on the map who belong to a household are that household's members: its sickness and its deaths are theirs.
     for (const id in w.ents) {
       const f = w.ents[id] as unknown as Person;
@@ -668,22 +699,15 @@ export function createGame(): Game {
       if (!n || n.dead) continue;
       const band = bandOf("human", day - (n.born ?? -40 * 360));
       const cond = { fever: day % 360 >= 120 && day % 360 < 270, healer: healer && def.id !== wise?.id };
-      const roll = worldDraw(w, 100000, "npc.day", def.id, day);
+      const what = personDay(w, "npc.day." + def.id, !!n.sick, band, cond, day);
       let dead: string | null = null;
-      if (n.sick) {
-        const sc = sickCourse(band, cond);
-        if (roll < sc.die) dead = cond.fever ? "of the fen fever" : "of a sickness";
-        else if (roll < sc.die + sc.recover) {
-          n.sick = false;
-          com.chron.push({ day, text: `${n.name} is up and about again.` });
-        }
-      } else {
-        const dr = dayRisk(band, cond);
-        if (roll < dr.die) dead = band === 2 ? "of old age, in the night" : "by mischance";
-        else if (roll < dr.die + dr.sicken) {
-          n.sick = true;
-          com.chron.push({ day, text: `${n.name} has taken to bed with a fever.` });
-        }
+      if (what === "died") dead = n.sick ? (cond.fever ? "of the fen fever" : "of a sickness") : band === 2 ? "of old age, in the night" : "by mischance";
+      else if (what === "recovered") {
+        n.sick = false;
+        com.chron.push({ day, text: `${n.name} is up and about again.` });
+      } else if (what === "fell-sick") {
+        n.sick = true;
+        com.chron.push({ day, text: `${n.name} has taken to bed with a fever.` });
       }
       if (dead) {
         n.dead = true;

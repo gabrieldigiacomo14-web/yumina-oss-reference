@@ -220,6 +220,20 @@ export function sickCourse(band: 0 | 1 | 2, c: Conditions): { recover: number; d
   return { recover: 12000, die };
 }
 
+/**
+ * One day of health for one named individual (a named person or the player): the same rates
+ * as the households and the crowd. Returns what happened.
+ */
+export function personDay(w: World, key: string, sick: boolean, band: 0 | 1 | 2, c: Conditions, day: number): "fell-sick" | "recovered" | "died" | null {
+  const roll = worldDraw(w, 100000, key, day);
+  if (sick) {
+    const sc = sickCourse(band, c);
+    return roll < sc.die ? "died" : roll < sc.die + sc.recover ? "recovered" : null;
+  }
+  const dr = dayRisk(band, c);
+  return roll < dr.die ? "died" : roll < dr.die + dr.sicken ? "fell-sick" : null;
+}
+
 /** Chance per 100,000 household-days of a birth, for a household with two adults able to have one. */
 export const BIRTH_RATE = 62;
 /** Months (0-based) in which the fen breeds fever: Greening's end to first frosts. */
