@@ -29,9 +29,11 @@ import { folkOf } from "./folk.ts";
 import { fillOpenOffices, holderOf, newOffices, officeOf, succession } from "./offices.ts";
 import { installTheft, refusal } from "./theft.ts";
 import { formHouseholds, householdsDay } from "./households.ts";
+import { decide, fenDay, MARKS, newFen, newMoot, raiseMatter } from "./moot.ts";
+import type { Speech } from "./moot.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
-import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
+import { deed, installPeople, personProps, repute, tutorBonus } from "./people.ts";
 import type { Person } from "./people.ts";
 import type { LearnDay } from "./character.ts";
 import { airOffset, attrMod, bodyPenalty, coldStep, DEFAULT_ATTRS, eat, learn, needsMinute, sleepOwed, slept } from "./character.ts";
@@ -227,9 +229,14 @@ export function upgrade(w: World): World {
   if (p && p.learnDay && p.learnDay.since === undefined) p.learnDay = { day: Math.floor(w.core.now / DAY), total: 0, by: {}, since: w.core.now, slept: 0 };
   const r = w.regions[REGION_ID_] as any;
   if (r && r.com && !r.com.offices) r.com.offices = newOffices();
-  if (r && r.com && r.com.offices && !r.com.offices.stall) {
-    r.com.offices.stall = newOffices().stall;
+  if (r && r.com && r.com.offices && (!r.com.offices.stall || !r.com.offices.reeve)) {
+    r.com.offices.stall = r.com.offices.stall ?? newOffices().stall;
+    r.com.offices.reeve = r.com.offices.reeve ?? newOffices().reeve;
     fillOpenOffices(w, Math.floor(w.core.now / DAY));
+  }
+  if (r && r.com && !r.com.fen) {
+    r.com.fen = newFen();
+    r.com.moot = newMoot();
   }
   if (r && !r.com) {
     r.com = newCommunity(w, REGION_ID_);
@@ -651,6 +658,17 @@ export function createGame(): Game {
     const com = r.com;
     if (!com) return;
     com.wx = weatherFor(w, r.id, day, com.wx.kind);
+    // The Greyfen fills with what the broken drain cannot carry off.
+    const fenNews = fenDay(com, com.wx.kind, day);
+    if (fenNews) {
+      com.chron.push({ day, text: fenNews });
+      say(w, fenNews);
+    }
+    // Someone with a stake asks the reeve to put the drain before the moot.
+    const mira = w.ents.mira as unknown as Person | undefined;
+    const withy = Object.values(w.ents).find((e: any) => e.kind === "npc" && !e.dead && !e.sick && e.hh !== undefined && com.hh.find((h) => h.id === e.hh)?.pl === "withy" && (com.fen?.level ?? 0) >= MARKS.platforms) as Person | undefined;
+    const speaker = mira && !mira.dead && !mira.sick ? mira.name : withy ? withy.name : null;
+    if (holderOf(w, "reeve") && raiseMatter(com, day, speaker)) com.chron.push({ day, text: `${speaker} has asked the reeve to put the Sevrin Drain before the moot.` });
     const m = map(w);
     m.wind = com.wx.wind;
     // Rain damps open ground and beats down fires; dry days let the ground dry out.
@@ -744,6 +762,48 @@ export function createGame(): Game {
     }
   }
   // (succession runs at the end of each daily event: see region.day below)
+  // ----- the Hollin moot: on the green at midday on market days, when there is a matter (DEC-0043) -----
+  const GREEN_AT: [number, number] = [9, 13];
+  const announce = (w: World, day: number, res: { passed: boolean; for: number; against: number }, by: string) => {
+    const com = region(w).com!;
+    const text = res.passed ? `The moot voted ${res.for} to ${res.against} for a levy of a copper and a half a household to mend the Sevrin Drain, as ${by} asked.` : `The moot heard ${by} on the Sevrin Drain and voted ${res.against} to ${res.for} to do nothing yet.`;
+    com.chron.push({ day, text });
+    say(w, text);
+  };
+  engine.on("moot.sit", (w, _id, ctx) => {
+    const com = region(w).com;
+    const p = player(w);
+    const day = Math.floor(w.core.now / DAY);
+    if (!com?.moot?.matter || !holderOf(w, "reeve")) return;
+    const by = com.moot.matter.by;
+    if (p.pending !== "dead" && !p.pending && !p.fight && near(p, GREEN_AT[0], GREEN_AT[1], 3)) {
+      p.pending = "moot";
+      p.path = [];
+      say(w, `${holderOf(w, "reeve")!.name} calls the moot to order on the green. ${by} stands up: "The fen is a hand higher every year since the drain broke. Mend it now, while it is a levy, or pay for it later in houses."`);
+      return void ctx.halt("moot");
+    }
+    announce(w, day, decide(w, com, day, []), by);
+  });
+  engine.command("moot", {
+    validate: (w, c) => (player(w).pending !== "moot" ? "no-moot-sitting" : ["for", "against", "silent"].includes(c.choice) ? null : "unknown-choice"),
+    apply: (w, c) => {
+      const p = player(w);
+      const com = region(w).com!;
+      const day = Math.floor(w.core.now / DAY);
+      const by = com.moot!.matter!.by;
+      const speeches: Speech[] = [];
+      if (c.choice !== "silent") {
+        const r = check(w, p, { skill: "persuasion", difficulty: 30, verb: "moot", target: "drain" + day, window: 0 });
+        learn(w, p, "persuasion", { difficulty: 30, band: r.band });
+        speeches.push({ side: c.choice, band: r.band, half: repute(w).score < 10 }); // a newcomer, or one of poor name, is heard by half
+        say(w, r.band >= 3 ? `You speak ${c.choice === "for" ? "for the levy" : "against it"}, and people listen.` : r.band === 0 ? "You stumble over your words and someone laughs. It does your side no good." : `You say your piece ${c.choice === "for" ? "for the levy" : "against it"}. Some nod.`);
+        const m = w.ents.mira as unknown as Person | undefined;
+        if (m && !m.dead) deed(w, m, c.choice === "for" ? "backed-at-moot" : "spoke-against");
+      }
+      p.pending = null;
+      announce(w, day, decide(w, com, day, speeches), by);
+    },
+  });
   // First light: what the day is like, and what the sky says of tomorrow (DEC-0019 rule 7).
   recurring(engine, "dawn", DAY, (w) => {
     const r = region(w);
@@ -781,7 +841,14 @@ export function createGame(): Game {
         }
       } else if (p.nourish > 10) p.starved = 0;
     }
-    if (isMarketDay(day)) say(w, "It is the sixth day: market day in Hollin.");
+    if (isMarketDay(day)) {
+      say(w, "It is the sixth day: market day in Hollin.");
+      const com = region(w).com;
+      if (com?.moot?.matter && holderOf(w, "reeve")) {
+        say(w, `The moot sits on the green at midday: ${com.moot.matter.by} has the drain put before it.`);
+        schedule(w, day * DAY + 12 * HOUR, "moot.sit", "world");
+      }
+    }
   });
 
   engine.command("halt-activity", {
@@ -1256,6 +1323,8 @@ export function newWorld(seed: number): World {
   w.regions[REGION_ID_] = newRegion(0);
   (w.regions[REGION_ID_] as any).com = newCommunity(w, REGION_ID_);
   (w.regions[REGION_ID_] as any).com.offices = newOffices();
+  (w.regions[REGION_ID_] as any).com.fen = newFen();
+  (w.regions[REGION_ID_] as any).com.moot = newMoot();
   schedule(w, DAY + 6 * HOUR, "dawn", "world");
   addFolk(w);
   fillOpenOffices(w, 0);

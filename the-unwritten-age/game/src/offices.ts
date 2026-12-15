@@ -22,12 +22,15 @@ export interface Office {
   from: string[];
   /** set once an office that starts open has been filled for the first time */
   opened?: boolean;
+  /** the holder keeps their own day's work: the office is held beside a trade (the reeve) */
+  keepsDay?: boolean;
 }
 
 export function newOffices(): Record<string, Office> {
   return {
     smith: { id: "smith", title: "the smith of the east end", holder: "dorn", since: 0, perks: { lends: true }, at: [13, 3], from: ["wheelwright", "cooper", "carter", "labourer", "farmer"] },
     stall: { id: "stall", title: "the keeper of the crossroads stall", holder: null, since: 0, perks: { keeps: true }, at: [17, 9], from: ["carter", "baker", "alewife", "weaver", "cooper", "tanner"] },
+    reeve: { id: "reeve", title: "the reeve of Hollin", holder: null, since: 0, perks: {}, at: [9, 13], from: ["weaver", "carter", "miller", "cooper", "baker", "mason"], keepsDay: true },
     healer: { id: "healer", title: "the wise-woman of Withy End", holder: "mira", since: 0, perks: { heals: true, teaches: "foraging", teaching: 40 }, at: [26, 31], from: ["eel-fisher", "reed-cutter", "basket-maker", "fowler", "ferryman", "peat-cutter"] },
   };
 }
@@ -58,6 +61,17 @@ export function succession(w: World, day: number, playerSkill: (skill: string) =
   const com = (w.regions["sallow-mid"] as any).com as Community & { offices?: Record<string, Office> };
   const say = (t: string) => logEvent(w, "say", t);
   for (const o of Object.values(com.offices ?? {})) {
+    if (!o.holder && o.id === "reeve" && o.opened) {
+      // The moot chooses a new reeve at the next sitting: by custom, the steadiest householder of the trades that serve.
+      const heir = customHeir(w, com, o, day);
+      if (heir) {
+        o.holder = heir;
+        o.since = day;
+        install(w.ents[heir] as any, o);
+        com.chron.push({ day, text: `${(w.ents[heir] as any).name} has been chosen reeve of Hollin.` });
+      }
+      continue;
+    }
     if (!o.holder || o.holder === "player") continue;
     const old = w.ents[o.holder] as unknown as Person | undefined;
     if (old && !old.dead) continue;
@@ -76,7 +90,7 @@ export function succession(w: World, day: number, playerSkill: (skill: string) =
     } else if (heir) {
       const n = w.ents[heir] as any;
       install(n, o);
-      n.line = o.id === "smith" ? `"I've the forge now. Dorn's prices, near enough, and I'll learn the rest." ${n.name} wipes their hands.` : o.id === "stall" ? `"I keep the stall now. Same prices as the dealers set, and I count the stock every morning."` : `"Someone has to know the herbs, now. It may as well be me." ${n.name} looks tired.`;
+      n.line = o.id === "smith" ? `"I've the forge now. Dorn's prices, near enough, and I'll learn the rest." ${n.name} wipes their hands.` : o.id === "reeve" ? `"They have made me reeve. I did not ask for it."` : o.id === "stall" ? `"I keep the stall now. Same prices as the dealers set, and I count the stock every morning."` : `"Someone has to know the herbs, now. It may as well be me." ${n.name} looks tired.`;
       com.chron.push({ day, text: `${n.name} has taken up the place of ${o.title}.` });
     } else {
       com.chron.push({ day, text: `No one has taken up the place of ${o.title}. It stands empty.` });
@@ -106,6 +120,8 @@ export function customHeir(w: World, com: Community & { offices?: Record<string,
 
 function install(n: any, o: Office): void {
   Object.assign(n, o.perks);
+  n.office = o.id;
+  if (o.keepsDay) return;
   const home = n.sched?.night ?? [n.x, n.y];
   n.sched = { dawn: o.at, morning: o.at, midday: o.at, afternoon: o.at, evening: home, night: home };
   n.office = o.id;
@@ -115,7 +131,7 @@ function install(n: any, o: Office): void {
 export function fillOpenOffices(w: World, day: number): void {
   const com = (w.regions["sallow-mid"] as any).com as Community & { offices?: Record<string, Office> };
   for (const o of Object.values(com.offices ?? {})) {
-    if (o.holder !== null || o.opened || o.id !== "stall") continue;
+    if (o.holder !== null || o.opened || (o.id !== "stall" && o.id !== "reeve")) continue;
     o.opened = true;
     const heir = customHeir(w, com, o, day);
     o.holder = heir;
@@ -123,7 +139,8 @@ export function fillOpenOffices(w: World, day: number): void {
     if (heir) {
       const n = w.ents[heir] as any;
       install(n, o);
-      n.line = `"Eggs, bread, salt, eel when there's eel. Prices are the dealers', not mine; don't argue them with me."`;
+      if (o.id === "stall") n.line = `"Eggs, bread, salt, eel when there's eel. Prices are the dealers', not mine; don't argue them with me."`;
+      else n.line = `"I'm reeve this year, for my sins. The moot sits on the green at midday on market days. Anyone may come; householders may speak."`;
     }
   }
 }

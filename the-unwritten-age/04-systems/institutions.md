@@ -142,6 +142,7 @@ Everything is visible in the world as people doing things in places: the moot me
 ## Prototype scope
 
 - **P1:** none beyond named employers (the forge as a workshop with a master).
+- **Built in P1 (2026-12-15, DEC-0043):** the Hollin moot as a decision of weighted household voices with the player's speech; the reeve as an office; one matter (mending the Sevrin Drain) raised by those with a stake as the fen rises.
 - **P2:** the institution model for households, one workshop, the Hollin moot and the Sallow circuit of the Oath; offices with one election and one succession by death; factions in the moot; a decision the player can influence (the Fallow tally or the Lector's licence to dig).
 - **P3:** founding and leading; treaties; musters and the aggregated battle model at skirmish scale.
 - **Later:** states, war, schism, the 200-year runs.

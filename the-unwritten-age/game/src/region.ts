@@ -125,6 +125,9 @@ export interface Community {
   /** running totals, for the stability checks */
   births: number;
   deaths: number;
+  /** the Greyfen's water and the moot (moot.ts) */
+  fen?: import("./moot.ts").Fen;
+  moot?: import("./moot.ts").Moot;
 }
 
 /** Ages at which adulthood and old age begin (03-world/races.md). */
@@ -268,6 +271,8 @@ function note(c: Community, day: number, text: string): void {
 export function healthDay(w: World, c: Community, day: number, breadScarcity: number, healer: boolean): void {
   for (const h of c.hh) {
     const cond = conditionsFor(h.w, day, c.wx, breadScarcity, healer, h.hu);
+    // Withy End sleeps in the damp once the fen is over its platforms (moot.ts MARKS.platforms).
+    if (h.pl === "withy" && c.fen && c.fen.level >= 9000) cond.cold = true;
     for (let i = h.m.length - 1; i >= 0; i--) {
       const serial = h.k[i];
       const band = bandOf(h.pe, day - h.m[i]);
@@ -296,7 +301,9 @@ export function healthDay(w: World, c: Community, day: number, breadScarcity: nu
     const life = LIFE[h.pe];
     const parents = h.m.filter((b) => day - b >= life.adult * YEAR && day - b < 45 * YEAR).length;
     const kids = h.m.filter((b) => day - b < life.adult * YEAR).length;
-    if (parents >= 2 && kids < 6 && worldDraw(w, 100000, "hh.birth", h.id, day) < Math.floor(BIRTH_RATE / (cond.hungry ? 2 : 1))) {
+    // Oshen children are quickened only in clean still water: in the vale, the Standing Pool (races.md).
+    const nursery = h.pe !== "oshen" || !c.fen || c.fen.pool === "clear";
+    if (nursery && parents >= 2 && kids < 6 && worldDraw(w, 100000, "hh.birth", h.id, day) < Math.floor(BIRTH_RATE / (cond.hungry ? 2 : 1))) {
       h.m.push(day);
       h.k.push(h.n++);
       c.births++;

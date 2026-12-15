@@ -12,7 +12,7 @@ import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmt
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
 import { woundsText, wornItems } from "./encounter.ts";
-import { REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
+import { repute, REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
 import { GOOD, GOODS, isMarketDay, money, quote, region } from "./market.ts";
 import { journalOf, showOdds, stageOf } from "./knowledge.ts";
 import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
@@ -300,6 +300,24 @@ export default function App() {
           {p.coins >= cost ? btn("Pay", () => exec({ type: "reckon", choice: "pay" })) : null}
           {btn("Deny it", () => exec({ type: "reckon", choice: "deny" }))}
           {btn("Fight", () => exec({ type: "reckon", choice: "fight" }))}
+        </div>
+      </div>
+    );
+  } else if (p.pending === "moot") {
+    const c = region(w).com as any;
+    const day = Math.floor(w.core.now / 864000);
+    const spec = { skill: "persuasion", difficulty: 30, verb: "moot", target: "drain" + day, window: 0 };
+    const known = repute(w).score >= 10;
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>The moot on the green</div>
+        <div>{c?.moot?.matter?.by ?? "Someone"} asks for a levy of a copper and a half from every household to mend the Sevrin Drain.</div>
+        <div style={S.dim}>The water is {Math.floor((c?.fen?.level ?? 0) / 10)} mm above where it stood before the drain broke{c?.fen?.pool === "drowned" ? ", and the Standing Pool is drowned" : ""}.</div>
+        <div style={S.dim}>If you speak (Persuasion {skillOf(p, "persuasion")} against 30): {pct(odds(w, spec))}{known ? "" : ". You are not known here yet: you will be heard by half."}</div>
+        <div style={S.bar}>
+          {btn("Speak for the levy", () => exec({ type: "moot", choice: "for" }))}
+          {btn("Speak against", () => exec({ type: "moot", choice: "against" }))}
+          {btn("Hold your tongue", () => exec({ type: "moot", choice: "silent" }))}
         </div>
       </div>
     );
