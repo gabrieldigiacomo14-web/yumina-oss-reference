@@ -24,6 +24,7 @@ import { LEVY } from "./moot.ts";
 import { PORT_MAP, portHolder } from "./port.ts";
 import { FIT_COST, FIT_HOURS, LEAVE, SHOP_ANVIL, SHOP_RENT } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn } from "./festivals.ts";
+import { CHAPTERS } from "./origins.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -68,6 +69,7 @@ export default function App() {
   const [sheet, setSheet] = React.useState(false);
   const [stall, setStall] = React.useState(false);
   const [quayMarket, setQuayMarket] = React.useState(false);
+  const [answers, setAnswers] = React.useState([] as number[]);
   const [forge, setForge] = React.useState(null as string | null);
   const [journal, setJournal] = React.useState(false);
   // A working being composed: its parts, and the place chosen for it once tapped.
@@ -82,6 +84,8 @@ export default function App() {
     const saved = loadWorld(api.variables);
     if (saved) upgrade(saved);
     const w = saved ?? newWorld(fnv1a(String(api.sessionId || "local")));
+    // A new life begins with the quick start: eight questions about the childhood before Hollin (DEC-0061).
+    if (!saved) (w.ents.player as any).pending = "origin";
     ref.current = { game, w, clock: w.core.now, last: {}, sent: new Set([w.core.done]), dirty: !saved, lastSave: 0, mode: "live", api };
   }
   const st = ref.current;
@@ -370,6 +374,29 @@ export default function App() {
           {btn("Patch it", () => exec({ type: "patch" }))}
           {btn("Tell the smith", () => exec({ type: "leave-it" }))}
         </div>
+      </div>
+    );
+  } else if (p.pending === "origin") {
+    const i = answers.length;
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>Before Hollin{i < CHAPTERS.length ? ` (${i + 1} of ${CHAPTERS.length})` : ""}</div>
+        {i < CHAPTERS.length ? (
+          <div>
+            <div>{CHAPTERS[i].title}</div>
+            {CHAPTERS[i].answers.map((a, k) => <div key={"o" + i + k} style={S.bar}>{btn(a.text, () => setAnswers([...answers, k]), "o" + i + "-" + k)}</div>)}
+            <div style={S.bar}>
+              {i > 0 ? btn("Back", () => setAnswers(answers.slice(0, -1)), "oback") : null}
+              {btn("Decide for me", () => exec({ type: "origin", answers: "seed" }), "oseed")}
+              {btn("Begin as the usual newcomer", () => exec({ type: "origin", usual: true }), "ousual")}
+            </div>
+          </div>
+        ) : (
+          <div style={S.bar}>
+            {btn("Begin", () => exec({ type: "origin", answers }), "obegin", true)}
+            {btn("Back", () => setAnswers(answers.slice(0, -1)), "oback2")}
+          </div>
+        )}
       </div>
     );
   } else if (onQuay && quayMarket && besideEnt(w.ents["p-market"], 2) && portHolder(w, "dealer")) {

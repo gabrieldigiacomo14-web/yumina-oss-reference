@@ -10,7 +10,7 @@ Total time: about 30 minutes. Write short answers under each test (or just tell 
 
 1. On a computer, open Yumina, go to your cards, choose **Import**, and pick the `.card.json` file.
 2. Start a new session with the card.
-3. **Expected:** a dark screen with a clock ("06:00 · 1 Icebreak 812"), a green map with a round "@" marker, a text log, and buttons (Pause, Sheet, Ember Hand, Lay tinder, Gather reeds, Rest).
+3. **Expected:** a dark screen with a clock ("06:00 · 1 Icebreak 812"), a green map with a round "@" marker, and a panel **Before Hollin (1 of 8)** asking about your childhood. Answer a few questions, or press **Decide for me** or **Begin as the usual newcomer**. Then the text log and the buttons appear (Pause, Sheet, Ember Hand, Lay tinder, Gather reeds, Rest).
 4. **Report:** did it import (yes/no, any error text)? Did the map appear? Roughly how many seconds until it appeared?
 
 ## Test 2 — Does it play and save? (TE-02)

@@ -70,3 +70,4 @@
 - 2026-12-15: Sallowmouth's quay as a walkable map with seven mortal people who keep its work (DEC-0057); the hosted test pack refreshed. 113 game tests pass; twelve sandbox checks pass (Chromium only). Card 423 KB.
 - 2026-12-15: the Pool's recovery and Oshen kin from the lower river (DEC-0058); a workshop of the player's own in the tollhouse back room (DEC-0059). 119 game tests pass; thirteen sandbox checks pass (Chromium only). Card 437 KB.
 - 2026-12-15: Hollin's six festivals, with fairs, the green and the smiths' table (DEC-0060). 122 game tests pass; thirteen sandbox checks pass (Chromium only).
+- 2026-12-15: the quick start, eight questions about the childhood before Hollin (DEC-0061). 125 game tests pass; fourteen sandbox checks pass (Chromium only). Card 455 KB.

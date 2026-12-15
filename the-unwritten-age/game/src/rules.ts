@@ -23,6 +23,7 @@ import { addPort, MOORING, PORT_MAP, PORT_TOWN, portDay, portHolder } from "./po
 import { FIT_COST, FIT_HOURS, fitted, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_RENT, shopWeek } from "./shop.ts";
 import type { Shop } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn, judgesPrefer, rivalPiece } from "./festivals.ts";
+import { CHAPTERS, originOf, seededAnswers } from "./origins.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
@@ -1249,6 +1250,37 @@ export function createGame(): Game {
     if (holderOf(w, "reeve")?.id === id) return GREEN_AT;
     return [GREEN_AT[0] - 3 + worldDraw(w, 7, "green", id), GREEN_AT[1] - 3 + worldDraw(w, 6, "green-y", id)];
   }
+  // The quick start (DEC-0061): a childhood down the river, told in eight answers, before the first free day.
+  engine.command("origin", {
+    validate: (w, c) => {
+      if (player(w).pending !== "origin") return "not-at-the-start";
+      if (c.usual) return null;
+      const a = c.answers === "seed" ? seededAnswers(w) : c.answers;
+      return Array.isArray(a) && a.length === CHAPTERS.length && a.every((x: number) => Number.isInteger(x) && x >= 0 && x < 4) ? null : "answer-every-question";
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      p.pending = null;
+      if (c.usual) return void say(w, "You are a newcomer to Hollin, as you have been since you stepped off the road.");
+      const o = originOf(c.answers === "seed" ? seededAnswers(w) : c.answers);
+      p.skills = { ...o.skills };
+      p.attrs = { ...DEFAULT_ATTRS };
+      for (const [k, v] of Object.entries(o.attrs)) p.attrs[k] += v;
+      for (const r of o.results) {
+        if ("rel" in r) {
+          const n = w.ents[r.rel] as unknown as Person | undefined;
+          if (n && !n.dead) {
+            n.rel.fam = Math.max(n.rel.fam, 15);
+            n.rel.aff += 8;
+            say(w, `${r.text[0].toUpperCase()}${r.text.slice(1)}.`);
+          }
+        } else if ("fact" in r) learnFact(w, p, r.fact, r.stage, "told", "your childhood");
+        else p.items.push(makeItem("i" + ++p.itemSeq, r.item, r.q));
+      }
+      p.mana = Math.min(p.mana, manaCap(p));
+      say(w, "That was the life before. This is Hollin, and the first free morning of the rest of it.");
+    },
+  });
   // The smiths' table at the Wool Fair (DEC-0060): a piece of one's own work against the smith's.
   engine.command("show-piece", {
     validate: (w, c) => {
