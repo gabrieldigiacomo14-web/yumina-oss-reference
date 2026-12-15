@@ -83,3 +83,4 @@
 - 2026-12-15: the player's own words at the moot, in requests and in denying a theft (DEC-0071); the lock is Dorn's work, not Wynn's. 165 game tests pass; eighteen sandbox checks pass (Chromium only). Card 549 KB.
 - 2026-12-15: strangers greet the player by title; a steadfast name helps with requests (DEC-0072). 166 game tests pass; eighteen sandbox checks pass (Chromium only).
 - 2026-12-15: living plainly in the reeds or at your own anvil (DEC-0073). 168 game tests pass; eighteen sandbox checks pass (Chromium only). Card 552 KB.
+- 2026-12-15: a whole-year check of the slice; habits move a trait once a day; the master's shifts teach no harder than the master; falling sick stops the clock (DEC-0074; `game/year.mts`). 169 game tests pass; eighteen sandbox checks pass (Chromium only). Card 553 KB.

@@ -154,3 +154,32 @@ test("a week at your own anvil: careful knives from your own iron, hung by the d
   assert.ok(made.length >= 1, "a piece was made");
   assert.ok((p.shop.forSale ?? []).length >= 1, "and hung by the door");
 });
+
+test("falling sick stops the clock, and a sick character living plainly stays in bed (DEC-0074)", () => {
+  const g = createGame();
+  let w: any, p: any;
+  const halts: string[] = [];
+  const ctx = { engine: g.engine, halt: (r: string) => halts.push(r) } as any;
+  // Day after day of the regional event alone, until the world's own draw makes the character ill;
+  // a world where a mischance kills them first is passed over.
+  for (let seed = 3; seed < 12; seed++) {
+    w = newWorld(seed);
+    p = player(w) as any;
+    halts.length = 0;
+    for (let d = 1; d < 1500 && !p.sick && p.pending !== "dead"; d++) {
+      w.core.now = d * DAY + 3 * HOUR;
+      w.core.q = [];
+      g.engine.handlers["region.day"](w, "world", ctx);
+    }
+    if (p.sick) break;
+  }
+  assert.ok(p.sick, "the character fell sick in some world");
+  assert.ok(halts.includes("fell-sick"));
+  // Ill at ten in the morning with a leap running: the routine goes to bed, not to the forge.
+  w.core.now = Math.floor(w.core.now / DAY) * DAY + 10 * HOUR;
+  Object.assign(p, { pending: null, act: null, path: [], activity: null, fatigue: 30, x: 7, y: 18 });
+  assert.ok(g.engine.exec(w, { type: "leap", to: "week" }).ok);
+  g.engine.advanceTo(w, w.core.now + 20 * 600, 20000);
+  assert.ok(!p.activity || p.activity.kind === "rest", "resting, not working: " + p.activity?.kind);
+  assert.ok(Math.abs(p.x - 7) <= 1 && Math.abs(p.y - 18) <= 1, "by the cot");
+});

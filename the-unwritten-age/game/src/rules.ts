@@ -63,6 +63,8 @@ import { airOffset, attrMod, bodyPenalty, coldStep, DEFAULT_ATTRS, eat, learn, n
 
 export const START_YEAR = 812;
 export const START_TICK = 6 * HOUR; // the first morning, at dawn
+/** The smithing of the forge's master, for the work they can set a hand (DEC-0074): a town smith, Expert. */
+export const SMITH_SKILL = 55;
 export const MAP_ID = "hollin-east";
 
 export interface Player extends Actor {
@@ -534,8 +536,10 @@ export function createGame(): Game {
     if (act.kind === "work") {
       p.coins += 1;
       p.fatigue = Math.min(100, p.fatigue + 3);
-      // Three ten-minute parts set by the master to suit the hand, under his eye (teacher +35).
-      for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: (p.skills.smithing ?? 0) + 5, bonus: 35, certain: !!p.borrowed?.smithing });
+      // Three ten-minute parts set by the master to suit the hand, under his eye (teacher +35); a master
+      // can set work no harder than their own, so past them the shifts teach less and less (DEC-0074).
+      const master = (smith(w) as any)?.smithing ?? SMITH_SKILL;
+      for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: Math.min((p.skills.smithing ?? 0) + 5, master), bonus: 35, certain: !!p.borrowed?.smithing });
       say(w, `Half an hour at the bellows and the anvil. ${sn(w)} drops a copper in your palm. (${act.done}/${act.parts})`);
       const day = Math.floor(w.core.now / DAY);
       // A seam once sewn holds for weeks; until it is, the old leather goes on most days (DEC-0064).
@@ -702,7 +706,8 @@ export function createGame(): Game {
       engine.exec(w, { type: "eat", what: food.id });
       return again(MINUTE);
     }
-    if (hour >= 21 || hour < 6) {
+    // Ill, the plain round is bed, warmth and food: no work, by day or night (DEC-0074).
+    if (hour >= 21 || hour < 6 || p.sick) {
       if (!near(p, 7, 18, 1)) return go(7, 18);
       // Rested already: lie awake till the light, without getting up and down all night.
       if (p.fatigue === 0 && p.mana >= manaCap(p) && !sleepOwed(w, p)) space.begin(w, p, "wait", 30 * MINUTE);
@@ -1115,7 +1120,7 @@ export function createGame(): Game {
     },
   });
   // Weather, the ground, and the health of everyone in the community (SYS-SIM §2, steps 1 and 6).
-  function regionDay(w: World, day: number): void {
+  function regionDay(w: World, day: number, ctx?: Ctx): void {
     const r = region(w);
     const com = r.com;
     if (!com) return;
@@ -1182,11 +1187,14 @@ export function createGame(): Game {
           p.sick = false;
           say(w, `The fever breaks in the night. You wake weak and wrung out, and hungry for the first time in ${p.sickDays} days.`);
           p.sickDays = 0;
+          ctx?.halt("recovered");
         } else if (p.sickDays === 3) say(w, "Still the fever. You need a healer's care, warmth and food, or luck.");
       } else if (what === "fell-sick") {
         p.sick = true;
         p.sickDays = 0;
         say(w, cond.fever ? "You wake shivering with your head splitting: the fen fever. Rest, keep warm, eat; someone who knows herbs would help." : "You wake hot and aching with a sickness. Rest, keep warm, eat; someone who knows herbs would help.");
+        // Being ill is the player's to answer (DEC-0074): the clock stops, and with it any leap.
+        ctx?.halt("fell-sick");
       } else if (what === "died") {
         // Death by mischance: the same small daily chance a stranger of the same age has.
         p.pending = "dead";
@@ -1775,7 +1783,7 @@ export function createGame(): Game {
     // In the small hours, someone in want may come to the door of a sleeper with coin (DEC-0063).
     night?.night(w, ctx);
     folk.day(w);
-    regionDay(w, day);
+    regionDay(w, day, ctx);
     if (region(w).com && day % 360 === 0) refreshFolk(w, day);
     if (region(w).com) succession(w, day, (k) => skillOf(player(w), k));
     // Wasting: weeks without food end a life (SYS-PROG §7). Signs come long before the end.

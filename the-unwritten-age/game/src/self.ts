@@ -83,6 +83,8 @@ export interface Self {
   /** how many times each tagged thing has been done */
   done?: Record<string, number>;
   marked?: { k: string; t: number };
+  /** the kinds already counted toward traits today: a habit says something once a day, however often it is done */
+  today?: { day: number; kinds: string[] };
   spirits: number;
 }
 
@@ -114,6 +116,10 @@ export function mark(w: World, p: Self, kind: string, say: (t: string) => void =
   (p.done ??= {})[kind] = (p.done[kind] ?? 0) + 1;
   const tag = TAGS[kind];
   if (!tag) return;
+  const day = Math.floor(w.core.now / 864000);
+  if (!p.today || p.today.day !== day) p.today = { day, kinds: [] };
+  if (p.today.kinds.includes(kind)) return;
+  p.today.kinds.push(kind);
   const traits = (p.traits ??= {});
   let against = false;
   for (const a of Object.keys(tag) as Axis[]) {
@@ -177,7 +183,7 @@ export const TITLES: Title[] = [
   { id: "true", name: "Good for their word", kind: "descriptive", why: "you pay back what you owe and keep what you promise", when: [{ done: "repaid", min: 1 }, { trait: "fidelity", pole: 1 }] },
   { id: "open-hand", name: "Open-handed", kind: "descriptive", why: "you give, unasked", when: [{ done: "gift", min: 3 }, { trait: "generosity", pole: 1 }] },
   { id: "ember", name: "Ember-hand", kind: "descriptive", why: "you work heat as well as anyone in the vale", when: [{ skill: "heat", min: 30 }] },
-  { id: "forge-hand", name: "Forge hand", kind: "descriptive", why: "you have worked twenty shifts at Wynn's forge", when: [{ done: "worked-shift", min: 20 }] },
+  { id: "forge-hand", name: "Forge hand", kind: "descriptive", why: "you have worked twenty shifts at the forge", when: [{ done: "worked-shift", min: 20 }] },
 ];
 
 export interface Sheet extends Self {

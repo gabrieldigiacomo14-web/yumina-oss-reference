@@ -18,6 +18,10 @@ test("a deed seen by many counts once toward who the player is", () => {
   assert.equal(p.traits.mercy, 8);
   w.core.now += 1;
   deed(w, npcs[0], "spared");
+  assert.equal(p.done.spared, 2);
+  assert.equal(p.traits.mercy, 8, "the same kind of deed says something once a day");
+  w.core.now += DAY;
+  deed(w, npcs[0], "spared");
   assert.equal(p.traits.mercy, 16);
 });
 
@@ -25,7 +29,7 @@ test("a trait is named at sixty, kept above forty, and acting against it costs s
   const w = newWorld(4);
   const p: any = { spirits: 50, skills: {} };
   for (let i = 0; i < 8; i++) {
-    w.core.now += 1;
+    w.core.now += DAY;
     mark(w, p, "spared");
   }
   assert.ok(p.traits.mercy >= NAME_AT);
