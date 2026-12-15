@@ -74,3 +74,55 @@ test("the same world trades the same way", () => {
   assert.deepEqual(a.regions.trade, b.regions.trade);
   assert.deepEqual((a.regions.sallowmouth as any).stock, (b.regions.sallowmouth as any).stock);
 });
+
+test("the player takes passage to Ansel's Weir, deals in its market, hears its news and comes home days later", async () => {
+  const { createGame, player } = await import("../src/rules.ts");
+  const { advanceExactly } = await import("../../uwe/src/engine.ts");
+  const { DAY, HOUR } = await import("../../uwe/src/world.ts");
+  const g = createGame();
+  const w = newWorld(5);
+  const p = player(w) as any;
+  p.items.push({ id: "tc", form: "cloak", mats: ["wool"], q: 2, cond: 100, max: 100 });
+  p.worn.push("tc");
+  p.coins = 300;
+  // Wait at the landing for a day the Weir barges are in.
+  let day = 0;
+  for (let d = 1; d < 20 && !day; d++) {
+    advanceExactly(g.engine, w, d * DAY + 9 * HOUR);
+    p.pending = null;
+    if (trade(w).fleets.some((f) => f.far === "ansels-weir" && f.lastIn === d)) day = d;
+  }
+  assert.ok(day, "the Weir barges put in within a few days");
+  [p.x, p.y, p.path] = [1, 8, []];
+  p.act = null;
+  assert.equal(g.engine.exec(w, { type: "passage", to: "sallowmouth" }).ok, trade(w).fleets.some((f) => f.far === "sallowmouth" && f.lastIn === day));
+  if (p.away) {
+    p.away = null;
+    p.act = null;
+    p.coins = 300;
+  }
+  neighbour(w, "ansels-weir").chron.push({ day, text: "The miller's daughter is to marry a Tolbridge man." });
+  const r = g.engine.exec(w, { type: "passage", to: "ansels-weir" });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(p.coins, 300 - 10);
+  const left = w.core.now;
+  let h = g.engine.advanceTo(w, w.core.now + 5 * DAY).halt?.reason;
+  while (h && h !== "port") h = g.engine.advanceTo(w, w.core.now + 5 * DAY).halt?.reason;
+  assert.equal(h, "port");
+  assert.equal(p.pending, "port");
+  assert.ok(w.core.now - left >= DAY, "it takes a day or more");
+  assert.ok(w.log.slice(-3).some((e: any) => JSON.stringify(e).includes("miller's daughter")), "the quay's talk is heard");
+  const cloakHere = priceIn(neighbour(w, "ansels-weir") as any, "cloak");
+  assert.equal(g.engine.exec(w, { type: "port", choice: "buy", good: "cloak" }).ok, true);
+  assert.ok(p.coins >= 290 - Math.ceil(cloakHere * 1.1) - 1);
+  // In port the player has a decision and nothing in hand, so the interface holds the clock (DEC-0005).
+  assert.ok(p.pending && !p.act);
+  assert.equal(g.engine.exec(w, { type: "port", choice: "home" }).ok, true);
+  h = g.engine.advanceTo(w, w.core.now + 5 * DAY).halt?.reason;
+  while (h && h !== "home") h = g.engine.advanceTo(w, w.core.now + 5 * DAY).halt?.reason;
+  assert.equal(h, "home");
+  assert.deepEqual([p.x, p.y], [1, 8]);
+  assert.equal(p.away, null);
+  assert.ok(p.nourish >= 40, "fed aboard");
+  assert.ok(p.items.filter((i: any) => i.form === "cloak").length >= 2, "with a Weir cloak in the pack");
+});

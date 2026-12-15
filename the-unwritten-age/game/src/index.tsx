@@ -13,12 +13,13 @@ import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
 import { woundsText, wornItems } from "./encounter.ts";
 import { lessonFee, lessonsFor, repute, REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
-import { GOOD, GOODS, isMarketDay, money, purse, quote, region } from "./market.ts";
+import { GOOD, GOODS, isMarketDay, money, priceIn, purse, quote, region } from "./market.ts";
 import { journalOf, showOdds, stageOf, TOPICS } from "./knowledge.ts";
 import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
 import { holderOf, officeOf } from "./offices.ts";
 import { keeperOf } from "./theft.ts";
 import { movables } from "./motion.ts";
+import { FARE, neighbour, PORT_SPREAD, trade, TRADED } from "./trade.ts";
 import { LEVY } from "./moot.ts";
 
 declare const React: any;
@@ -161,6 +162,8 @@ export default function App() {
         const busy = !!p.activity || (!!p.act && p.act.k !== "move" && p.act.k !== "fight" && p.act.k !== "idle");
         const speed = busy ? FAST_SPEED : LIVE_SPEED;
         s.clock = Math.max(s.clock, s.w.core.now) + (dt / 1000) * speed * 10;
+        // Days aboard a barge pass at once: the clock runs on to the landing (DEC-0050).
+        if (p.act && p.act.k === "journey") s.clock = Math.max(s.clock, p.act.t1);
         const r = s.game.engine.advanceTo(s.w, Math.floor(s.clock), 20000);
         if (r.halt) {
           s.clock = s.w.core.now;
@@ -303,6 +306,24 @@ export default function App() {
           {btn("Deny it", () => exec({ type: "reckon", choice: "deny" }))}
           {btn("Fight", () => exec({ type: "reckon", choice: "fight" }))}
         </div>
+      </div>
+    );
+  } else if (p.pending === "port" && p.away) {
+    const n = neighbour(w, p.away.to);
+    const pr = (g: string, buy: boolean) => { const v = priceIn(n as any, g); return buy ? Math.ceil((v * (100 + PORT_SPREAD)) / 100) : Math.floor((v * (100 - PORT_SPREAD)) / 100); };
+    const goods = ["bread", "ale", ...TRADED];
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>{n.name}</div>
+        <div style={S.dim}>You have {money(p.coins)}. Prices here are the town's, not Hollin's.{(n as any).toll ? ` Goods for the vale pay ${(n as any).toll} in the hundred at Tolbridge.` : ""}</div>
+        {goods.map((g) => (
+          <div key={"pg" + g} style={S.bar}>
+            <span style={S.grow}>{GOOD[g].name}</span>
+            {(n.stock[g] ?? 0) > 0 ? btn("Buy " + money(pr(g, true)), () => exec({ type: "port", choice: "buy", good: g }), "pb" + g) : null}
+            {(p.inv[g] ?? 0) > 0 || (ITEM_GOODS[g] && spareItem(p as any, ITEM_GOODS[g])) ? btn("Sell " + money(pr(g, false)), () => exec({ type: "port", choice: "sell", good: g }), "ps" + g) : null}
+          </div>
+        ))}
+        <div style={S.bar}>{btn("Take a barge home to Hollin", () => exec({ type: "port", choice: "home" }), "home")}</div>
       </div>
     );
   } else if (p.pending === "moot") {
@@ -529,6 +550,8 @@ export default function App() {
         if (empty) acts.push(btn("Fill the phial here (the ground pays)", () => exec({ type: "draw-store", item: empty.id })));
       }
       for (const t of movables(w)) if (Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) === 1) acts.push(btn("Push " + t.name.replace(/^a /, "the "), () => exec({ type: "push", thing: t.id }), "push" + t.id));
+      if (Math.abs(p.x - 1) <= 2 && Math.abs(p.y - 8) <= 2)
+        for (const f of trade(w)?.fleets ?? []) if (f.lastIn === Math.floor(w.core.now / 864000) && w.core.now % 864000 < 14 * 36000) acts.push(btn(`Take passage with ${f.name} (${money(FARE[f.far])})`, () => exec({ type: "passage", to: f.far }), "pass" + f.far));
       acts.push(btn("Compose a working", () => setSpell({ verb: "heat", form: "touch", n: 1 }), "compose"));
       acts.push(btn("Ember Hand", () => setTarget(target === "cast-ember" ? null : "cast-ember"), "ember", target === "cast-ember"));
       if (p.tech && p.tech.quench) acts.push(btn("Quenching Palm", () => setTarget(target === "cast-quench" ? null : "cast-quench"), "quench", target === "cast-quench"));

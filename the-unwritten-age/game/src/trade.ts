@@ -13,6 +13,7 @@ import type { Region } from "./market.ts";
 /** Kilograms a unit weighs in a barge. Bread and ale do not travel; tinder is not worth the room. */
 export const WEIGHT: Record<string, number> = { grain: 30, eel: 1, cheese: 1, charcoal: 10, iron: 5, knife: 1, store: 1, cloak: 2 };
 export const TRADED = Object.keys(WEIGHT);
+const SPREAD = 10;
 
 /** What the middle vale itself makes, in percent of the base table, now that iron, stores and cloth come by river. */
 export const VALE_MAKE: Record<string, number> = { grain: 105, iron: 29, store: 0, cloak: 20 };
@@ -44,6 +45,8 @@ export interface Fleet {
   news: { from: string; day: number; text: string }[];
   /** laid up until this day (a lost barge being replaced) */
   idle?: number;
+  /** the last day it put in at Hollin: a passenger can still catch it that day */
+  lastIn?: number;
 }
 
 export interface Trade {
@@ -67,6 +70,15 @@ const NEIGHBOURS: Record<string, { name: string; mk: Record<string, number>; us:
     days: [2, 1], // up, down
   },
 };
+
+/** Days aboard each way: [from Hollin, back to Hollin]. */
+export function passageDays(far: string): [number, number] {
+  const d = NEIGHBOURS[far].days;
+  return [d[0] + 1, d[1] + 1];
+}
+/** A passenger's fare, keep aboard included, in coppers. */
+export const FARE: Record<string, number> = { sallowmouth: 30, "ansels-weir": 10 };
+export const PORT_SPREAD = SPREAD;
 
 export function neighbour(w: World, id: string): Neighbour {
   return w.regions[id] as Neighbour;
@@ -105,7 +117,6 @@ function pricesAt(r: Region): Record<string, number> {
   return Object.fromEntries(TRADED.map((g) => [g, priceIn(r, g)]));
 }
 
-const SPREAD = 10;
 const buyAt = (r: Region, g: string) => Math.ceil((priceIn(r, g) * (100 + SPREAD)) / 100);
 const sellAt = (r: Region, g: string) => Math.floor((priceIn(r, g) * (100 - SPREAD)) / 100);
 const tollOf = (w: World, f: Fleet) => neighbour(w, f.far).toll ?? 0;
@@ -148,6 +159,7 @@ function arrive(w: World, f: Fleet, day: number, hollinNews: (text: string) => v
     if (!f.load[g]) delete f.load[g];
   }
   f.seen[f.at] = pricesAt(here);
+  if (f.at === REGION_ID) f.lastIn = day;
   // Unsold goods stay aboard. News comes ashore at Hollin; the far end's news goes aboard.
   if (f.at === REGION_ID) {
     for (const n of f.news) hollinNews(`Word from ${n.from} (${day - n.day} days old): ${n.text}`);

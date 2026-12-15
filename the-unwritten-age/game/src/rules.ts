@@ -15,7 +15,8 @@ import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } fr
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
 import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
-import { installTrade, tradeDay } from "./trade.ts";
+import { FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay } from "./trade.ts";
+import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
@@ -87,6 +88,8 @@ export interface Player extends Actor {
   wxk?: string;
   /** a one-use advantage bought by a bargain */
   edge?: { skill: string; add: number } | null;
+  /** aboard a barge or in a port downriver or up (DEC-0050) */
+  away?: { to: string; since: number } | null;
   activity?: { kind: string; parts: number; done: number; form?: string; intent?: Intent; worst?: number; serial?: number } | null;
   /** a decision the player must take before going on */
   pending?: string | null;
@@ -865,6 +868,97 @@ export function createGame(): Game {
     },
   });
 
+  // ----- passage by barge, and a day's dealing in another town (DEC-0050) -----
+  const LANDING: [number, number] = [1, 8];
+  const today = (w: World) => Math.floor(w.core.now / DAY);
+  /** The fleet for that town that put in at Hollin today and leaves in the early afternoon. */
+  const boatFor = (w: World, to: string) => trade(w)?.fleets.find((f) => f.far === to && f.lastIn === today(w) && !(f.idle && f.idle > today(w))) ?? null;
+  engine.command("passage", {
+    validate: (w, c) => {
+      const p = player(w);
+      if (!FARE[c.to]) return "no-such-place";
+      if (!near(p, LANDING[0], LANDING[1], 2)) return "not-at-the-landing";
+      if (!boatFor(w, c.to) || (w.core.now % DAY) >= 14 * HOUR) return "no-barge-today";
+      return free(w) ?? (p.coins < FARE[c.to] ? "cannot-afford" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const f = boatFor(w, c.to)!;
+      p.coins -= FARE[c.to];
+      p.path = [];
+      p.away = { to: c.to, since: w.core.now };
+      const until = f.arrive * DAY + 10 * HOUR;
+      say(w, `You pay ${money(FARE[c.to])} and step down into ${f.name}. Your keep is in the fare. The barge noses out into the Sallow.`);
+      space.begin(w, p, "journey", until - w.core.now);
+    },
+  });
+  /** The end of a passage: into port, or home to the landing. */
+  function landed(w: World, p: Player, ctx: Ctx): void {
+    const to = p.away?.to;
+    if (!to || to === REGION_ID_) {
+      p.away = null;
+      [p.x, p.y] = LANDING;
+      say(w, "The barge bumps against the Hollin landing. You climb up onto the Ledger Road with river-legs.");
+      return void ctx.halt("home");
+    }
+    const n = neighbour(w, to);
+    p.pending = "port";
+    const heard = n.chron.filter((e) => today(w) - e.day <= 30).slice(-3).map((e) => e.text);
+    say(w, `${n.name}. ${to === "sallowmouth" ? "Salt wind, gulls, the Vessarine flag over the customs house, and more people on one quay than in all of Hollin." : "The roar of the weir and the mill-wheels, and wool hanging to dry along every fence."}${heard.length ? " On the quay they are saying: " + heard.join(" ") : ""}`);
+    ctx.halt("port", { at: to });
+  }
+  const portPrice = (w: World, to: string, g: string, buy: boolean) => {
+    const pr = priceIn(neighbour(w, to) as any, g);
+    return buy ? Math.ceil((pr * (100 + PORT_SPREAD)) / 100) : Math.floor((pr * (100 - PORT_SPREAD)) / 100);
+  };
+  engine.command("port", {
+    validate: (w, c) => {
+      const p = player(w);
+      if (p.pending !== "port" || !p.away) return "not-in-port";
+      const n = neighbour(w, p.away.to);
+      if (c.choice === "home") return null;
+      const g = GOOD[c.good];
+      if (!g || (c.choice !== "buy" && c.choice !== "sell")) return "unknown-choice";
+      if (c.choice === "buy") {
+        const grams = ITEM_GOODS[g.id] ? weightOf(makeItem("x", ITEM_GOODS[g.id])) : (GOOD_WEIGHT[g.id] ?? 0);
+        return n.stock[g.id] < 1 ? "none-for-sale" : p.coins < portPrice(w, p.away.to, g.id, true) ? "cannot-afford" : loadOf(p) + grams > 2 * capacityOf(p) ? "too-heavy-to-carry" : null;
+      }
+      const have = ITEM_GOODS[g.id] ? (spare(w, ITEM_GOODS[g.id]) ? 1 : 0) : (p.inv[g.id] ?? 0);
+      const q = portPrice(w, p.away.to, g.id, false);
+      return have < 1 ? "nothing-to-sell" : q < 1 ? "worth-nothing-here" : n.purse < q ? "dealers-have-no-coin" : null;
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const to = p.away!.to;
+      const n = neighbour(w, to);
+      if (c.choice === "home") {
+        p.pending = null;
+        p.away = { to: REGION_ID_, since: w.core.now };
+        say(w, `You find a place on a barge going back up to Hollin.`);
+        return void space.begin(w, p, "journey", passageDays(to)[1] * DAY);
+      }
+      const q = portPrice(w, to, c.good, c.choice === "buy");
+      if (c.choice === "buy") {
+        p.coins -= q;
+        n.purse += q;
+        n.stock[c.good] -= 1;
+        if (ITEM_GOODS[c.good]) {
+          const it = makeItem("i" + ++p.itemSeq, ITEM_GOODS[c.good]);
+          if (it.form === "phial") it.mana = STORE_CAP;
+          p.items.push(it);
+        } else p.inv[c.good] = (p.inv[c.good] ?? 0) + 1;
+        say(w, `In ${n.name} you buy a ${GOOD[c.good].name} for ${money(q)}.`);
+      } else {
+        p.coins += q;
+        n.purse -= q;
+        n.stock[c.good] += 1;
+        if (ITEM_GOODS[c.good]) p.items = p.items.filter((i) => i !== spare(w, ITEM_GOODS[c.good]));
+        else p.inv[c.good] -= 1;
+        say(w, `In ${n.name} you sell a ${GOOD[c.good].name} for ${money(q)}.`);
+      }
+    },
+  });
+
   engine.command("draw-store", {
     validate: (w, c) => {
       const p = player(w);
@@ -1251,7 +1345,10 @@ export function createGame(): Game {
       return enc.onActDone(w, a as any, act as any, ctx);
     }
     if (a && act && a.kind === "player" && act.k === "working") workingDone(w, a, act, ctx);
-    else
+    else if (a && act && a.kind === "player" && act.k === "journey") {
+      a.act = null;
+      return landed(w, a, ctx);
+    } else
     if (a && act && a.kind === "player") {
       const m = map(w);
       const cx = act.cx as number;
@@ -1426,7 +1523,10 @@ export function createGame(): Game {
     const p = player(w);
     enc.minute(w, ctx);
     theft?.minute(w, ctx);
-    const resting = !!p.activity && p.activity.kind === "rest";
+    // Aboard, there is nothing to do but sleep, eat what the bargemen eat and watch the banks go by.
+    const aboard = !!p.act && p.act.k === "journey";
+    if (aboard && index % 60 === 0 && p.nourish < 50) p.nourish = 50;
+    const resting = (!!p.activity && p.activity.kind === "rest") || aboard;
     // Strain mends slowly, faster at rest; nothing comes back into the reserve until it has.
     if ((p.strain ?? 0) > 0) {
       if (index % (resting ? 5 : 20) === 0) p.strain!--;
@@ -1467,7 +1567,7 @@ export function createGame(): Game {
       const wx = region(w).com?.wx;
       // Rain soaks whoever is out in it; a cloak sheds half. Standing water soaks through at once.
       // A roof keeps the rain off and the wind out; a working forge warms its whole shop.
-      const roofed = space.terrains[m.tiles[i]].name === "plank floor";
+      const roofed = space.terrains[m.tiles[i]].name === "plank floor" || aboard; // under the barge's awning
       const forgeLit = roofed && near(p, 14, 3, 3) && cal.slot !== "night" && !forgeShut(w);
       const rain = !wx || roofed ? 0 : wornItems(p).some((i) => i.form === "cloak") ? Math.floor(wx.rain / 2) : wx.rain;
       if (moist >= 50) p.wet = Math.max(p.wet ?? 0, moist - 20);
