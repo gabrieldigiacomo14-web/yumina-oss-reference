@@ -1,6 +1,7 @@
 // The encounter clock on the map (DEC-0007; 04-systems/combat-and-interaction.md §1).
 // No rounds: each side acts when its own action ends; the clock stops for the player's
 // choice whenever the character is ready. P1 scope: one opponent, fought at arm's length.
+import { traitMod } from "./self.ts";
 import type { Engine, Ctx } from "../../uwe/src/engine.ts";
 import { schedule } from "../../uwe/src/engine.ts";
 import type { Space, Actor } from "../../uwe/src/space.ts";
@@ -413,7 +414,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       if (r.severity >= 2 && !her.dead && !her.down) testResolve(w, her, 10 * r.severity + (her.blood < 70 ? 15 : 0), "wound" + her.wounds.length);
       if (!canFight(her)) return foeOut(w, ctx, foe);
     } else if (act.choice === "talk") {
-      const r = resolveCheck(w, { stream: "talk", actor: p.id, verb: "talk-down", target: foe.id, base: talkDownBase(p, foe as any) + wordsBonus((act as any).words ?? null, (foe as any).traits), window: 0 });
+      const r = resolveCheck(w, { stream: "talk", actor: p.id, verb: "talk-down", target: foe.id, base: talkDownBase(p, foe as any) + traitMod(p as any, "composure", 1) + wordsBonus((act as any).words ?? null, (foe as any).traits), window: 0 });
       learn(w, p as any, "persuasion", { difficulty: 30, parts100: 40, band: r.band });
       const n = foe.name.split(" ")[0];
       if (r.band >= 3) return end(w, `"Enough," you say, low and steady, and keep saying it. ${n} hears it at last. The hands come down.`, ctx, "talked");

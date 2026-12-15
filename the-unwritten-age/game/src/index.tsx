@@ -7,6 +7,7 @@ import type { World } from "../../uwe/src/world.ts";
 import type { Contract } from "../../uwe/src/contracts.ts";
 import { fnv1a } from "../../uwe/src/hash.ts";
 import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
+import { titlesOf, traitWords } from "./self.ts";
 import { atOwnShop, BELLOWS, createGame, emberCost, FORGE_FORMS, ITEM_GOODS, makePlan, manaCap, MAP_ID, newWorld, odds, player, sellPrice, skillOf, spareItem, castPlan, START_YEAR, unlikelihood, upgrade } from "./rules.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmthOf, weaponOf } from "./items.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
@@ -214,7 +215,7 @@ export default function App() {
         if (r.halt && p.routine && r.halt.reason === "activity-ended") s.clock = s.w.core.now;
         else if (r.halt) {
           if (player(s.w).routine && r.halt.reason !== "leap-done") s.game.engine.exec(s.w, { type: "leap", stop: true });
-          if (r.halt.reason === "leap-done") chronicle(String(s.w.log.filter((e: any) => e.k === "say").slice(-1)[0]?.d ?? ""));
+          if (r.halt.reason === "leap-done" || r.halt.reason === "year-turned") chronicle(String(s.w.log.filter((e: any) => e.k === "say").slice(-1)[0]?.d ?? ""));
           s.clock = s.w.core.now;
           s.mode = "stop";
           setMode("stop");
@@ -672,6 +673,9 @@ export default function App() {
     panel = (
       <div style={S.card}>
         <div style={S.h}>What you have become so far</div>
+        {titlesOf(p).length ? <div>Called: {titlesOf(p).map((t) => t.name).join(" · ")}</div> : null}
+        {traitWords(p).length ? <div>{traitWords(p).slice(0, 4).map((t) => (t.named ? t.word : "a little " + t.word)).join(", ")}</div> : <div style={S.dim}>Nothing you have done has settled what kind of person you are.</div>}
+        {(p.years ?? []).length ? <div style={S.dim}>At the year's turn: {p.years[p.years.length - 1].lines.join(" ")}</div> : null}
         {Object.keys(SKILL_NAMES).map((k) => (
           <div key={k}>
             {SKILL_NAMES[k]}: {skillOf(p, k)} ({rankOf(skillOf(p, k))}) <span style={S.dim}>learning {p.lu[k] ?? 0}/{costOfNext(p.skills[k] ?? 0)}</span>

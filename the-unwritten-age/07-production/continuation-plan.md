@@ -65,6 +65,7 @@ P2's systems list is done (DEC-0049 to DEC-0058). What `01-vision/initial-assess
 4. ~~A start of life~~: the quick-start questions (DEC-0061); an Oshen start (DEC-0067). Still open: the played childhood chapters; other peoples.
 5. ~~The AI narrator and one or two checked judges~~: the card side is done (DEC-0065: the Hollin judge and the Chronicler, with a hosted Test 7). Still open: hosted verification (TE-03, TE-06); words in requests, the moot and the reckoning.
 6. **Ansel's Weir as a map**, like the quay (DEC-0057), if the slice needs it; and paid lodging, theft and fights on the quay.
+7. ~~Who the character became after a year~~: traits, descriptive titles and the year's account (DEC-0068). Still open: recognised and conferred titles, strangers using titles, named traits in how people answer.
 
 ## Known gaps and risks
 

@@ -13,7 +13,7 @@ import { oddsPercent, pruneAttempts, resolveCheck, worldDraw, attemptsUsed } fro
 import type { CheckResult } from "../../uwe/src/resolve.ts";
 import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
-import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
+import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, rankOf, SKILL_NAMES, TERRAINS, THINGS } from "./data.ts";
 import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
 import { changerCut, FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay, VALE_MAKE, valeEconomy } from "./trade.ts";
 import { eventsDay, makeWith } from "./events.ts";
@@ -28,6 +28,8 @@ import type { Holt } from "./holt.ts";
 import { BUY_AFTER_KEPT, custom, FIT_COST, FIT_HOURS, fitted, HAND_SPOT, HAND_WAGE, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_PRICE, SHOP_RENT, shopWeek, wouldHire } from "./shop.ts";
 import { bornOf, householdOf } from "./folk.ts";
 import type { Shop } from "./shop.ts";
+import { becoming, fade, mark, TAGS } from "./self.ts";
+import type { Axis } from "./self.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn, judgesPrefer, rivalPiece } from "./festivals.ts";
 import { CHAPTERS, originOf, PEOPLE_ATTRS, seededAnswers } from "./origins.ts";
 import type { People } from "./origins.ts";
@@ -93,6 +95,13 @@ export interface Player extends Actor {
   routine?: Routine | null;
   /** the Chronicler's journal lines, the latest forty */
   diary?: { t: number; text: string }[];
+  /** who the player is becoming (DEC-0068, self.ts) */
+  traits?: Partial<Record<Axis, number>>;
+  named?: Partial<Record<Axis, 1 | -1>>;
+  done?: Record<string, number>;
+  marked?: { k: string; t: number };
+  /** the account given at each year's turn */
+  years?: { day: number; lines: string[] }[];
   /** the player's people (DEC-0067): human unless chosen otherwise at the start */
   people?: People;
   swims?: boolean;
@@ -409,7 +418,13 @@ export function createGame(): Game {
   const here = (w: World) => w.maps[player(w).map] as GridMap;
   let theft: ReturnType<typeof installTheft> | null = null;
   let night: ReturnType<typeof installNight> | null = null;
-  const enc = installEncounters(engine, space, MAP_ID, (w, id, how) => void (night?.fightEnded(w, id, how) || theft?.fightEnded(w, id, how)), (w, id) => ((w.ents[id] as any)?.intruding ? null : theft?.intervene(w, id) ?? null));
+  const enc = installEncounters(engine, space, MAP_ID, (w, id, how) => {
+    // What the fight says of the player (DEC-0068), then who else it concerns.
+    const foe = w.ents[id] as any;
+    mark(w, player(w) as any, "fight:" + how, (t) => say(w, t));
+    if (how === "foe-dead" && foe?.kind === "beast" && foe.foe) mark(w, player(w) as any, "slew:" + foe.foe);
+    void (night?.fightEnded(w, id, how) || theft?.fightEnded(w, id, how));
+  }, (w, id) => ((w.ents[id] as any)?.intruding ? null : theft?.intervene(w, id) ?? null));
   const folk = installPeople(engine, space);
   /** Whoever keeps the forge now, if not the player. */
   const smith = (w: World) => holderOf(w, "smith");
@@ -1628,12 +1643,21 @@ export function createGame(): Game {
     },
   });
   // First light: what the day is like, and what the sky says of tomorrow (DEC-0019 rule 7).
-  recurring(engine, "dawn", DAY, (w) => {
+  recurring(engine, "dawn", DAY, (w, _id, _index, ctx) => {
     const r = region(w);
     if (!r.com || player(w).pending === "dead") return;
     const day = Math.floor(w.core.now / DAY);
     const p = player(w);
     night?.morning(w);
+    // Each season's turn lets old habits fade a little; each year's turn gives an account (DEC-0068).
+    if (day > 0 && day % 90 === 0) fade(p as any, (t) => say(w, t));
+    if (day > 0 && day % 360 === 0) {
+      const years = day / 360;
+      const lines = becoming(p as any, SKILL_NAMES, rankOf, repute(w).said);
+      p.years = [...(p.years ?? []), { day, lines }];
+      say(w, `${years === 1 ? "A year" : years + " years"} in the vale. ` + lines.join(" "));
+      ctx.halt("year-turned", { years, lines });
+    }
     // An Oshen's skin dries out on land: a day without soaking tires them; three begin to crack it.
     if (p.people === "oshen" && p.soaked !== undefined) {
       const dry = day - 1 - p.soaked;
@@ -2353,6 +2377,21 @@ export function createGame(): Game {
     }
     if (index % 1440 === 0) pruneAttempts(w, (k) => (k.includes("|forage|") ? HOUR : k.includes("|patch|") ? DAY : 0));
   });
+
+  // Commands that say something of the player (DEC-0068): tagged once each, after they apply.
+  for (const k of Object.keys(TAGS)) {
+    if (!k.startsWith("cmd:")) continue;
+    const def = engine.commands[k.slice(4)];
+    if (!def) continue;
+    const apply = def.apply;
+    def.apply = (w, c, ctx) => {
+      // Breaking off a rest says nothing; abandoning work does.
+      const counts = k !== "cmd:halt-activity" || ["work", "make"].includes((player(w) as any).activity?.kind);
+      const r = apply(w, c, ctx);
+      if (counts) mark(w, player(w) as any, k, (t) => say(w, t));
+      return r;
+    };
+  }
 
   return { engine, space, env, contracts, fightView: enc.view };
 }

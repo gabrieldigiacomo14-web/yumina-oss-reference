@@ -12,6 +12,7 @@ import { GOODS, money, price, scarcityIn, region } from "./market.ts";
 import { recentNews } from "./region.ts";
 import { learnFact, mislearn, stageOf, TOPICS } from "./knowledge.ts";
 import { hopeOf } from "./folk.ts";
+import { mark } from "./self.ts";
 import { holderOf } from "./offices.ts";
 import { hall } from "./sunkhall.ts";
 
@@ -140,6 +141,9 @@ export function deed(w: World, n: Person, kind: string, oncePerDay: boolean = fa
     for (let i = 1; i < n.mem.length; i++) if (n.mem[i].weight < n.mem[drop].weight || (n.mem[i].weight === n.mem[drop].weight && n.mem[i].t < n.mem[drop].t)) drop = i;
     n.mem.splice(drop, 1);
   }
+  // What the deed says of the player, once however many saw it (DEC-0068).
+  const p = w.ents.player as any;
+  if (p) mark(w, p, kind, (t) => logEvent(w, "say", t));
   return true;
 }
 
