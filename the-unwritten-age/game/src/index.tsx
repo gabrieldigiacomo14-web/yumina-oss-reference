@@ -12,9 +12,9 @@ import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmt
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
 import { woundsText, wornItems } from "./encounter.ts";
-import { repute, REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
+import { lessonFee, lessonsFor, repute, REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
 import { GOOD, GOODS, isMarketDay, money, quote, region } from "./market.ts";
-import { journalOf, showOdds, stageOf } from "./knowledge.ts";
+import { journalOf, showOdds, stageOf, TOPICS } from "./knowledge.ts";
 import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
 import { holderOf, officeOf } from "./offices.ts";
 import { keeperOf } from "./theft.ts";
@@ -350,6 +350,11 @@ export default function App() {
             <div style={S.dim}>{n.rel.fam >= 8 ? pct(requestOdds(p as any, n, id)) : "You do not know them well enough to judge how they would take it."}</div>
           </div>
         ))}
+        {lessonsFor(p as any, n).length ? (
+          <div style={S.bar}>
+            {lessonsFor(p as any, n).map((f) => btn(`Be taught: ${TOPICS[f].title}${lessonFee(n) ? " (" + money(lessonFee(n)) + ")" : ""}`, () => exec({ type: "lesson", npc: talkTo, fact: f }), "l" + f))}
+          </div>
+        ) : null}
         <div style={S.bar}>
           {GOODS.filter((g) => g.food && (p.inv[g.id] ?? 0) > 0).map((g) => btn("Give a " + g.name, () => exec({ type: "give", npc: talkTo, item: g.id }), "g" + g.id))}
           {debt ? btn("Repay " + money(debt.amount), () => exec({ type: "repay", npc: talkTo })) : null}

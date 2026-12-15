@@ -5,7 +5,7 @@ import { logEvent } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { MATERIALS } from "./items.ts";
 
-export type How = "told" | "read" | "seen" | "tested";
+export type How = "told" | "read" | "seen" | "tested" | "taught";
 export const STAGES = ["unknown", "noticed", "familiar", "understood", "mastered"];
 
 export interface Fact {
@@ -16,6 +16,10 @@ export interface Fact {
   t: number;
   /** distinct observations or trials made so far, for facts learned by evidence */
   seen?: string[];
+  /** held wrongly: the character believes the topic's wrong text (DEC-0045) */
+  x?: 1;
+  /** distinct pieces of experience against a wrong belief so far */
+  no?: string[];
 }
 
 export interface Knower {
@@ -27,6 +31,8 @@ export interface Topic {
   title: string;
   /** what the character can say of it at stages 1, 2 and 3 (4 repeats 3 unless given) */
   text: string[];
+  /** a common wrong belief about it: what is said, and how many contrary sightings undo it */
+  wrong?: { text: string; undo: number };
 }
 
 const material = (id: string, familiar: string, exact: string): [string, Topic] => {
@@ -47,13 +53,14 @@ export const TOPICS: Record<string, Topic> = Object.fromEntries([
   material("leather", "Leather: tough, turns a little rain.", "Leather: keeps most of its warmth wet; rots if left so."),
   material("bone", "Bone: hard but brittle.", "Bone, antler and tusk."),
   material("flint", "Flint: takes a wicked edge and shatters at a knock.", "Flint from the chalk downs."),
-  ["sp.fen-boar", { kind: "creature", title: "The fen boar", text: ["Something big roots in the south reeds. You have seen what it does to the mud.", "A fen boar sow: she charges whoever comes within a few strides of her young, and she is much stronger than a man. Her hide turns a light blade. She does not follow far.", "The fen boar sow: her charge is her worst blow, half as hard again as any after it; in the mud neither of you fights well; she breaks off when badly hurt, and lets go of anyone who gives ground steadily."] }],
+  ["sp.fen-boar", { kind: "creature", title: "The fen boar", text: ["Something big roots in the south reeds. You have seen what it does to the mud.", "A fen boar sow: she charges whoever comes within a few strides of her young, and she is much stronger than a man. Her hide turns a light blade. She does not follow far.", "The fen boar sow: her charge is her worst blow, half as hard again as any after it; in the mud neither of you fights well; she breaks off when badly hurt, and lets go of anyone who gives ground steadily."], wrong: { text: "The fen boar sow will not touch you if you stand stock still and look her in the eye.", undo: 1 } }],
   ["law.tendency.wet", { kind: "law", title: "Heat on wet ground", text: ["The Ember Hand took more out of you on wet ground than on dry.", "Heat is dearer the wetter the ground: clearly more on damp earth, far more where it is soaked.", "The Ember Hand costs twice the mana on damp ground, four times on soaked ground and six times on ice. The world gives up what is likely cheaply and what is unlikely dearly."] }],
   ["principle.light", { kind: "law", title: "The fen lights", text: ["On still nights there are lights over the Greyfen that are not fires.", "The fen lights are held light: not burning, not reflected. Something there is steering light itself.", "Light can be steered as heat can: gathered and held in a place, or thinned away. It is a principle, and it can be learned."] }],
   ["law.exchange.price", { kind: "law", title: "The Stone names its price", text: ["They say the Leaning Stone tells you the whole price before you agree.", "The Leaning Stone sets out everything given and everything owed before you say yes, and holds you to nothing if you take your hand away.", "A Threshold's terms are whole and exact before acceptance, and are kept to the letter by both sides. What is not in the terms is not owed."] }],
   ["law.exchange.bargain", { kind: "law", title: "A bargain", text: ["A bargain: something given now for something paid now.", "A bargain is paid for at once, and what it gives is used up in the using.", "A bargain's price is taken on acceptance; nothing remains owing afterwards."] }],
   ["law.exchange.trial", { kind: "law", title: "A trial", text: ["A trial: a hardship taken on for a lasting gain.", "A trial costs you while it lasts and pays only if you finish what it asks.", "A trial's reward is permanent and is given only on completion; the hardship ends with it."] }],
   ["law.exchange.borrowing", { kind: "law", title: "A borrowing", text: ["A borrowing: a skill lent from what you may become.", "What is borrowed teaches you nothing while you hold it, and the price falls due when the term ends.", "A borrowing is paid at its end, in the same coin it lent, and dearer each time it is asked."] }],
+  ["sign.gnats", { kind: "sign", title: "Gnats at dusk", text: ["Gnats danced at dusk, and the next day was no different for it.", "Gnats dance on any warm still evening. They tell you nothing about tomorrow."], wrong: { text: "Gnats dancing thick at dusk mean rain the next day.", undo: 3 } }],
   ["sign.storm", { kind: "sign", title: "Low swifts and a west wind", text: ["Swifts flew low under a backing wind, and the next day broke in storm.", "Low swifts and a wind backing west mean foul weather tomorrow."] }],
   ["sign.snow", { kind: "sign", title: "A ring round the moon", text: ["There was a ring round the moon, and snow the day after.", "A ring round the moon and iron in the air mean snow tomorrow."] }],
   ["sign.frost", { kind: "sign", title: "Sharp stars", text: ["The sky cleared hard at evening, and it froze in the night.", "A sky that clears hard at evening with sharp stars means frost by morning."] }],
@@ -64,14 +71,27 @@ export const TOPICS: Record<string, Topic> = Object.fromEntries([
   ["method.wet-wool", { kind: "method", title: "Wet clothes", text: ["Wet clothes are cold clothes.", "Soaked linen is worse than nothing; soaked wool is still worth wearing."] }],
 ]);
 
+/** How well the character knows a thing. A wrong belief is no use in judging: it counts as nothing. */
 export function stageOf(p: Knower, id: string): number {
-  return p.facts?.[id]?.s ?? 0;
+  const f = p.facts?.[id];
+  return f && !f.x ? f.s : 0;
+}
+
+export function heldWrong(p: Knower, id: string): boolean {
+  return !!p.facts?.[id]?.x;
 }
 
 /** Raise a fact to at least this stage. Returns true if the character now knows more. */
-export function learnFact(w: World, p: Knower, id: string, stage: number, how: How, from?: string): boolean {
+export function learnFact(w: World, p: Knower, id: string, stage: number, how: How, from?: string, sure = false): boolean {
   const facts = (p.facts ??= {});
   const old = facts[id];
+  if (old?.x) {
+    // A wrong belief gives way to what is tested or properly taught, or to the word of someone
+    // who knows the matter by their craft (`sure`), whatever its stage. Mere sightings undo it
+    // only through contradict(), one by one; gossip does not undo it at all.
+    if (how !== "tested" && how !== "taught" && !sure) return false;
+    return correct(w, p, id, stage, how, from);
+  }
   if (old && old.s >= stage) return false;
   const f: Fact = { s: stage, how, t: w.core.now };
   if (from) f.from = from;
@@ -81,6 +101,47 @@ export function learnFact(w: World, p: Knower, id: string, stage: number, how: H
   if (topic) logEvent(w, "say", `You note (${how}): ${topic.text[Math.min(stage, topic.text.length) - 1]}`);
   return true;
 }
+
+/**
+ * Be told the common wrong belief about a topic (DEC-0045). It is held as firmly as a true
+ * thing told, and shows like one in the journal. Someone who already knows better is not moved.
+ */
+export function mislearn(w: World, p: Knower, id: string, from: string): boolean {
+  const t = TOPICS[id];
+  const facts = (p.facts ??= {});
+  if (!t?.wrong || facts[id]) return false;
+  facts[id] = { s: 2, how: "told", from, t: w.core.now, x: 1 };
+  logEvent(w, "say", `You note (told): ${t.wrong.text}`);
+  return true;
+}
+
+/**
+ * One piece of experience against a wrong belief. Distinct ones add up; enough of them and the
+ * belief goes, replaced by what experience shows (stage 1 of the true text).
+ */
+export function contradict(w: World, p: Knower, id: string, key: string): boolean {
+  const f = p.facts?.[id];
+  const t = TOPICS[id];
+  if (!f?.x || !t?.wrong) return false;
+  const no = f.no ?? [];
+  if (no.includes(key)) return false;
+  f.no = [...no, key];
+  if (f.no.length < t.wrong.undo) return false;
+  return correct(w, p, id, 1, "seen");
+}
+
+function correct(w: World, p: Knower, id: string, stage: number, how: How, from?: string): boolean {
+  const facts = p.facts!;
+  const old = facts[id];
+  const t = TOPICS[id];
+  const f: Fact = { s: Math.max(1, stage), how, t: w.core.now };
+  if (from) f.from = from;
+  facts[id] = f;
+  logEvent(w, "say", `You were ${old.from ? "told by " + old.from : "told"} that ${lower(t.wrong!.text)} It is not so. ${t.text[Math.min(f.s, t.text.length) - 1]}`);
+  return true;
+}
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /**
  * Evidence: record one distinct observation; the stage is the number of distinct ones, up to
@@ -97,8 +158,9 @@ export function observe(w: World, p: Knower, id: string, key: string, cap: numbe
   return rose;
 }
 
-export function factText(id: string, stage: number): string {
+export function factText(id: string, stage: number, wrong = false): string {
   const t = TOPICS[id];
+  if (wrong && t?.wrong) return t.wrong.text;
   return t && stage > 0 ? t.text[Math.min(stage, t.text.length) - 1] : "";
 }
 
@@ -119,7 +181,7 @@ export function journalOf(p: Knower): JournalLine[] {
     .filter((id) => TOPICS[id])
     .sort((a, b) => facts[b].t - facts[a].t || (a < b ? -1 : 1))
     .map((id) => {
-      const line: JournalLine = { id, kind: TOPICS[id].kind, title: TOPICS[id].title, stage: STAGES[facts[id].s], how: facts[id].how, text: factText(id, facts[id].s) };
+      const line: JournalLine = { id, kind: TOPICS[id].kind, title: TOPICS[id].title, stage: STAGES[facts[id].s], how: facts[id].how, text: factText(id, facts[id].s, !!facts[id].x) };
       if (facts[id].from) line.from = facts[id].from;
       return line;
     });

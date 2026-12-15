@@ -20,7 +20,7 @@ import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATE
 import type { Intent, Item } from "./items.ts";
 import { bandOf, feverSeason, healthDay, personDay, newCommunity, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
 import { scarcity } from "./market.ts";
-import { learnFact, observe, stageOf, startingFacts } from "./knowledge.ts";
+import { contradict, heldWrong, learnFact, observe, stageOf, startingFacts } from "./knowledge.ts";
 import type { Fact } from "./knowledge.ts";
 import { delivered, overdraw, planWorking, REFINE_AFTER, tendency, VERBS, WORK_FORMS } from "./magic.ts";
 import type { Overdraw, WorkForm, WorkingPlan, WorkVerb } from "./magic.ts";
@@ -80,6 +80,8 @@ export interface Player extends Actor {
   facts?: Record<string, Fact>;
   /** a sign in the sky last noted, waiting to be borne out */
   sign?: { kind: string; day: number } | null;
+  /** the last dawn's weather, for what yesterday evening was like */
+  wxk?: string;
   /** a one-use advantage bought by a bargain */
   edge?: { skill: string; add: number } | null;
   activity?: { kind: string; parts: number; done: number; form?: string; intent?: Intent; worst?: number; serial?: number } | null;
@@ -852,6 +854,18 @@ export function createGame(): Game {
     if (p.sign && p.sign.day === day - 1 && p.sign.kind === r.com.wx.kind) observe(w, p, "sign." + p.sign.kind, "d" + day, 2, "seen");
     const k = signFor(r.com.wx, tomorrow);
     p.sign = k ? { kind: k, day } : null;
+    // Gnats dance at dusk after a mild dry day, and mean nothing; those who were told otherwise
+    // learn it the slow way (DEC-0045).
+    const prev = p.wxk;
+    p.wxk = r.com.wx.kind;
+    if ((prev === "clear" || prev === "cloud") && r.com.wx.kind !== "snow" && r.com.wx.kind !== "frost" && worldDraw(w, 100, "gnats", r.id, day) < 40) {
+      if (!heldWrong(p, "sign.gnats")) say(w, "The gnats were thick over the ditches at dusk last night.");
+      else {
+        const wet = r.com.wx.kind === "rain" || r.com.wx.kind === "storm";
+        say(w, "The gnats were thick at dusk last night: rain today, by the old saying." + (wet ? " And so it is." : " The sky does not agree."));
+        if (!wet) contradict(w, p, "sign.gnats", "d" + day);
+      }
+    }
   });
 
   // The daily regional event, at three in the morning (SYS-SIM §2).

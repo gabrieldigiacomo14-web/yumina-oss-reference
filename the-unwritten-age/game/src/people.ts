@@ -5,12 +5,12 @@
 import type { Engine } from "../../uwe/src/engine.ts";
 import type { Space, Actor } from "../../uwe/src/space.ts";
 import { oddsPercent, resolveCheck, worldDraw } from "../../uwe/src/resolve.ts";
-import { DAY, logEvent, MINUTE } from "../../uwe/src/world.ts";
+import { DAY, HOUR, logEvent, MINUTE } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { attrMod } from "./character.ts";
 import { GOODS, money, PENNY, price, scarcity, region } from "./market.ts";
 import { recentNews } from "./region.ts";
-import { learnFact } from "./knowledge.ts";
+import { learnFact, mislearn, stageOf, TOPICS } from "./knowledge.ts";
 import { hopeOf } from "./folk.ts";
 
 export interface Rel {
@@ -158,6 +158,26 @@ export const REQUESTS: Record<string, Request> = {
   lend: { id: "lend", label: "Ask for the loan of six coppers", size: 42, term: (r) => Math.trunc(r.trust / 2) + Math.trunc(r.resp / 3) + Math.trunc(r.aff / 5) + Math.trunc(r.fam / 8) },
 };
 
+/**
+ * Lessons (DEC-0045): what a person knows by their craft, and how far they can take you in it.
+ * A lesson is an hour of their time (two from a poor teacher) and lifts what you know one stage,
+ * to at least familiar, never past what they can teach; it puts a wrong belief right.
+ */
+export const LESSONS: Record<string, { fact: string; to: number }[]> = {
+  dorn: [{ fact: "method.forging", to: 3 }, { fact: "mat.steel", to: 2 }],
+  mira: [{ fact: "sp.fen-boar", to: 3 }, { fact: "place.wallow", to: 2 }, { fact: "law.exchange.price", to: 2 }, { fact: "sign.gnats", to: 2 }],
+};
+export const LESSON_FEE = 4;
+
+export function lessonsFor(p: { facts?: Record<string, any> }, n: Person): string[] {
+  if (n.rel.fam < 10 || n.sick) return [];
+  return (LESSONS[n.id] ?? []).filter((l) => stageOf(p, l.fact) < l.to).map((l) => l.fact);
+}
+
+export function lessonFee(n: Person): number {
+  return n.rel.aff >= 30 ? 0 : LESSON_FEE;
+}
+
 export const LOAN = 6 * PENNY;
 export const LOAN_DAYS = 6;
 
@@ -205,7 +225,7 @@ export function topicsFor(w: World, n: Person): Topic[] {
     { id: "news", label: "News" },
   ];
   if (n.heals) t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" }, { id: "weather", label: "Reading the sky" });
-  if (n.id === "wynn") t.push({ id: "stone", label: "The Leaning Stone" });
+  if (n.id === "wynn") t.push({ id: "stone", label: "The Leaning Stone" }, { id: "sow", label: "The fen" }, { id: "weather", label: "Reading the sky" });
   if (n.mem.length > 1) t.push({ id: "you", label: "What they make of you" });
   return t;
 }
@@ -213,10 +233,13 @@ export function topicsFor(w: World, n: Person): Topic[] {
 /** The reply to a topic, composed from the world as it is at this moment. */
 export function answer(w: World, n: Person, topic: string): string {
   if (topic === "work") return n.sick ? `${n.name} is grey in the face and wrapped in a blanket. "Not today. Ask me when I can stand."` : n.line;
+  // A child repeats what her gran says, and her gran is not always right (DEC-0045).
+  if (n.id === "wynn" && topic === "weather") return `"Gran says when the gnats dance thick at dusk it'll rain the next day," says Wynn. "Gran's always right about rain."`;
+  if (n.id === "wynn" && topic === "sow") return `Wynn's eyes go wide. "There's a great pig in the south reeds. Gran says if you stand stock still and look her in the eye she won't touch you. I'd run, though."`;
   if (topic === "weather")
     return n.rel.fam < 8
       ? `${n.name} glances up. "It does what it does. Watch it a few years and you'll know as much as I."`
-      : `"Three things worth knowing," says ${n.name}. "Swifts low and the wind backing west: storm tomorrow. A ring round the moon and iron in the air: snow. A sky that clears hard at dusk, stars sharp: frost by morning. The rest is guessing."`;
+      : `"Three things worth knowing," says ${n.name}. "Swifts low and the wind backing west: storm tomorrow. A ring round the moon and iron in the air: snow. A sky that clears hard at dusk, stars sharp: frost by morning. The rest is guessing. And never mind the gnats; they dance whatever comes."`;
   if (topic === "news") {
     const com = region(w).com;
     const news = com ? recentNews(com, Math.floor(w.core.now / DAY)) : [];
@@ -305,16 +328,19 @@ export function installPeople(engine: Engine, space: Space) {
       say(w, text);
       note(w, c.topic, text, n.name);
       // What is told becomes something known, marked as told (SYS-KNOW §3).
-      const told = (id: string, stage: number) => learnFact(w, p as any, id, stage, "told", n.name);
+      // The healer and the smith speak from their craft: their word outweighs a saying (DEC-0045).
+      const told = (id: string, stage: number) => learnFact(w, p as any, id, stage, "told", n.name, !!(n.heals || n.lends));
       if (c.topic === "stone") {
         told("place.stone", 1);
         told("law.exchange.price", 1);
-      } else if (c.topic === "sow") {
+      } else if (n.id === "wynn" && c.topic === "sow") mislearn(w, p as any, "sp.fen-boar", n.name);
+      else if (n.id === "wynn" && c.topic === "weather") mislearn(w, p as any, "sign.gnats", n.name);
+      else if (c.topic === "sow") {
         told("sp.fen-boar", 2);
         told("place.wallow", 2);
       } else if (c.topic === "prices" && text.includes("arket day")) told("custom.market-day", 2);
       else if (c.topic === "work" && n.lends && n.rel.fam >= 10 && !n.sick) told("method.forging", 2);
-      else if (c.topic === "weather" && n.rel.fam >= 8) for (const k of ["storm", "snow", "frost"]) told("sign." + k, 2);
+      else if (c.topic === "weather" && n.rel.fam >= 8) for (const k of ["storm", "snow", "frost", "gnats"]) told("sign." + k, 2);
       p.path = [];
       space.begin(w, p, "talk", 2 * MINUTE);
     },
@@ -368,6 +394,27 @@ export function installPeople(engine: Engine, space: Space) {
         deed(w, n, "lent");
         say(w, `${n.name} counts ${money(amount)} into your hand. "Back by the next market day but one. I will not ask twice."`);
       }
+    },
+  });
+
+  engine.command("lesson", {
+    validate: (w, c) => {
+      const n = who(w, c.npc);
+      return can(w, c) ?? (!lessonsFor(P(w) as any, n!).includes(c.fact) ? "they-cannot-teach-you-that" : P(w).coins < lessonFee(n!) ? "you-have-not-enough" : null);
+    },
+    apply: (w, c) => {
+      const p = P(w);
+      const n = who(w, c.npc)!;
+      const l = LESSONS[n.id].find((x) => x.fact === c.fact)!;
+      const fee = lessonFee(n);
+      p.coins -= fee;
+      const to = Math.min(l.to, Math.max(2, stageOf(p as any, l.fact) + 1));
+      deed(w, n, "taught", true);
+      const slow = (n.teaching ?? 20) < 30;
+      say(w, `${n.name} ${fee ? `takes ${money(fee)} and ` : ""}sits you down and goes over it${slow ? ", slowly and twice, for they are no great teacher" : ""}: ${TOPICS[l.fact].title.toLowerCase()}.`);
+      learnFact(w, p as any, l.fact, to, "taught", n.name);
+      p.path = [];
+      space.begin(w, p, "talk", (slow ? 2 : 1) * HOUR);
     },
   });
 
