@@ -323,6 +323,13 @@ export default function App() {
             {(p.inv[g] ?? 0) > 0 || (ITEM_GOODS[g] && spareItem(p as any, ITEM_GOODS[g])) ? btn("Sell " + money(pr(g, false)), () => exec({ type: "port", choice: "sell", good: g }), "ps" + g) : null}
           </div>
         ))}
+        {(n.teachers ?? []).filter((t: any) => !t.dead).map((t: any) => (
+          <div key={"pt" + t.fact} style={S.bar}>
+            <span style={S.grow}>{t.name}: {TOPICS[t.fact].title.toLowerCase()}</span>
+            {stageOf(p, t.fact) < t.to ? btn(`Be taught (${money(t.fee)}, a day)`, () => exec({ type: "port", choice: "learn", fact: t.fact }), "pl" + t.fact) : <span style={S.dim}>you know as much</span>}
+          </div>
+        ))}
+        {(n.books ?? 0) > 0 ? <div style={S.bar}><span style={S.grow}>A copyist's stall: the Lector's primer of the four laws</span>{btn("Buy " + money(200), () => exec({ type: "port", choice: "book" }), "pbook")}</div> : null}
         <div style={S.bar}>{btn("Take a barge home to Hollin", () => exec({ type: "port", choice: "home" }), "home")}</div>
       </div>
     );
@@ -552,6 +559,7 @@ export default function App() {
       for (const t of movables(w)) if (Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) === 1) acts.push(btn("Push " + t.name.replace(/^a /, "the "), () => exec({ type: "push", thing: t.id }), "push" + t.id));
       if (Math.abs(p.x - 1) <= 2 && Math.abs(p.y - 8) <= 2)
         for (const f of trade(w)?.fleets ?? []) if (f.lastIn === Math.floor(w.core.now / 864000) && w.core.now % 864000 < 14 * 36000) acts.push(btn(`Take passage with ${f.name} (${money(FARE[f.far])})`, () => exec({ type: "passage", to: f.far }), "pass" + f.far));
+      for (const b of p.items.filter((i: any) => i.form === "primer" && i.cond > 0)) acts.push(btn("Read the primer (6 h)", () => exec({ type: "read", item: b.id }), "read" + b.id));
       acts.push(btn("Compose a working", () => setSpell({ verb: "heat", form: "touch", n: 1 }), "compose"));
       acts.push(btn("Ember Hand", () => setTarget(target === "cast-ember" ? null : "cast-ember"), "ember", target === "cast-ember"));
       if (p.tech && p.tech.quench) acts.push(btn("Quenching Palm", () => setTarget(target === "cast-quench" ? null : "cast-quench"), "quench", target === "cast-quench"));

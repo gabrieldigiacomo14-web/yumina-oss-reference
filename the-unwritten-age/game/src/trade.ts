@@ -9,6 +9,8 @@ import { worldDraw } from "../../uwe/src/resolve.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { GOOD, GOODS, GP, marketDay, priceIn, REGION_ID, SP } from "./market.ts";
 import type { Region } from "./market.ts";
+import { PORT_TEACHERS, teachersYear } from "./carriers.ts";
+import type { PortTeacher } from "./carriers.ts";
 
 /** Kilograms a unit weighs in a barge. Bread and ale do not travel; tinder is not worth the room. */
 export const WEIGHT: Record<string, number> = { grain: 30, eel: 1, cheese: 1, charcoal: 10, iron: 5, knife: 1, store: 1, cloak: 2 };
@@ -20,6 +22,9 @@ export const VALE_MAKE: Record<string, number> = { grain: 105, iron: 29, store: 
 
 export interface Neighbour extends Region {
   name: string;
+  /** people there who teach, and copies of the Lector's primer for sale (carriers.ts) */
+  teachers?: PortTeacher[];
+  books?: number;
   /** percent of value taken at Tolbridge on goods crossing it (Sallowmouth only) */
   toll?: number;
   /** temporary changes to what it makes: event rules (`until` is a day) */
@@ -96,6 +101,12 @@ function newNeighbour(id: string, day: number): Neighbour {
   return n;
 }
 
+/** Carriers of knowledge in the towns: added to new games and old saves alike. */
+function installCarriers(n: Neighbour): void {
+  if (!n.teachers) n.teachers = (PORT_TEACHERS[n.id] ?? []).map((t) => ({ ...t }));
+  if (n.id === "sallowmouth" && n.books === undefined) n.books = 2;
+}
+
 function newFleet(id: string, name: string, far: string, cap: number, now: number): Fleet {
   return { id, name, far, at: REGION_ID, arrive: now, cap, cash: 10 * GP, load: {}, seen: {}, heard: {}, news: [] };
 }
@@ -105,6 +116,7 @@ export function installTrade(w: World, day: number): void {
   const r = w.regions[REGION_ID] as Region;
   if (!r.mk) r.mk = { ...VALE_MAKE };
   for (const id in NEIGHBOURS) if (!w.regions[id]) w.regions[id] = newNeighbour(id, day);
+  for (const id in NEIGHBOURS) installCarriers(neighbour(w, id));
   if (!w.regions.trade) {
     const t: Trade = { fleets: [newFleet("down-barges", "the Sallowmouth barges", "sallowmouth", 80000, day), newFleet("weir-barges", "the Weir barges", "ansels-weir", 40000, day + 1)] };
     // They start knowing both ends' prices as they are today.
@@ -132,6 +144,9 @@ export function tradeDay(w: World, day: number, hollinNews: (text: string) => vo
     marketDay(n, day);
     n.purse += Math.trunc((2000 * SP - n.purse) / 50);
     rules(w, n, day);
+    // Carriers: teachers age and die; a Sallowmouth copyist makes a primer every season or so.
+    if (day % 360 === 180) teachersYear(w, id, n.teachers ?? [], day, n.chron);
+    if (id === "sallowmouth" && (n.books ?? 0) < 3 && worldDraw(w, 90, "copyist", day) === 0) n.books = (n.books ?? 0) + 1;
     if (n.chron.length > 40) n.chron.splice(0, n.chron.length - 40);
   }
   const hollin = w.regions[REGION_ID] as Region;

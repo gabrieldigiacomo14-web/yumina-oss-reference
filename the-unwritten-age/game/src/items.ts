@@ -70,6 +70,7 @@ export const FORMS: Record<string, Form> = Object.fromEntries(
       { id: "spear", name: "spear", group: "weapon", parts: [["head", "iron", 35], ["shaft", "ash", 900]], weapon: { force: 14, type: "pierce", ticks: 15, charge: 130 }, make: { skill: "smithing", difficulty: 30, parts: 84 } },
       { id: "short-sword", name: "short sword", group: "weapon", parts: [["blade", "iron", 110], ["grip", "ash", 60]], weapon: { force: 13, type: "cut", ticks: 15 }, make: { skill: "smithing", difficulty: 45, parts: 540 } },
       { id: "phial", name: "sealed glass phial", group: "tool", parts: [["vessel", "glass", 60]] },
+      { id: "primer", name: "Lector's primer of the four laws", group: "tool", parts: [["cover", "leather", 150], ["leaves", "linen", 250]] },
       { id: "shirt", name: "shirt", group: "clothing", parts: [["cloth", "linen", 900]], wear: { slot: "body", zones: [...TORSO, ...ARMS], k: [6, 0, 6], warm: 100 } },
       { id: "tunic", name: "tunic", group: "clothing", parts: [["cloth", "wool", 1800]], wear: { slot: "over", zones: [...TORSO, ...ARMS], k: [8, 3, 8], warm: 100 } },
       { id: "hose", name: "hose", group: "clothing", parts: [["cloth", "wool", 1200]], wear: { slot: "legs", zones: LEGS, k: [6, 0, 6], warm: 100 } },

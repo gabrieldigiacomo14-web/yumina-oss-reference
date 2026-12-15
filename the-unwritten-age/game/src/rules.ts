@@ -16,6 +16,7 @@ import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
 import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
 import { FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay } from "./trade.ts";
+import { BOOKS } from "./carriers.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
@@ -870,6 +871,7 @@ export function createGame(): Game {
 
   // ----- passage by barge, and a day's dealing in another town (DEC-0050) -----
   const LANDING: [number, number] = [1, 8];
+  const BOOK_PRICE = 2 * 100;
   const today = (w: World) => Math.floor(w.core.now / DAY);
   /** The fleet for that town that put in at Hollin today and leaves in the early afternoon. */
   const boatFor = (w: World, to: string) => trade(w)?.fleets.find((f) => f.far === to && f.lastIn === today(w) && !(f.idle && f.idle > today(w))) ?? null;
@@ -915,8 +917,14 @@ export function createGame(): Game {
     validate: (w, c) => {
       const p = player(w);
       if (p.pending !== "port" || !p.away) return "not-in-port";
+      if (p.act) return "busy";
       const n = neighbour(w, p.away.to);
       if (c.choice === "home") return null;
+      if (c.choice === "learn") {
+        const t = (n.teachers ?? []).find((x) => x.fact === c.fact && !x.dead);
+        return !t ? "no-one-teaches-that-here" : stageOf(p, c.fact) >= t.to ? "you-know-as-much" : p.coins < t.fee ? "cannot-afford" : null;
+      }
+      if (c.choice === "book") return (n.books ?? 0) < 1 ? "none-for-sale" : p.coins < BOOK_PRICE ? "cannot-afford" : null;
       const g = GOOD[c.good];
       if (!g || (c.choice !== "buy" && c.choice !== "sell")) return "unknown-choice";
       if (c.choice === "buy") {
@@ -931,6 +939,19 @@ export function createGame(): Game {
       const p = player(w);
       const to = p.away!.to;
       const n = neighbour(w, to);
+      if (c.choice === "learn") {
+        const t = n.teachers!.find((x) => x.fact === c.fact && !x.dead)!;
+        p.coins -= t.fee;
+        say(w, `You pay ${t.name.split(",")[0]} ${money(t.fee)} and spend the day being shown.`);
+        learnFact(w, p, t.fact, t.to, "taught", t.name.split(",")[0]);
+        return void space.begin(w, p, "study", DAY);
+      }
+      if (c.choice === "book") {
+        p.coins -= BOOK_PRICE;
+        n.books = (n.books ?? 1) - 1;
+        p.items.push(makeItem("i" + ++p.itemSeq, "primer"));
+        return void say(w, `You buy a copy of the Lector's primer of the four laws for ${money(BOOK_PRICE)}, the ink barely dry. Keep it out of the wet.`);
+      }
       if (c.choice === "home") {
         p.pending = null;
         p.away = { to: REGION_ID_, since: w.core.now };
@@ -956,6 +977,21 @@ export function createGame(): Game {
         else p.inv[c.good] -= 1;
         say(w, `In ${n.name} you sell a ${GOOD[c.good].name} for ${money(q)}.`);
       }
+    },
+  });
+
+  engine.command("read", {
+    validate: (w, c) => {
+      const p = player(w);
+      const it = p.items.find((i) => i.id === c.item);
+      return free(w) ?? (!it || !BOOKS[it.form] ? "nothing-to-read" : it.cond <= 0 ? "it-is-ruined" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const it = p.items.find((i) => i.id === c.item)!;
+      p.path = [];
+      say(w, `You sit down with ${BOOKS[it.form].title}.`);
+      space.begin(w, p, "read", BOOKS[it.form].hours * HOUR, { book: it.form });
     },
   });
 
@@ -1348,6 +1384,12 @@ export function createGame(): Game {
     else if (a && act && a.kind === "player" && act.k === "journey") {
       a.act = null;
       return landed(w, a, ctx);
+    } else if (a && act && a.kind === "player" && act.k === "read") {
+      a.act = null;
+      const b = BOOKS[act.book as string];
+      for (const [fact, stage] of Object.entries(b.topics)) learnFact(w, a, fact, stage, "read", b.title);
+      say(w, `You close ${b.title}. Some of it you understood.`);
+      return void ctx.halt("read");
     } else
     if (a && act && a.kind === "player") {
       const m = map(w);
@@ -1547,6 +1589,23 @@ export function createGame(): Game {
         } else say(w, "Out over the Greyfen, low over the water, lights. Not lanterns. They do not flicker.");
       }
     }
+    // Rain turned aside over open water at the fen's edge: the route to Flow by observation (DEC-0051).
+    if (index % 30 === 0 && !aboard && !p.skills.flow && ["rain", "storm"].includes(region(w).com?.wx.kind ?? "")) {
+      const m = map(w);
+      let fen = false;
+      for (let dy = -2; dy <= 2 && !fen; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const x = p.x + dx, y = p.y + dy;
+        if (x >= 0 && y >= 0 && x < m.w && y < m.h && TERRAINS[m.tiles[y * m.w + x]].name === "marsh water") fen = true;
+      }
+      if (fen) observe(w, p, "principle.flow", "d" + Math.floor(w.core.now / DAY), 2, "seen");
+    }
+    // A principle understood well enough, by whatever route, can be begun (DEC-0051).
+    if (index % 10 === 0)
+      for (const [k, word] of [["flow", "steer water"], ["light", "hold a little light"], ["motion", "push without your hands"]] as const)
+        if (!p.skills[k] && stageOf(p, "principle." + k) >= 2) {
+          p.skills[k] = 1;
+          say(w, `You think you could ${word} yourself now, a little.`);
+        }
     const began = needsMinute(w, p, index, resting && near(p, 7, 18, 1), resting);
     // Past all endurance the body takes its sleep where it stands (character-progression.md §4).
     if (p.fatigue >= 100 && !resting && !p.fight && !p.pending && (!p.act || p.act.k === "move" || p.act.k === "idle")) {
@@ -1568,6 +1627,15 @@ export function createGame(): Game {
       // Rain soaks whoever is out in it; a cloak sheds half. Standing water soaks through at once.
       // A roof keeps the rain off and the wind out; a working forge warms its whole shop.
       const roofed = space.terrains[m.tiles[i]].name === "plank floor" || aboard; // under the barge's awning
+      // A book carried in the wet rots: ink runs, leaves stick (DEC-0051).
+      if ((p.wet ?? 0) >= 60)
+        for (const b of p.items.filter((x) => BOOKS[x.form])) {
+          b.cond = Math.max(0, b.cond - 1);
+          if (b.cond === 0) {
+            p.items = p.items.filter((x) => x !== b);
+            say(w, `${BOOKS[b.form].title.charAt(0).toUpperCase() + BOOKS[b.form].title.slice(1)} has soaked through; the leaves have run to grey pulp.`);
+          }
+        }
       const forgeLit = roofed && near(p, 14, 3, 3) && cal.slot !== "night" && !forgeShut(w);
       const rain = !wx || roofed ? 0 : wornItems(p).some((i) => i.form === "cloak") ? Math.floor(wx.rain / 2) : wx.rain;
       if (moist >= 50) p.wet = Math.max(p.wet ?? 0, moist - 20);

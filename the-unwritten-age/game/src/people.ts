@@ -167,7 +167,7 @@ export const REQUESTS: Record<string, Request> = {
  */
 export const LESSONS: Record<string, { fact: string; to: number }[]> = {
   dorn: [{ fact: "method.forging", to: 3 }, { fact: "mat.steel", to: 2 }],
-  mira: [{ fact: "sp.fen-boar", to: 3 }, { fact: "place.wallow", to: 2 }, { fact: "law.exchange.price", to: 2 }, { fact: "sign.gnats", to: 2 }],
+  mira: [{ fact: "sp.fen-boar", to: 3 }, { fact: "place.wallow", to: 2 }, { fact: "law.exchange.price", to: 2 }, { fact: "sign.gnats", to: 2 }, { fact: "principle.light", to: 2 }],
 };
 export const LESSON_FEE = 4;
 
