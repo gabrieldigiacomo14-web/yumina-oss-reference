@@ -15,7 +15,8 @@ import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } fr
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
 import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
-import { FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay } from "./trade.ts";
+import { FARE, installTrade, neighbour, passageDays, PORT_SPREAD, trade, tradeDay, VALE_MAKE } from "./trade.ts";
+import { eventsDay, makeWith } from "./events.ts";
 import { BOOKS } from "./carriers.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
@@ -1104,6 +1105,9 @@ export function createGame(): Game {
   // The daily regional event, at three in the morning (SYS-SIM §2).
   recurring(engine, "region.day", DAY, (w, _id, _index, ctx) => {
     const day = Math.floor(w.core.now / DAY);
+    // The vale's own event rules, then its market (DEC-0052).
+    eventsDay(w, region(w) as any, day, (text) => region(w).com?.chron.push({ day, text }));
+    region(w).mk = makeWith(VALE_MAKE, region(w) as any);
     marketDay(region(w), day);
     // The neighbours, the barges and the news they bring (DEC-0049).
     tradeDay(w, day, (text) => region(w).com?.chron.push({ day, text }));

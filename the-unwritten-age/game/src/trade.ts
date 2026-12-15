@@ -10,6 +10,7 @@ import type { World } from "../../uwe/src/world.ts";
 import { GOOD, GOODS, GP, marketDay, priceIn, REGION_ID, SP } from "./market.ts";
 import type { Region } from "./market.ts";
 import { PORT_TEACHERS, teachersYear } from "./carriers.ts";
+import { eventsDay, makeWith } from "./events.ts";
 import type { PortTeacher } from "./carriers.ts";
 
 /** Kilograms a unit weighs in a barge. Bread and ale do not travel; tinder is not worth the room. */
@@ -138,9 +139,8 @@ export function tradeDay(w: World, day: number, hollinNews: (text: string) => vo
   for (const id in NEIGHBOURS) {
     const n = neighbour(w, id);
     n.fx = (n.fx ?? []).filter((e) => e.until > day);
-    const mk = { ...NEIGHBOURS[id].mk };
-    for (const e of n.fx) mk[e.good] = e.mk;
-    n.mk = mk;
+    eventsDay(w, n, day, (text) => n.chron.push({ day, text }));
+    n.mk = makeWith(NEIGHBOURS[id].mk, n);
     marketDay(n, day);
     n.purse += Math.trunc((2000 * SP - n.purse) / 50);
     rules(w, n, day);
