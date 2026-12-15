@@ -32,7 +32,7 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
    2. Items as form + materials + quality + condition (`items-materials-crafting.md`), carrying, clothing warmth and wet; the forge shift as a full crafting activity.
    3. ~~Money and a ten-good market~~ **Done** (`game/src/market.ts`): farthing money, ten goods, stock-based prices, the daily regional event, market day, buying and selling at the crossroads stall with price impact; sandbox check `game/run-stall.mts`. Not yet: lodging, wages by the day, NPC traders.
    4. About 20 people with traits, schedules, five relationship dimensions, remembered deeds, and the ask / tell / request / offer conversation with the persuasion check (`social-systems.md`).
-   5. The encounter clock and combat of `combat-and-interaction.md` (fen boar, wolf, one human); target: the worked example's outcome distribution within ±5 points over 1,000 keyed repeats.
+   5. Combat: **rules done and calibrated** (`game/src/combat.ts`, 4 tests, 1,000-fight distributions recorded in `combat-and-interaction.md` §10). **Still to do:** put fights on the map: a fen boar in the reeds with warning signs, the encounter clock (stop for the player's choice when ready), an odds panel using `strikeOdds`, wounds on the sheet, bleeding and bandaging, flight.
    6. Four magic principles (Heat, Flow, Light, Life) with the cost formula; all three exchanges at the Leaning Stone.
    7. The daily regional event for one region (weather, market, health) and the L0/L1 split with deterministic household expansion (`world-simulation.md` §3).
    8. Facts with stages and the journal (`knowledge-and-discovery.md`).

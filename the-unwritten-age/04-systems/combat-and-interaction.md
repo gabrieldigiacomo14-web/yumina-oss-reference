@@ -70,7 +70,7 @@ margin = attack skill + attrMod + weapon handling + situation
 | Failure | Miss or clean defence |
 | Partial | **Graze:** force halved; hits the armour's best-covered part of the zone |
 | Success | Solid hit |
-| Great success | Hit to a chosen or vulnerable part: bypasses partial coverage, force +25% |
+| Great success | Hit to a chosen or vulnerable part: force +25%; goes round partial coverage once armour is tracked per zone |
 
 - **Odds are shown** as five percentages before the player commits, when the character can see the opponent and has fought or studied that kind of weapon or creature. Otherwise a range is shown.
 
@@ -91,7 +91,7 @@ Damage is not a hit-point subtraction. A hit delivers **force** of a **type** to
 | Quarterstaff | 10 | crush | 0 | 2 | Parry +5 |
 | Maul | 22 | crush | slow (+6) | 1 | Two hands |
 | Short bow | 12 | pierce | — | 20 tiles | −1 force per 4 tiles |
-| Fen boar's tusks | 16 | pierce/cut | 0 | 1 | Charge: +50% after 3 tiles' run |
+| Fen boar's tusks | 14 | pierce | 0 | 1 | Charge: +40% after 3 tiles' run |
 
 - **Protection.** Each covering has a value against each type. Force that exceeds protection gets through; the remainder decides the wound. Blunted force still bruises: half of the stopped force from **crush** passes through flexible armour.
 
@@ -100,7 +100,7 @@ Damage is not a hit-point subtraction. A hit delivers **force** of a **type** to
 | Wool clothing | 1 | 0 | 1 | 1 | 4 | 1 | 2 kg | Wet wool still warms |
 | Padded jack | 5 | 3 | 5 | 2 | 5 | 2 | 4 kg | Hot in summer |
 | Boiled leather | 7 | 5 | 4 | 3 | 2 | 2 | 6 kg | |
-| Mail over padding | 14 | 8 | 7 | 2 | 1 | −4 | 14 kg | Conducts charge; rusts |
+| Mail over padding | 16 | 11 | 8 | 2 | 1 | −4 | 14 kg | Conducts charge; rusts |
 | Plate harness | 18 | 14 | 10 | 3 | 0 | −6 | 25 kg | Rare; Vessarine knights |
 | Fen boar hide | 6 | 5 | 6 | 2 | 3 | 1 | — | Natural |
 
@@ -115,10 +115,10 @@ Material properties come from the materials table, so a bronze blade, a bone poi
 | Severity | Penetrating force (human-sized) | Effect | Typical healing |
 |---|---|---|---|
 | 1 Graze | 1–3 | Pain +5; no lasting effect | 2 days |
-| 2 Light | 4–7 | Pain +15; bleeding 1; −5 to actions using the zone | 1–2 weeks |
-| 3 Serious | 8–13 | Pain +30; bleeding 2–3; zone impaired (arm: drop item; leg: half speed; head: stunned 3–10 s) | 4–8 weeks; may scar |
-| 4 Grave | 14–20 | Bleeding 4+; zone useless; shock check; chest/abdomen/head: dying without treatment | Months; lasting impairment likely |
-| 5 Mortal | 21+ | Head, chest: death in seconds to minutes. Limb: maimed or severed | — |
+| 2 Light | 4–8 | Pain +15; bleeding 1; −5 to actions using the zone | 1–2 weeks |
+| 3 Serious | 9–15 | Pain +30; bleeding 2–3; zone impaired (arm: drop item; leg: half speed; head: stunned 3–10 s) | 4–8 weeks; may scar |
+| 4 Grave | 16–24 | Bleeding 4+; zone useless; shock check; chest/abdomen/head: dying without treatment | Months; lasting impairment likely |
+| 5 Mortal | 25+ | Head, chest: death in seconds to minutes. Limb: maimed or severed | — |
 
 - **Wounds are records, not a number.** Each wound stores zone, type, severity, time, treated or not, infected or not. The character sheet shows them in plain words.
 - **Bleeding** drains Blood per minute; low Blood causes weakness, then unconsciousness, then death. Pressure, bandage, cautery (heat!) or a Life working stops it.
@@ -168,16 +168,32 @@ Every confrontation offers ways out that use the same clock:
 
 Animals use the same rules with body plans, natural weapons and temperaments from `ecology-and-bestiary.md`. Hunting is mostly tracking, approach (wind, cover) and one good shot; a wounded animal flees and must be followed by blood trail, or it dies somewhere else and is wasted.
 
-## 10. Worked example
+## 10. Worked example and calibration
 
-*A second-month character (Blades 22, Evasion 18, Strength 52, Agility 55, padded jack, short sword) surprises a fen boar sow (attack 35, defence 20, hide 6/5/6, 110 kg, Resolve high because of her young) at 4 tiles in reed mud.*
+*A second-month character (Blades 22 with attribute modifier +1, Evasion 18, Strength 52, Agility 55, padded jack, short sword) surprises a fen boar sow (attack 30, defence 20, Strength 70, hide 6/5/6, half again a human's mass, high Resolve because of her young) at 4 tiles in reed mud.* The numbers below are produced by the implemented rules (`game/src/combat.ts`, `game/test/combat.test.ts`).
 
-1. **Tick 0.** The sow charges: 4 tiles at 5 ticks each in mud for her (10 for the player). The clock stops for the player. Options shown with odds: *stand and strike as she arrives*, *step aside* (Evade), *climb the willow* (2 actions, not enough time), *drop the eel basket* (distraction: animals with young ignore it).
-2. The player chooses **Guard, then strike**. Tick 20: the sow arrives with her charge bonus. Her attack 35 against Evade 18 + Guard 15 − mud 10 = 23, so her base margin is +12. The odds panel showed, for her: critical failure 0%, failure 16%, partial 30%, success 44%, great success 11%. Draw: spread −9, margin +3: **partial, a graze**. Force 16 × 1.5 (charge) × 0.5 (graze) = 12 pierce against the padded jack (3): 9 penetrating, a **serious wound** to the left leg: bleeding 2, Pain +30, half speed. Even a graze from a charging boar is a bad wound.
-3. **Tick 20.** The player strikes (15 ticks): Blades 22 + attrMod 1 − mud 10 − pain 6 = 7 against her defence 20, base margin −13. Odds shown: critical failure 11%, failure 44%, partial 30%, success 16%, great success 0%. Draw: spread +24, margin +11: **success.** Force 13 × (75 + 26)% = 13 cut against hide 6: 7 penetrating, a **light wound** to her shoulder.
-4. **Tick 35.** Her Resolve test for a first wound: she passes (young nearby). She turns (5 ticks) and gores again (15). The player, with the odds visibly against them and one leg failing, chooses between **dropping the eel basket and backing toward the dry bank** (animals defending young do not take bait, but she may not pursue beyond 6 tiles from her litter) and **guarding where they stand**.
+1. **Tick 0.** The sow charges. The clock stops for the player. Options are shown with odds: *guard and strike as she arrives*, *step aside*, *drop the eel basket*, *run for the dry bank*.
+2. The player chooses **Guard, then strike**. Her attack 30 − 10 (mud) = 20 against Evade 18 + Guard 15 − 10 (mud) = 23: base margin −3. The odds panel shows, for her: critical failure 4%, failure 33%, partial 35%, success 27%, great success 1%.
+   - *Partial (a graze):* force 14 × 110% (her Strength) × 140% (charge) ÷ 2 = 10 pierce; the padded jack stops 3; 7 gets through: a **light wound**.
+   - *Success:* 21 − 3 = 18 through: a **grave wound**, and a shock check.
+   - Without the charge her solid hit is 15 − 3 = 12: a **serious wound**.
+3. The player's strike: 23 − 10 (mud) = 13 against her defence 20 − 10 = 10: base +3. Odds: 1%, 26%, 35%, 34%, 4%. A solid hit is 13 cut against hide 6: 7 through, and because of her mass a **light wound**. A short sword is a poor answer to a boar.
+4. Each wound of light or worse tests Resolve. She almost never breaks. The novice usually does, or chooses to back away; she strikes once more as they retreat and does not follow beyond a few tiles from her litter.
 
-The fight continues a few more seconds. Likely outcomes from 1,000 simulated repeats of this setup (target for tuning): player gets away with a light or serious wound 55%; drives her off 15%; kills her 3%; is gravely wounded 22%; dies 5%. The lesson the game intends: the rootings and the wallow thirty tiles back were the warning, and a spear, a companion, a dog or a different path was the answer.
+**Measured outcomes over 1,000 keyed fights** (same setup; the character retreats once seriously wounded):
+
+| Who | Gravely wounded | Away with a serious wound | Away with a light wound | Drives her off | Killed in the fight | Mean length |
+|---|---|---|---|---|---|---|
+| Novice, short sword, padded jack | 27% (6% of all fights end down in the mud) | 68% | 4% | under 1% | 0% | 7 s |
+| The same in mail over padding | 0% | 26% | 65% | 9% | 0% | 12 s |
+| Practitioner (attack 50, defence 45), spear, padded jack | 2% | 30% | 23% | 45% | 0% | 14 s |
+| Expert (65 / 60), spear, mail | 0% | 0% | 1% | 93% | 0% | 18 s |
+
+A grave pierce wound bleeds 4 points a minute: untreated, it kills in under half an hour. Deaths therefore happen after the fight, alone in the fen, and are prevented by a companion, a bandage or a short walk to Withy End.
+
+**What the calibration changed.** The first draft's numbers (tusks 16 with +50% on a charge, attack 35, grave from 14 penetrating force) left a novice dead or down in 97% of fights within five seconds. The values above are the retuned ones. The draft also forgot that mud hinders her as well as the player. This is why every combat number in this document stays a placeholder until its test exists.
+
+The lesson the game intends: the rootings and the wallow thirty tiles back were the warning, and armour, a spear, skill, a companion, a dog or a different path was the answer.
 
 ## 11. Limits and fairness
 
@@ -189,7 +205,7 @@ The fight continues a few more seconds. Likely outcomes from 1,000 simulated rep
 ## Prototype scope
 
 - **P0:** none.
-- **P1:** encounter clock; strike/guard/step/quick/heavy; Evade/Parry/Block; three weapon types, bow; four coverings; zones and wound records with bleeding, pain and healing; Stamina; morale and surrender; talk and flee; the fen boar, wolf and one human opponent; odds panel. Target: the worked example reproduces its outcome distribution within ±5 points.
+- **P1:** (rules module and calibration tests done: strikes, wounds, bleeding, shock, morale, a whole-fight simulator) encounter clock on the map; strike/guard/step/quick/heavy; Evade/Parry/Block; three weapon types, bow; four coverings; zones and wound records with bleeding, pain and healing; Stamina; morale and surrender; talk and flee; the fen boar, wolf and one human opponent; odds panel. Target: the worked example reproduces its outcome distribution within ±5 points.
 - **Later:** grappling detail, mounted combat, formations, siege, the aggregated battle model.
 
 ## Interactions
