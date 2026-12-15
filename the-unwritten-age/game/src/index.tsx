@@ -13,11 +13,12 @@ import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
 import { woundsText, wornItems } from "./encounter.ts";
 import { lessonFee, lessonsFor, repute, REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
-import { GOOD, GOODS, isMarketDay, money, quote, region } from "./market.ts";
+import { GOOD, GOODS, isMarketDay, money, purse, quote, region } from "./market.ts";
 import { journalOf, showOdds, stageOf, TOPICS } from "./knowledge.ts";
 import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
 import { holderOf, officeOf } from "./offices.ts";
 import { keeperOf } from "./theft.ts";
+import { LEVY } from "./moot.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -311,7 +312,7 @@ export default function App() {
     panel = (
       <div style={S.card}>
         <div style={S.h}>The moot on the green</div>
-        <div>{c?.moot?.matter?.by ?? "Someone"} asks for a levy of a copper and a half from every household to mend the Sevrin Drain.</div>
+        <div>{c?.moot?.matter?.by ?? "Someone"} asks for a levy of {money(LEVY)} from every household to mend the Sevrin Drain.</div>
         <div style={S.dim}>The water is {Math.floor((c?.fen?.level ?? 0) / 10)} mm above where it stood before the drain broke{c?.fen?.pool === "drowned" ? ", and the Standing Pool is drowned" : ""}.</div>
         <div style={S.dim}>If you speak (Persuasion {skillOf(p, "persuasion")} against 30): {pct(odds(w, spec))}{known ? "" : ". You are not known here yet: you will be heard by half."}</div>
         <div style={S.bar}>
@@ -482,7 +483,7 @@ export default function App() {
         {(p.strain ?? 0) > 0 ? <div style={S.warn}>You are {strainWord(p.strain)} (strain {p.strain}). Your reserve will not refill until it mends.</div> : null}
         <div>Mana {p.mana}/{manaCap(p)} · Fatigue {p.fatigue} · Fed {p.nourish} · Spirits {p.spirits}</div>
         <div>Body: {p.body ? woundsText(p.body) : "unhurt"}{p.body && p.body.blood < 100 ? ` · blood ${p.body.blood}` : ""}</div>
-        <div>Purse {money(p.coins)}</div>
+        <div>Purse {purse(p.coins)}</div>
         {region(w).com ? <div>Weather: {region(w).com.wx.kind}{(p.wet ?? 0) >= 20 ? " · you are wet through" : ""}</div> : null}
         <div>Warmth of your clothes {warmthOf(wornItems(p), p.wet ?? 0)}°{(p.wet ?? 0) >= 20 ? " (wet)" : ""} · cold {p.cold ?? 0} · load {Math.floor(loadOf(p) / 100) / 10} of {capacityOf(p) / 1000} kg</div>
         {p.items.map((i: any) => {

@@ -1,5 +1,5 @@
 // Households earn and spend at the valley's prices (04-systems/economy-and-professions.md §2;
-// world-simulation.md §2 steps 3–5; DEC-0041). A household keeps its savings in farthings;
+// world-simulation.md §2 steps 3–5; DEC-0041). A household keeps its savings in coppers;
 // its earners work at their trade, at a day's pay that follows the price of what they make;
 // everyone eats bread at the day's price. Wealth bands, and hunger, follow from the savings.
 // The valley's stocks stand for about 21,000 people, so these 48 households do not move them:
@@ -11,7 +11,7 @@ import type { Region } from "./market.ts";
 import { bandOf, LIFE, memberName } from "./region.ts";
 import type { Community, Household } from "./region.ts";
 
-/** A working adult's day's pay in farthings at the base price of what the trade makes. */
+/** A working adult's day's pay in coppers at the base price of what the trade makes. */
 export const WAGE: Record<string, number> = {
   farmer: 14, labourer: 12, carter: 16, weaver: 14, tanner: 14, baker: 14, cooper: 16, thatcher: 14, alewife: 14, shepherd: 12, miller: 18, wheelwright: 18, mason: 18,
   "eel-fisher": 13, "reed-cutter": 11, "basket-maker": 12, fowler: 11, ferryman: 13, "peat-cutter": 11,
@@ -20,7 +20,7 @@ export const WAGE: Record<string, number> = {
 const SELLS: Record<string, string> = { farmer: "grain", baker: "bread", miller: "grain", alewife: "ale", "eel-fisher": "eel", shepherd: "cheese", "reed-cutter": "tinder" };
 /** Loaves a day, by life stage: child, adult, elder. */
 const LOAVES = [1, 2, 1];
-/** Savings at which each wealth band begins, in farthings. */
+/** Savings at which each wealth band begins, in coppers. */
 export const BAND_AT = [0, 60, 240, 960, 3840];
 /** How far a household can run into debt before it simply goes without. */
 export const DEBT_LIMIT = -120;

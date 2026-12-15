@@ -38,7 +38,7 @@ const INFLOW: Record<WeatherKind, number> = { clear: 0, cloud: 0, rain: 10, stor
 export const DRAIN_OUT = { mended: 5, broken: 0 };
 /** The marks that matter, in tenths of a millimetre. */
 export const MARKS = { warn: 5000, platforms: 9000, pool: 12000, fields: 15000 };
-/** A levy for the drain: a copper and a half from each household. */
+/** A levy for the drain: twenty-four coppers from each household. */
 export const LEVY = 24;
 /** How long the mending takes once voted. */
 export const WORKS_DAYS = 90;

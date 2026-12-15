@@ -8,7 +8,7 @@ import { oddsPercent, resolveCheck, worldDraw } from "../../uwe/src/resolve.ts";
 import { DAY, HOUR, logEvent, MINUTE } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { attrMod } from "./character.ts";
-import { GOODS, money, PENNY, price, scarcity, region } from "./market.ts";
+import { GOODS, money, price, scarcity, region } from "./market.ts";
 import { recentNews } from "./region.ts";
 import { learnFact, mislearn, stageOf, TOPICS } from "./knowledge.ts";
 import { hopeOf } from "./folk.ts";
@@ -155,7 +155,7 @@ export interface Request {
 export const REQUESTS: Record<string, Request> = {
   teach: { id: "teach", label: "Ask to be taught", size: 22, term: (r) => Math.trunc((r.aff + r.resp) / 3) + Math.trunc(r.fam / 5) },
   show: { id: "show", label: "Ask to be shown the Quenching Palm", size: 34, term: (r) => Math.trunc((r.aff + r.trust) / 2) + Math.trunc(r.resp / 4) + Math.trunc(r.fam / 5) },
-  lend: { id: "lend", label: "Ask for the loan of six coppers", size: 42, term: (r) => Math.trunc(r.trust / 2) + Math.trunc(r.resp / 3) + Math.trunc(r.aff / 5) + Math.trunc(r.fam / 8) },
+  lend: { id: "lend", label: "Ask for the loan of 25 cp", size: 42, term: (r) => Math.trunc(r.trust / 2) + Math.trunc(r.resp / 3) + Math.trunc(r.aff / 5) + Math.trunc(r.fam / 8) },
 };
 
 /**
@@ -178,7 +178,7 @@ export function lessonFee(n: Person): number {
   return n.rel.aff >= 30 ? 0 : LESSON_FEE;
 }
 
-export const LOAN = 6 * PENNY;
+export const LOAN = 25;
 export const LOAN_DAYS = 6;
 
 interface Talker extends Actor {

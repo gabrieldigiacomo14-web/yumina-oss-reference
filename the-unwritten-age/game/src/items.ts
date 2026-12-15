@@ -17,7 +17,7 @@ export interface Material {
   warm: number;
   /** percent of warmth kept when soaked */
   wetKeep: number;
-  /** farthings per kilogram */
+  /** coppers per kilogram */
   cost: number;
   metal?: boolean;
 }
@@ -176,12 +176,12 @@ export function warmthOf(worn: Item[], wet: number = 0): number {
   return Math.floor(t / 100);
 }
 
-/** What a thing is worth new-made at this quality and wear, in farthings, before the market has its say. */
+/** What a thing is worth new-made at this quality and wear, in coppers, before the market has its say. */
 export function valueOf(it: Item): number {
   const f = FORMS[it.form];
   let milli = 0;
   f.parts.forEach((p, i) => (milli += Math.floor((p[2] * MATERIALS[it.mats[i]].dens) / 10) * MATERIALS[it.mats[i]].cost));
-  // A master's shop earns about a farthing for ten minutes' work, fuel and premises included (SYS-ECON §1).
+  // A master's shop earns about a copper for ten minutes' work, fuel and premises included (SYS-ECON §1).
   const labour = f.make?.parts ?? 40;
   return Math.max(1, Math.floor(((Math.floor(milli / 1000) + labour) * QF[it.q] * (50 + Math.floor(it.cond / 2))) / 10000));
 }

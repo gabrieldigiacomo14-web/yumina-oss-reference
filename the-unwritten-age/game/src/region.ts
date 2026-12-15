@@ -97,7 +97,7 @@ export interface Household {
   k: number[];
   /** serials of members who are sick */
   s: number[];
-  /** savings in farthings, and whether it could not pay for its bread today (households.ts) */
+  /** savings in coppers, and whether it could not pay for its bread today (households.ts) */
   $?: number;
   hu?: boolean;
   /** members who came from another household: serial → [household, serial] they were born as, which keeps their given name */

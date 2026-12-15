@@ -1,29 +1,38 @@
 // Money and the regional market (04-systems/economy-and-professions.md §1–§2).
 // Prices are not a table: they follow from stock and daily use, updated once a game day.
-// Money is counted in farthings (a quarter of a copper penny), so every price is an integer.
+// Money (DEC-0046): copper, silver and gold at a hundred to one, as in the director's Eldoria.
+// Every sum is kept as a single whole number of coppers, so change is always exact; silver and
+// gold exist only in how a sum is shown and counted out. A labourer earns about a dozen coppers
+// a day, so a silver is a week's work and a gold piece is years of it: Hollin seldom sees one.
 import type { World } from "../../uwe/src/world.ts";
 
-export const PENNY = 4;
-export const SHILLING = 12 * PENNY;
-export const MARK = 20 * SHILLING;
+export const CP = 1;
+export const SP = 100 * CP;
+export const GP = 100 * SP;
 
-const FRACTION = ["", "¼", "½", "¾"];
-/** "1s 3½c" */
+function parts(q: number): [number, number, number] {
+  return [Math.floor(q / GP), Math.floor((q % GP) / SP), q % SP];
+}
+
+/** A sum in prose: "1 sp 50 cp", "18 cp", "2 gp 5 cp". */
 export function money(q: number): string {
   const neg = q < 0;
-  q = Math.abs(q);
-  const s = Math.floor(q / SHILLING);
-  const c = Math.floor((q % SHILLING) / PENNY);
-  const f = q % PENNY;
-  const pence = c || f || !s ? `${c || (f ? "" : "0")}${FRACTION[f]}c` : "";
-  return (neg ? "−" : "") + [s ? s + "s" : "", pence].filter(Boolean).join(" ");
+  const [g, s, c] = parts(Math.abs(q));
+  const out = [g ? g + " gp" : "", s ? s + " sp" : "", c || (!g && !s) ? c + " cp" : ""].filter(Boolean).join(" ");
+  return (neg ? "−" : "") + out;
+}
+
+/** A purse as the ledger shows it: "0 gp | 1 sp | 50 cp". */
+export function purse(q: number): string {
+  const [g, s, c] = parts(Math.max(0, q));
+  return `${g} gp | ${s} sp | ${c} cp`;
 }
 
 export interface Good {
   id: string;
   name: string;
   unit: string;
-  /** price in farthings when the region holds its target cover */
+  /** price in coppers when the region holds its target cover */
   base: number;
   /** days of supply at which the price is the base price */
   cover: number;
@@ -59,7 +68,7 @@ export interface Region {
   id: string;
   day: number;
   stock: Record<string, number>;
-  /** coin the market's dealers can pay out, in farthings */
+  /** coin the market's dealers can pay out, in coppers */
   purse: number;
   /** weather, households, the rest of the town and the chronicle (region.ts) */
   com?: import("./region.ts").Community;
@@ -68,7 +77,7 @@ export interface Region {
 export const REGION_ID = "sallow-mid";
 
 export function newRegion(day: number): Region {
-  return { id: REGION_ID, day, stock: Object.fromEntries(GOODS.map((g) => [g.id, g.stock])), purse: 40 * MARK };
+  return { id: REGION_ID, day, stock: Object.fromEntries(GOODS.map((g) => [g.id, g.stock])), purse: 384 * SP };
 }
 
 export function region(w: World): Region {
@@ -90,7 +99,7 @@ export function scarcity(g: Good, stock: number): number {
   return Math.max(250, Math.min(6000, m));
 }
 
-/** The regional price of one unit, in farthings. */
+/** The regional price of one unit, in coppers. */
 export function price(w: World, id: string): number {
   const g = GOOD[id];
   return Math.max(1, Math.round((g.base * scarcity(g, region(w).stock[id])) / 1000));

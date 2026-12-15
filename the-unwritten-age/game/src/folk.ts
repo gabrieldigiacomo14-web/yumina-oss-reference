@@ -45,7 +45,7 @@ const WORK_LINE: Record<string, string> = {
   "reed-cutter": "\"Cut it when it's dead and dry and not before. The fen tells you when, if you look.\"",
   "basket-maker": "\"Withies cut in the cold, soaked a week, worked wet. Anything else cracks.\"",
   fowler: "\"Duck at dawn, snipe at dusk. And you leave the old wallow well alone.\"",
-  ferryman: "\"A farthing over, a farthing back. The river's a hand higher than my father ever saw it.\"",
+  ferryman: "\"A copper over, a copper back. The river's a hand higher than my father ever saw it.\"",
   "peat-cutter": "\"A spade deep and no deeper. What's under the second spit isn't ours to burn.\"",
 };
 

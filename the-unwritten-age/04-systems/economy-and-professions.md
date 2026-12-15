@@ -15,27 +15,28 @@ affects: [SYS-INST, SYS-SOCIAL, SYS-LAW]
 
 ## 1. Money and measures
 
-- **Coin of the west:** the copper **penny** (c), the silver **shilling** (s) = 12 c, the gold **mark** = 20 s = 240 c. The Compact, Vessary and the League mint their own; exchange rates move with silver content and trust.
-- **Reference values in the Sallow Vale, 812 UA:**
+- **Coin of the west (DEC-0046):** **copper (cp), silver (sp) and gold (gp)** at a hundred to one: 100 cp = 1 sp, 100 sp = 1 gp. The structure follows the director's Eldoria world: every sum is kept as one whole number of coppers, so change is always exact, and a purse is shown as `X gp | Y sp | Z cp`. The scale is the Sallow Vale's own, not Eldoria's: a labourer earns about a dozen coppers a day, so a silver is a week's work and a gold piece is years of it, a coin most of Hollin never handles. The Compact, Vessary and the League mint their own; once other regions are in play (P2) foreign coin is taken at a changer's fee and its rate moves with silver content and trust.
+- **Reference values in the Sallow Vale, 812 UA** (placeholders; the market moves them):
 
 | Thing | Price |
 |---|---|
-| A labourer's day | 3 c (4 at harvest) |
-| A journeyman smith's day | 6 c |
-| A loaf (a day's bread for one) | ½ c |
-| A day's plain food and ale | 1 c |
-| A night at the inn, with supper | 2 c |
-| A pair of shoes | 8 c |
-| A good knife | 10 c |
-| A woollen cloak | 2 s |
-| A spear / a short sword | 2 s / 12 s |
-| A sheep / a cow / a dray ox | 1 s 6 c / 9 s / 14 s |
-| A year's rent of a cottage and garden | 6 s |
-| A cottage / a workshop in Hollin | 3 marks / 8 marks |
-| A small store of mana (League-sealed, 20 units) | 5 s |
-| An hour of a hedge-mage's work | 1 s and upward |
+| A labourer's day | 12 cp (16 at harvest) |
+| A journeyman smith's day | 24 cp |
+| A loaf (a day's bread for one) | 2 cp |
+| A day's plain food and ale | 4 cp |
+| A night at the inn, with supper | 8 cp |
+| A pair of shoes | 32 cp |
+| A good knife | 40 cp |
+| A woollen cloak | about 1 sp |
+| A spear / a short sword | 1 sp / 6 sp |
+| A sheep / a cow / a dray ox | 72 cp / 4 sp 32 cp / 6 sp 72 cp |
+| A year's rent of a cottage and garden | 2 sp 88 cp |
+| A cottage / a workshop in Hollin | 29 sp / 77 sp |
+| A store of mana (glass phial, 10 units) | 1 sp 50 cp |
+| An hour of a hedge-mage's work | 48 cp and upward |
 
-- A labouring household lives on about 3 marks a year and saves little. The P0 character's five coppers are less than two days' wages.
+- A labouring household lives on about 29 sp a year and saves little. The P0 character's twenty coppers are less than two days' wages.
+- **Not yet:** banks and deposits (Hollin has none; a counting-house in a larger town is a P2 institution, and money in it is never also in the purse), coin as separate pieces needing change, and trade bars.
 - **Much exchange is not coin:** barter, labour dues, shares of harvest, tallies at the alehouse. The system records obligations as well as coins.
 
 ## 2. Regional markets
@@ -93,10 +94,10 @@ A profession is not a class. It is how a character spends working time, and it f
 | **Day labour** | A work activity paid by the shift; whatever is in season | 3 c a day | Health |
 | **Service** | A yearly hire (farm servant, maid, guard) with board | 12–20 s a year and keep | A master; a term contract |
 | **Apprenticeship** | Years of work for teaching and keep | Keep; learning with a teacher bonus | A master's consent; a sworn term |
-| **A trade** (smith, weaver, brewer, tanner, mason, healer, scribe) | Own or rent a workshop; buy inputs; make; sell or take commissions | 5–12 c a day, uneven | Skill, tools, premises, custom (customers), a guild's or the Reeve's leave in towns |
+| **A trade** (smith, weaver, brewer, tanner, mason, healer, scribe) | Own or rent a workshop; buy inputs; make; sell or take commissions | 20–48 cp a day, uneven | Skill, tools, premises, custom (customers), a guild's or the Reeve's leave in towns |
 | **Land** (farming, herding, eel-fishing, forestry) | Own, rent or hold land by service; the yearly round | A living in kind; cash from surplus | Land rights, stock, hands at harvest |
 | **Trade and carrying** | Buy, move, sell | Variable; capital at risk | Capital, animals or a boat, news |
-| **Skilled service** (guide, hunter, soldier, Tallier, clerk, tutor, seer of ground) | Paid by the task, the season or the office | 4 c a day to 2 marks a year | Reputation |
+| **Skilled service** (guide, hunter, soldier, Tallier, clerk, tutor, seer of ground) | Paid by the task, the season or the office | 16 cp a day to 19 sp a year | Reputation |
 | **The art** (workings for hire, enchanting, healing) | Commissions, within local law on drawing | High and irregular | Skill; allowance or licence; trust |
 | **Office** | Stipend, fees, influence | By office | Election or appointment |
 | **Rent and lending** | Income from property and loans | By wealth | Wealth; enforcement |
@@ -145,7 +146,7 @@ Targets for the regional model with no player: Hollin's grain price stays within
 - **Finite demand and stock** (§2): no infinite money from one recipe.
 - **Trades move prices** on both ends; NPC traders already exploit ordinary gaps.
 - **Time is the real currency:** every activity takes game time, and needs, aging and the world move on.
-- **No selling to an invisible shop:** every buyer is a household, trader or institution with a purse; a village cannot buy a mark's worth of anything.
+- **No selling to an invisible shop:** every buyer is a household, trader or institution with a purse; a village cannot buy ten silver's worth of anything.
 - **Save-reload does not reroll** prices or outcomes (DEC-0004, DEC-0011).
 - **Magic is not free production:** workings cost mana from a rationed commons, and conjuring value from nothing violates the Law of Tendency's price; enchantments run down.
 - **Conspicuous hoarding and cornering** are noticed and have legal and social answers.

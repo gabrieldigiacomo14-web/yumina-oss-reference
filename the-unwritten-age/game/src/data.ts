@@ -106,7 +106,7 @@ export interface NpcDef {
 }
 
 export const NPCS: NpcDef[] = [
-  { id: "dorn", age: 46, name: "Dorn the smith", goal: "A second pair of hands I can trust at the anvil before the Wool Fair. The last one drank.", lends: true, x: 13, y: 3, line: "Dorn nods at the bellows. \"A shift pays a farthing the half hour, a copper for the two hours. The forge is there.\"", schedule: { dawn: [13, 3], morning: [13, 3], midday: [14, 7], afternoon: [13, 3], evening: [8, 18], night: [8, 18] } },
+  { id: "dorn", age: 46, name: "Dorn the smith", goal: "A second pair of hands I can trust at the anvil before the Wool Fair. The last one drank.", lends: true, x: 13, y: 3, line: "Dorn nods at the bellows. \"A shift pays a copper the half hour, four for the two hours. The forge is there.\"", schedule: { dawn: [13, 3], morning: [13, 3], midday: [14, 7], afternoon: [13, 3], evening: [8, 18], night: [8, 18] } },
   { id: "mira", age: 57, pe: "oshen", name: "Mira of Withy End", goal: "To have the moot hear that the water is rising, before the Standing Pool is drowned and not after.", teaches: "foraging", teaching: 40, shows: "quench", x: 25, y: 9, line: "Mira points east with her sickle. \"The Leaning Stone keeps its word. Mind what you ask of it.\"", schedule: { dawn: [25, 9], morning: [26, 4], midday: [20, 8], afternoon: [31, 12], evening: [16, 8], night: [3, 2] } },
   { id: "wynn", age: 11, name: "Wynn, the miller's girl", goal: "To see somebody do a working. A real one. Gran says I ask too much.", x: 5, y: 9, line: "Wynn grins. \"Bet you can't light the old ring without a flint.\"", schedule: { dawn: [3, 3], morning: [9, 9], midday: [18, 8], afternoon: [9, 13], evening: [3, 3], night: [3, 3] } },
 ];

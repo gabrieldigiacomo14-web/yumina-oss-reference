@@ -21,7 +21,7 @@ export const STALL: [number, number] = [16, 9];
 
 export interface Grudge {
   good: string;
-  /** what the good was worth on the day it was taken, in farthings */
+  /** what the good was worth on the day it was taken, in coppers */
   owed: number;
   /** the keeper saw it with their own eyes, rather than being told */
   saw: boolean;

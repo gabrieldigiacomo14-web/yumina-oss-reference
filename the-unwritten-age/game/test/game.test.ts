@@ -192,10 +192,14 @@ test("hunger arrives over a day and eating answers it", () => {
 });
 
 test("the market: prices follow stock, trades move them, and seasons show", async () => {
-  const { GOOD, marketDay, money, newRegion, price, quote, region, scarcity, SHILLING } = await import("../src/market.ts");
-  assert.equal(money(62), "1s 3½c");
-  assert.equal(money(2), "½c");
-  assert.equal(money(48), "1s");
+  const { GOOD, marketDay, money, newRegion, price, quote, region, scarcity, SP, GP, purse } = await import("../src/market.ts");
+  assert.equal(money(62), "62 cp");
+  assert.equal(money(150), "1 sp 50 cp");
+  assert.equal(money(300), "3 sp");
+  assert.equal(money(0), "0 cp");
+  assert.equal(money(GP + 5), "1 gp 5 cp");
+  assert.equal(money(-7), "−7 cp");
+  assert.equal(purse(12345), "1 gp | 23 sp | 45 cp");
   const g = createGame();
   const w = newWorld(7);
   // At target cover every good costs its base price.
@@ -214,7 +218,7 @@ test("the market: prices follow stock, trades move them, and seasons show", asyn
   assert.equal(g.engine.exec(w, { type: "buy", good: "bread" }).ok, true);
   assert.equal(p.coins, coins - before.buy);
   assert.equal(p.inv.bread, 3);
-  assert.equal(g.engine.exec(w, { type: "buy", good: "cloak" }).ok, false, "a cloak costs two shillings; the player has five coppers");
+  assert.equal(g.engine.exec(w, { type: "buy", good: "cloak" }).ok, false, "a cloak costs about a silver; the player has twenty coppers");
   region(w).stock.knife += 6000;
   assert.ok(price(w, "knife") < GOOD.knife.base * 0.6);
   // A year of days: grain is dearest before harvest and cheapest after it.
@@ -232,7 +236,7 @@ test("the market: prices follow stock, trades move them, and seasons show", asyn
   assert.ok(month(min[1]) >= 6 && month(min[1]) <= 7, "cheapest just after harvest, got day " + min[1]);
   assert.ok(max[0] <= GOOD.grain.base * 6 && min[0] >= GOOD.grain.base / 4);
   assert.ok(Math.abs(r.stock.grain - GOOD.grain.stock) < GOOD.grain.stock * 0.15, "the year roughly balances: " + r.stock.grain);
-  assert.ok(SHILLING === 48);
+  assert.ok(SP === 100 && GP === 10000);
 });
 
 test("a Borrowing: a skill held for a day, no learning from it, and a price when it ends", () => {

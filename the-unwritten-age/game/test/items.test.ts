@@ -41,7 +41,7 @@ test("items: force, protection, weight, warmth and value follow from form, mater
   assert.equal(describe(makeItem("a", "knife", 3), false), "good knife of a grey metal, sound");
   assert.equal(metalFor("knife"), 128);
   // Values agree with the valley's price list (economy-and-professions.md §1): knife 10c, cloak 2s, spear 2s, sword 12s.
-  const near = (form: string, farthings: number) => assert.ok(Math.abs(valueOf(makeItem("v", form)) - farthings) <= farthings * 0.2, `${form}: ${valueOf(makeItem("v", form))} against ${farthings}`);
+  const near = (form: string, coppers: number) => assert.ok(Math.abs(valueOf(makeItem("v", form)) - coppers) <= coppers * 0.2, `${form}: ${valueOf(makeItem("v", form))} against ${coppers}`);
   near("knife", 40);
   near("cloak", 96);
   near("spear", 96);

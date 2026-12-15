@@ -14,7 +14,7 @@ import type { CheckResult } from "../../uwe/src/resolve.ts";
 import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
-import { GOOD, isMarketDay, marketDay, money, newRegion, PENNY, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
+import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
 import type { Intent, Item } from "./items.ts";
@@ -30,7 +30,7 @@ import { fillOpenOffices, holderOf, newOffices, officeOf, succession } from "./o
 import { installTheft, refusal } from "./theft.ts";
 import { formHouseholds, householdsDay } from "./households.ts";
 import { darkAt, leak, pruneLight, setLight, STONE_FLOOR, STONE_GROUND, STORE_CAP } from "./light.ts";
-import { decide, fenDay, MARKS, newFen, newMoot, raiseMatter } from "./moot.ts";
+import { decide, fenDay, LEVY, MARKS, newFen, newMoot, raiseMatter } from "./moot.ts";
 import type { Speech } from "./moot.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
@@ -268,7 +268,7 @@ export function sellPrice(w: World, good: string): number {
 
 /** Market goods that are items rather than counted stock. */
 export const ITEM_GOODS: Record<string, string> = { knife: "knife", cloak: "cloak", store: "phial" };
-/** What the forge costs a journeyman to use: two farthings the hour, for the fire, the charcoal and the tools. */
+/** What the forge costs a journeyman to use: two coppers the hour, for the fire, the charcoal and the tools. */
 export function forgeFee(parts: number): number {
   return Math.ceil(parts / 3);
 }
@@ -397,7 +397,7 @@ export function createGame(): Game {
       p.fatigue = Math.min(100, p.fatigue + 3);
       // Three ten-minute parts set by the master to suit the hand, under his eye (teacher +35).
       for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: (p.skills.smithing ?? 0) + 5, bonus: 35, certain: !!p.borrowed?.smithing });
-      say(w, `Half an hour at the bellows and the anvil. ${sn(w)} drops a farthing in your palm. (${act.done}/${act.parts})`);
+      say(w, `Half an hour at the bellows and the anvil. ${sn(w)} drops a copper in your palm. (${act.done}/${act.parts})`);
       const day = Math.floor(w.core.now / DAY);
       if (act.done === 2 && worldDraw(w, 100, "bellows", day) < 60 && attemptsUsed(w, { actor: p.id, verb: "patch", target: "bellows", window: DAY }) === 0) {
         p.pending = "bellows";
@@ -804,7 +804,7 @@ export function createGame(): Game {
   const GREEN_AT: [number, number] = [9, 13];
   const announce = (w: World, day: number, res: { passed: boolean; for: number; against: number }, by: string) => {
     const com = region(w).com!;
-    const text = res.passed ? `The moot voted ${res.for} to ${res.against} for a levy of a copper and a half a household to mend the Sevrin Drain, as ${by} asked.` : `The moot heard ${by} on the Sevrin Drain and voted ${res.against} to ${res.for} to do nothing yet.`;
+    const text = res.passed ? `The moot voted ${res.for} to ${res.against} for a levy of ${money(LEVY)} a household to mend the Sevrin Drain, as ${by} asked.` : `The moot heard ${by} on the Sevrin Drain and voted ${res.against} to ${res.for} to do nothing yet.`;
     com.chron.push({ day, text });
     say(w, text);
   };
@@ -925,16 +925,16 @@ export function createGame(): Game {
       if (r.band === 4) credit(w, "fine-work");
       if (r.band === 0) credit(w, "spoiled-work");
       if (r.band === 4) {
-        p.coins += PENNY;
-        say(w, head + `Your stitches are tighter than the old seam. ${sn(w)} turns it over twice and pays a copper more.`);
+        p.coins += 4;
+        say(w, head + `Your stitches are tighter than the old seam. ${sn(w)} turns it over twice and pays four coppers more.`);
       } else if (r.band === 3) say(w, head + "The patch holds. The fire roars up again.");
       else if (r.band === 2) {
         p.fatigue = Math.min(100, p.fatigue + 6);
         say(w, head + "It holds, after two tries and a pricked thumb.");
       } else {
         p.activity = null;
-        if (r.band === 0) p.coins = Math.max(0, p.coins - 2 * PENNY);
-        say(w, head + (r.band === 0 ? `The awl tears the seam wide open. ${sn(w)} takes two coppers for the leather and ends the shift.` : `The patch leaks air. ${sn(w)} waves you off; the shift is over.`));
+        if (r.band === 0) p.coins = Math.max(0, p.coins - 8);
+        say(w, head + (r.band === 0 ? `The awl tears the seam wide open. ${sn(w)} takes eight coppers for the leather and ends the shift.` : `The patch leaks air. ${sn(w)} waves you off; the shift is over.`));
         return r;
       }
       if (p.activity) space.begin(w, p, "work", 30 * MINUTE);
@@ -1392,7 +1392,7 @@ export function newWorld(seed: number): World {
   for (const row of MAP_ROWS) for (const ch of row) tiles.push(Math.max(0, TERRAINS.findIndex((t) => t.ch === ch)));
   const m: GridMap = { id: MAP_ID, w: W, h: MAP_ROWS.length, tiles, ambient: 12, wind: [1, 0], active: [] };
   w.maps[MAP_ID] = m;
-  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15, persuasion: 12 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 }, items: [makeItem("i1", "hedge-knife", 2, undefined, 80), makeItem("i2", "shirt", 2, undefined, 70), makeItem("i3", "hose", 2, undefined, 70), makeItem("i4", "shoes", 2, undefined, 70)], worn: ["i2", "i3", "i4"], wield: "i1", itemSeq: 4, cold: 0, wet: 0, facts: startingFacts(START_TICK) };
+  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15, persuasion: 12 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 20, inv: { tinder: 1, bread: 2 }, items: [makeItem("i1", "hedge-knife", 2, undefined, 80), makeItem("i2", "shirt", 2, undefined, 70), makeItem("i3", "hose", 2, undefined, 70), makeItem("i4", "shoes", 2, undefined, 70)], worn: ["i2", "i3", "i4"], wield: "i1", itemSeq: 4, cold: 0, wet: 0, facts: startingFacts(START_TICK) };
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {
@@ -1410,6 +1410,6 @@ export function newWorld(seed: number): World {
   addFolk(w);
   fillOpenOffices(w, 0);
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
-  say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
+  say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have twenty coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;
 }

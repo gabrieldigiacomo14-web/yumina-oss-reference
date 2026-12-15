@@ -13,6 +13,7 @@ import { worldDraw } from "../../uwe/src/resolve.ts";
 import { burdened, FISTS, FORMS, MATERIALS, weaponOf, zoneCover } from "./items.ts";
 import type { Item } from "./items.ts";
 import { observe } from "./knowledge.ts";
+import { money } from "./market.ts";
 
 export const HEDGE_KNIFE: Weapon = { name: "hedge-knife", force: 8, type: "cut", ticks: 12 };
 export const WOOL = { cut: 1, pierce: 0, crush: 1 };
@@ -360,7 +361,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       }
       const fee = Math.min(p.coins, 4);
       p.coins -= fee;
-      say(w, `${h.name} washes the wounds with boiled water, packs them with woundwort and binds them tight. ` + (fee >= 4 ? "You pay a copper." : "\"You can cut reeds for me when you can stand,\" she says."));
+      say(w, `${h.name} washes the wounds with boiled water, packs them with woundwort and binds them tight. ` + (fee >= 4 ? `You pay ${money(fee)}.` : "\"You can cut reeds for me when you can stand,\" she says."));
       space.begin(w, p, "treated", 20 * MINUTE);
     },
   });

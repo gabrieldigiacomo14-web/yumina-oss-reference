@@ -23,7 +23,7 @@ const drive = async (host: any) => {
   const out: any = { open: click("Trade at the stall") };
   await wait(300);
   out.rows = Array.from(document.querySelectorAll("button")).map((b) => b.textContent).filter((t) => /^(Buy|Sell)/.test(t || ""));
-  out.bought = click("Buy ¾c");
+  out.bought = click("Buy 3 cp");
   await wait(300);
   out.sellOffered = Array.from(document.querySelectorAll("button")).some((b) => /^Sell/.test(b.textContent || ""));
   out.purse = host.variables.uw_ents.player.coins;
