@@ -49,6 +49,8 @@ export interface Player extends Actor {
   /** skills held on loan from a future self: practice in them teaches nothing */
   borrowed?: Record<string, boolean>;
   borrowings?: number;
+  /** days in a row with nothing eaten */
+  starved?: number;
   /** techniques known beyond the Ember Hand */
   tech?: Record<string, boolean>;
   tutor?: { skill: string; bonus: number; until: number } | null;
@@ -283,11 +285,26 @@ export function createGame(): Game {
     },
   });
   // The daily regional event, at three in the morning (SYS-SIM §2).
-  recurring(engine, "region.day", DAY, (w) => {
+  recurring(engine, "region.day", DAY, (w, _id, _index, ctx) => {
     const day = Math.floor(w.core.now / DAY);
     marketDay(region(w), day);
     enc.day(w);
     folk.day(w);
+    // Wasting: weeks without food end a life (SYS-PROG §7). Signs come long before the end.
+    const p = player(w);
+    if (p.pending !== "dead") {
+      if (p.nourish === 0) {
+        p.starved = (p.starved ?? 0) + 1;
+        if (p.starved === 3) say(w, "You have not eaten in days. Your hands shake and the cold goes straight through you.");
+        if (p.starved === 12) say(w, "You are wasting. Your clothes hang on you. If you do not eat soon you will not be able to get up to look for food.");
+        if (p.starved >= 21) {
+          p.pending = "dead";
+          p.activity = null;
+          say(w, "Hunger finishes what it began. You do not wake.");
+          ctx.halt("death");
+        }
+      } else if (p.nourish > 10) p.starved = 0;
+    }
     if (isMarketDay(day)) say(w, "It is the sixth day: market day in Hollin.");
   });
 
