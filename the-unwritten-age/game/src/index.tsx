@@ -63,6 +63,9 @@ function hhmm(t: number): string {
   return (c.hour < 10 ? "0" : "") + c.hour + ":" + (c.minute < 10 ? "0" : "") + c.minute;
 }
 
+/** The style of the box for the player's own words (kept out of the JSX: card code must not hold double braces). */
+const WORDS_BOX = { width: "100%", boxSizing: "border-box", margin: "6px 0", padding: "6px", background: "#1c1c1c", color: "#ddd", border: "1px solid #444", borderRadius: 4 };
+
 export default function App() {
   const api = useYumina();
   const ref = React.useRef(null as any);
@@ -303,7 +306,7 @@ export default function App() {
   const beast = !fe || fe.kind === "beast";
   // The player's own words for a talk (DEC-0065): weighed by the declared judge where the platform offers one.
   const wordsBox = st.api && typeof st.api.callAi === "function" ? (
-    <input value={said} onChange={(e: any) => setSaid(e.target.value)} maxLength={400} placeholder="Your own words (optional)" style={{ width: "100%", boxSizing: "border-box", margin: "6px 0", padding: "6px", background: "#1c1c1c", color: "#ddd", border: "1px solid #444", borderRadius: 4 }} />
+    <input value={said} onChange={(e: any) => setSaid(e.target.value)} maxLength={400} placeholder="Your own words (optional)" style={WORDS_BOX} />
   ) : null;
   const foeStage = beast ? stageOf(p, speciesOf(fe ?? {}).fact) : 2;
   const her = fe?.foe === "wolf" ? "its" : "her"; // people are known well enough to judge roughly

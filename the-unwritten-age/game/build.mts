@@ -82,6 +82,11 @@ export function buildCard() {
 
 if (process.argv[1] && process.argv[1].endsWith("build.mts")) {
   const card = buildCard();
+  // Card code must not hold double braces: the platform reads them as macros.
+  for (const [name, src] of Object.entries(card.rootComponent.files)) {
+    const text = typeof src === "string" ? src : JSON.stringify(src);
+    if (text.includes("{" + "{") || text.includes("}" + "}")) throw new Error(`${name} holds a double brace; move the object out of the JSX`);
+  }
   mkdirSync("dist", { recursive: true });
   const text = JSON.stringify(card, null, 1);
   writeFileSync("dist/the-unwritten-age-p0.card.json", text);
