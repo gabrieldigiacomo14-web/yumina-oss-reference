@@ -45,4 +45,5 @@
 - P1 step 2: items with derived properties, gear, carrying, cold and wet, making and mending at the forge (DEC-0032). Engine fix: routes go round obstacles. 48 tests pass (16 engine, 32 game); five sandbox checks pass. Card rebuilt (190 KB).
 - P1 step 7: weather, households with deterministic expansion, shared mortality for named and unnamed, a chronicle and news (DEC-0033). Warmth now knows roofs and the lit forge. 53 tests pass (16 engine, 37 game); five sandbox checks pass. Card rebuilt.
 - P1 step 8: facts in stages, evidence, stage-dependent display of materials, odds and signs, a Journal panel (DEC-0034). 58 tests pass (16 engine, 42 game); six sandbox checks pass. Card rebuilt (228 KB).
+- P1 step 6 completed for Heat and Flow: composed workings, the general cost rule, refinement into techniques, overdraw, fire against beasts (DEC-0035). 63 tests pass (16 engine, 47 game); seven sandbox checks pass. Card rebuilt.
 - P1 step 6 in part: the Borrowing exchange and a taught Flow technique. 40 tests pass (15 engine, 25 game).

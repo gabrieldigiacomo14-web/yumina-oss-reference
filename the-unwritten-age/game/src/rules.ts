@@ -22,6 +22,9 @@ import { bandOf, dayRisk, healthDay, newCommunity, sickCourse, signFor, weatherF
 import { scarcity } from "./market.ts";
 import { learnFact, observe, stageOf, startingFacts } from "./knowledge.ts";
 import type { Fact } from "./knowledge.ts";
+import { delivered, overdraw, planWorking, REFINE_AFTER, tendency, VERBS, WORK_FORMS } from "./magic.ts";
+import type { Overdraw, WorkForm, WorkingPlan, WorkVerb } from "./magic.ts";
+import { canFight, harm, testResolve } from "./combat.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
@@ -57,6 +60,9 @@ export interface Player extends Actor {
   cold?: number;
   wet?: number;
   exposed?: number;
+  strain?: number;
+  /** clean successes with each composed working not yet made a technique */
+  tries?: Record<string, number>;
   /** what the character knows, in stages (SYS-KNOW) */
   facts?: Record<string, Fact>;
   /** a sign in the sky last noted, waiting to be borne out */
@@ -147,6 +153,41 @@ export function unlikelihood(m: GridMap, x: number, y: number): { mult: number; 
 
 export function emberCost(m: GridMap, x: number, y: number): number {
   return 4 * unlikelihood(m, x, y).mult;
+}
+
+// ----- composed workings (magic.md): any verb the character's principles reach, in any form -----
+
+/** Whether a combination of parts is a technique the character has, taught or self-made. */
+export function knowsWorking(p: Player, key: string): boolean {
+  return key === "heat.touch.2" || (key === "wet.touch.2" && !!p.tech?.quench) || !!p.tech?.[key];
+}
+
+export interface CastPlan extends WorkingPlan {
+  mult: number;
+  why: string;
+  known: boolean;
+  odds: number[];
+  over: Overdraw;
+  dist: number;
+}
+
+/** Everything about a working before it is begun: cost, the ground's part in it, odds, and what overdrawing would take. */
+export function castPlan(w: World, verb: WorkVerb, form: WorkForm, n: number, x: number, y: number): CastPlan {
+  const p = player(w);
+  const m = w.maps[MAP_ID] as GridMap;
+  const i = y * m.w + x;
+  const e = m.env;
+  let water = false;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const xx = x + dx, yy = y + dy;
+    if (xx >= 0 && yy >= 0 && xx < m.w && yy < m.h && TERRAINS[m.tiles[yy * m.w + xx]].liquid) water = true;
+  }
+  const t = tendency(verb, { temp: e ? e.temp[i] : m.ambient, moist: e ? e.moist[i] : 0, frozen: !!e && e.st[i] === FROZEN, rain: region(w).com?.wx.rain ?? 0, water });
+  const dist = Math.max(Math.abs(p.x - x), Math.abs(p.y - y));
+  const skill = skillOf(p, VERBS[verb].principle);
+  const plan = planWorking(verb, form, n, dist, skill, knowsWorking(p, `${verb}.${form}.${n}`), t.mult);
+  const spec: CheckSpec = { skill: VERBS[verb].principle, difficulty: plan.difficulty, verb: "cast", target: `${plan.key}@${i}`, window: 0 };
+  return { ...plan, mult: t.mult, why: t.why, known: knowsWorking(p, plan.key), odds: odds(w, spec), over: overdraw(p.mana, plan.cost, p.strain ?? 0), dist };
 }
 
 /** Bring a world saved by an earlier build up to this one. Changes nothing in a current save. */
@@ -317,7 +358,7 @@ export function createGame(): Game {
     } else if (act.kind === "rest") {
       const bed = near(p, 7, 18, 1);
       p.fatigue = Math.max(0, p.fatigue - (bed ? 6 : 3));
-      p.mana = Math.min(manaCap(p), p.mana + 3);
+      if (!((p.strain ?? 0) > 0)) p.mana = Math.min(manaCap(p), p.mana + 3);
       if (p.fatigue === 0 && p.mana >= manaCap(p)) {
         p.activity = null;
         say(w, "You are rested.");
@@ -717,6 +758,99 @@ export function createGame(): Game {
     },
   });
 
+  // A composed working. Spending past the reserve is allowed only when asked for, and is disclosed first.
+  engine.command("cast", {
+    validate: (w, c) => {
+      const p = player(w);
+      const m = map(w);
+      if (!VERBS[c.verb as WorkVerb] || !WORK_FORMS[c.form as WorkForm] || ![1, 2, 3].includes(c.n)) return "no-such-working";
+      if (c.x < 0 || c.y < 0 || c.x >= m.w || c.y >= m.h) return "out-of-map";
+      if ((p.skills[VERBS[c.verb as WorkVerb].principle] ?? 0) < 1) return "you-do-not-know-the-principle";
+      const plan = castPlan(w, c.verb, c.form, c.n, c.x, c.y);
+      return free(w) ?? (plan.dist > WORK_FORMS[c.form as WorkForm].range ? "too-far" : plan.over.short > 0 && !c.overdraw ? "not-enough-mana" : null);
+    },
+    apply: (w, c, ctx) => {
+      const p = player(w);
+      const plan = castPlan(w, c.verb, c.form, c.n, c.x, c.y);
+      p.path = [];
+      if (plan.over.short > 0) {
+        p.mana = 0;
+        p.strain = plan.over.strain;
+        say(w, `You reach past the end of your reserve and take the rest out of yourself (${plan.over.short} mana overdrawn).`);
+        if (plan.over.capLoss > 0) {
+          p.manaCap = Math.max(1, p.manaCap - plan.over.capLoss);
+          say(w, `Something that was yours to spend is gone for good: your reserve will never again hold more than ${p.manaCap}.`);
+        }
+        if (plan.over.fatal) {
+          p.pending = "dead";
+          p.activity = null;
+          say(w, "You spend the last of what you might have been. The working takes all of it, and there is no one left to finish it.");
+          return void ctx.halt("death");
+        }
+      } else p.mana -= plan.cost;
+      space.begin(w, p, "working", plan.ticks, { cx: c.x, cy: c.y, verb: c.verb, form: c.form, n: c.n, key: plan.key, diff: plan.difficulty, str: plan.strength, mult: plan.mult });
+    },
+  });
+  function workingDone(w: World, a: Player, act: any, ctx: Ctx): void {
+    const m = map(w);
+    const verb = act.verb as WorkVerb;
+    const v = VERBS[verb];
+    const cx = act.cx as number, cy = act.cy as number;
+    const r = check(w, a, { skill: v.principle, difficulty: act.diff, verb: "cast", target: `${act.key}@${cy * m.w + cx}`, window: 0 });
+    learn(w, a, v.principle, { difficulty: act.diff, band: r.band });
+    if (verb === "heat") {
+      const ground = act.mult >= 6 ? "frozen" : act.mult >= 4 ? "soaked" : act.mult >= 2 ? "damp" : "dry";
+      if (ground !== "dry" || a.facts?.["law.tendency.wet"]) observe(w, a, "law.tendency.wet", ground, 3, "tested");
+    }
+    if (r.band === 1) return void say(w, "Failure. The working comes apart before it takes. The mana is spent.");
+    // A mishap is the same verb, weaker, in the wrong place: on yourself.
+    const cells: [number, number][] = [];
+    if (r.band === 0) cells.push([a.x, a.y]);
+    else if (act.form === "field") for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) cells.push([cx + dx, cy + dy]);
+    else cells.push([cx, cy]);
+    const s = r.band === 0 ? Math.floor(act.str / 2) : delivered(act.str, r.band);
+    for (const [x, y] of cells) {
+      if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
+      env.apply(w, m, x, y, verb, s);
+      // Whoever stands there is in it too.
+      if (a.x === x && a.y === y) {
+        if (verb === "dry") a.wet = Math.max(0, (a.wet ?? 0) - s);
+        if (verb === "wet") a.wet = Math.min(100, (a.wet ?? 0) + s);
+      }
+      if (verb === "heat" || verb === "chill") {
+        for (const id in w.ents) {
+          const b = w.ents[id] as any;
+          if (b.kind !== "beast" || b.x !== x || b.y !== y || b.body.dead) continue;
+          const temp = m.env!.temp[y * m.w + x];
+          const sev = verb === "heat" && temp >= 150 ? harm(w, b.body, "heat", Math.floor(temp / 40), "working") : 0;
+          // Beasts fear fire more than steel.
+          testResolve(w, b.body, 30 + 10 * sev, "fire" + w.core.now);
+          if (b.body.dead) say(w, "The sow goes down in the smoking reeds and does not rise.");
+          else if (!canFight(b.body)) {
+            b.calmUntil = w.core.now + 2 * HOUR;
+            say(w, "The sow screams and plunges away from the heat, crashing off through the reeds.");
+          } else if (sev > 0) enc.provoke(w, id, ctx);
+          else say(w, "The sow flinches from it and stands her ground.");
+        }
+      }
+    }
+    if (r.band === 0) {
+      a.fatigue = Math.min(100, a.fatigue + 8);
+      return void say(w, `Disaster. The working turns in your hands: ${v.does} around you, not where you meant it.`);
+    }
+    say(w, `${BAND_WORDS[r.band]}. ${v.does.charAt(0).toUpperCase() + v.does.slice(1)}${r.band === 2 ? ", weakly" : ""}.`);
+    // A composition done cleanly often enough becomes a technique of one's own (magic.md §1).
+    if (r.band >= 3 && !knowsWorking(a, act.key)) {
+      const tries = (a.tries ??= {});
+      tries[act.key] = (tries[act.key] ?? 0) + 1;
+      if (tries[act.key] >= REFINE_AFTER) {
+        (a.tech ??= {})[act.key] = true;
+        delete tries[act.key];
+        say(w, "You have done this the same way often enough that it is no longer an attempt. It is a technique of your own now: surer, and cheaper.");
+      }
+    }
+  }
+
   // Timed actions that resolve when they finish.
   const baseDone = engine.handlers["act.done"];
   engine.on("act.done", (w, id: string, ctx) => {
@@ -726,6 +860,8 @@ export function createGame(): Game {
       a.act = null;
       return enc.onActDone(w, a as any, act as any, ctx);
     }
+    if (a && act && a.kind === "player" && act.k === "working") workingDone(w, a, act, ctx);
+    else
     if (a && act && a.kind === "player") {
       const m = map(w);
       const cx = act.cx as number;
@@ -899,7 +1035,12 @@ export function createGame(): Game {
   recurring(engine, "regen", MINUTE, (w, _id, index, ctx) => {
     const p = player(w);
     enc.minute(w, ctx);
-    if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && p.act.k === "cast")) p.mana++;
+    const resting = !!p.activity && p.activity.kind === "rest";
+    // Strain mends slowly, faster at rest; nothing comes back into the reserve until it has.
+    if ((p.strain ?? 0) > 0) {
+      if (index % (resting ? 5 : 20) === 0) p.strain!--;
+      if (p.strain === 0) say(w, "The hollow ache behind your breastbone is gone. Your reserve begins to fill again.");
+    } else if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && (p.act.k === "cast" || p.act.k === "working"))) p.mana++;
     const began = needsMinute(w, p, index, !!p.activity && p.activity.kind === "rest" && near(p, 7, 18, 1));
     // Warmth, every ten minutes: the air where you stand, what you wear, and how wet it is.
     if (index % 10 === 0 && p.pending !== "dead") {

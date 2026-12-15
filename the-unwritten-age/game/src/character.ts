@@ -21,6 +21,8 @@ export interface Learner {
   wet?: number;
   /** ten-minute steps spent at the worst of the cold */
   exposed?: number;
+  /** 0–100: what overdrawn workings have taken out of the character (magic.md §4) */
+  strain?: number;
 }
 
 /** Primary and secondary attribute of each skill. */
@@ -140,7 +142,7 @@ export function eat(p: Learner, nourish: number, spirits: number): void {
 
 /** Penalty on checks from the body's state. */
 export function bodyPenalty(p: Learner): number {
-  return (p.fatigue >= 80 ? -10 : p.fatigue >= 60 ? -5 : 0) + (p.nourish < 10 ? -10 : 0) + ((p.cold ?? 0) >= 70 ? -10 : (p.cold ?? 0) >= 40 ? -5 : 0);
+  return (p.fatigue >= 80 ? -10 : p.fatigue >= 60 ? -5 : 0) + (p.nourish < 10 ? -10 : 0) + ((p.cold ?? 0) >= 70 ? -10 : (p.cold ?? 0) >= 40 ? -5 : 0) + ((p.strain ?? 0) >= 30 ? -10 : (p.strain ?? 0) > 0 ? -5 : 0);
 }
 
 // ----- warmth (SYS-PROG needs; clothing in SYS-ITEMS §3) -----

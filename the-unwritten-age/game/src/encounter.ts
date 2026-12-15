@@ -117,6 +117,29 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     ctx.halt("fight-ended", { reason });
   }
 
+  function begin(w: World, p: Combatant, id: string, text: string): void {
+    const e = w.ents[id] as any;
+    p.path = [];
+    p.activity = null;
+    p.fight = { foe: id, first: true, backing: -1 };
+    p.pending = "fight";
+    playerBody(p);
+    e.body.morale = 0;
+    e.warned = true;
+    say(w, text);
+    schedule(w, w.core.now + 20, "fight.foe", id);
+  }
+
+  /** A beast hurt from a distance that does not run comes for whoever hurt it. */
+  function provoke(w: World, id: string, ctx: Ctx): boolean {
+    const p = P(w);
+    const e = w.ents[id] as any;
+    if (p.fight || !e || e.kind !== "beast" || !canFight(e.body) || !near(p, e, 6)) return false;
+    begin(w, p, id, "The sow wheels on you and comes, screaming, straight through the reeds.");
+    ctx.halt("fight", { foe: id });
+    return true;
+  }
+
   /** Signs first (DEC-0019 rule 7), then the charge. Called when the player enters a tile. */
   function onPlayerMoved(w: World, p: Combatant, ctx: Ctx): void {
     if (p.fight) return;
@@ -132,14 +155,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
         return void ctx.halt("sign", { kind: "boar-rootings" });
       }
       if (near(p, e, 3) && (e.calmUntil ?? 0) <= w.core.now && canFight(e.body)) {
-        p.path = [];
-        p.activity = null;
-        p.fight = { foe: id, first: true, backing: -1 };
-        p.pending = "fight";
-        playerBody(p);
-        e.body.morale = 0;
-        say(w, "The reeds burst apart. The sow comes at you, low and very fast.");
-        schedule(w, w.core.now + 20, "fight.foe", id);
+        begin(w, p, id, "The reeds burst apart. The sow comes at you, low and very fast.");
         return void ctx.halt("fight", { foe: id });
       }
     }
@@ -319,7 +335,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     return { foeName: foe.name, foeLooks: foeLooks(foe.body), you: woundsText(me) + (me.morale >= 1 ? "; your hands are shaking" : ""), guardOdds, strikeOdds: strikeOdds(me, foe.body, { poorFooting: foot }), options: ["guard", "strike", "back"] };
   }
 
-  return { onPlayerMoved, onActDone, minute, day, view };
+  return { provoke, onPlayerMoved, onActDone, minute, day, view };
 }
 
 export function addSow(w: World, addEnt: (w: World, kind: string, props: Record<string, unknown>, id?: string) => unknown, mapId: string, x: number, y: number): void {

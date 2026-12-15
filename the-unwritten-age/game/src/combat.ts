@@ -154,6 +154,24 @@ export function strike(w: World, a: Fighter, d: Fighter, s: Situation = {}): Str
   return { band: r.band, zone, force, penetrating: through, severity: sev, text };
 }
 
+/**
+ * Harm that is not a blow: fire, cold, a fall. The same body, coverings and thresholds as a
+ * strike, so nothing is a special case. Returns the severity.
+ */
+export function harm(w: World, d: Fighter, type: DamageType, force: number, cause: string): number {
+  const zi = pick(worldDraw(w, 100, "zone", cause, d.id, w.core.now));
+  const cover = d.zones ? (d.zones[ZONES[zi]]?.[type] ?? 0) : (d.cover[type] ?? 0);
+  const sev = severityOf(Math.max(0, force - cover), d);
+  if (sev > 0) {
+    d.wounds.push({ zone: ZONES[zi], type, severity: sev, t: w.core.now });
+    d.bleeding += BLEED[type][sev];
+    d.pain = Math.min(100, d.pain + PAIN[sev]);
+    if (sev >= 5 && VITAL[zi]) d.dead = true;
+    else if (sev >= 5) d.down = true;
+  }
+  return sev;
+}
+
 function pick(roll: number): number {
   let acc = 0;
   for (let i = 0; i < ZONE_WEIGHT.length; i++) {
