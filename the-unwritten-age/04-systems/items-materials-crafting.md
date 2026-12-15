@@ -160,6 +160,7 @@ Three different things, deliberately distinct:
 
 - **P0:** items as simple counts (tinder, coppers); the forge shift as an activity with one critical operation.
 - **P1:** the five facts; about 12 materials and 25 forms; derived weight, force, armour, warmth, value; carrying; smithing, cooking and one preparation as full crafting activities; repair; clothing layers with warmth and wet; one enchanted item.
+- **Built so far in P1 (2026-12-15, `game/src/items.ts`):** the five facts without enchantment; 12 materials; 18 forms (8 tools and weapons, 6 clothes, 4 armours); derived weight, force, zone protection, warmth with wetting, value; carrying with an easy load of 25 kg at Strength 50 and a refusal at twice that; wear from use; smithing of seven forms at Dorn's second anvil with three intents, two critical operations, quality capped by rank, leaving and taking up a piece, and mending with a falling ceiling. **Simplified for now:** a failed operation gives a poor piece (the choice to redo the step is not offered); wood for hafts is included in the forge fee; only knives and cloaks trade at the stall as items; no containers, cooking, preparations or enchanted item yet.
 - **Later:** building, invention by experiment, books and copying, the store trade, Inscribed artifacts in the world.
 
 ## Interactions

@@ -51,6 +51,7 @@ export const DEEDS: Record<string, { text: string; weight: number; d: Partial<Re
   "worked-shift": { text: "you worked a fair shift", weight: 2, d: { fam: 3, resp: 2, aff: 1 } },
   "fine-work": { text: "you mended the bellows better than new", weight: 6, d: { resp: 8, aff: 2 } },
   "spoiled-work": { text: "you tore the bellows seam", weight: 5, d: { resp: -6 } },
+  "good-piece": { text: "you made a good piece at the second anvil", weight: 4, d: { resp: 5 } },
   gift: { text: "you gave a gift unasked", weight: 3, d: { aff: 4, obl: 2, fam: 1 } },
   "asked-much": { text: "you asked more than you had earned", weight: 3, d: { aff: -4 } },
   taught: { text: "they taught you", weight: 3, d: { fam: 3, obl: -3 } },

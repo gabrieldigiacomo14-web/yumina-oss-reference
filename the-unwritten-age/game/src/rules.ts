@@ -15,12 +15,14 @@ import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } fr
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, PENNY, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
-import { addSow, installEncounters } from "./encounter.ts";
+import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
+import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
+import type { Intent, Item } from "./items.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
 import type { Person } from "./people.ts";
-import { attrMod, bodyPenalty, DEFAULT_ATTRS, eat, learn, needsMinute } from "./character.ts";
+import { airOffset, attrMod, bodyPenalty, coldStep, DEFAULT_ATTRS, eat, learn, needsMinute } from "./character.ts";
 
 export const START_YEAR = 812;
 export const START_TICK = 6 * HOUR; // the first morning, at dawn
@@ -39,9 +41,21 @@ export interface Player extends Actor {
   fatigue: number;
   coins: number;
   inv: Record<string, number>;
+  /** things owned one by one: form, materials, quality, condition (SYS-ITEMS) */
+  items: Item[];
+  worn: string[];
+  wield: string | null;
+  itemSeq: number;
+  /** grams of bog iron left over from bars already cut */
+  metal?: number;
+  /** a piece left half made at the forge */
+  unfinished?: Player["activity"];
+  cold?: number;
+  wet?: number;
+  exposed?: number;
   /** a one-use advantage bought by a bargain */
   edge?: { skill: string; add: number } | null;
-  activity?: { kind: string; parts: number; done: number } | null;
+  activity?: { kind: string; parts: number; done: number; form?: string; intent?: Intent; worst?: number; serial?: number } | null;
   /** a decision the player must take before going on */
   pending?: string | null;
   trialsDone?: number;
@@ -127,6 +141,59 @@ export function emberCost(m: GridMap, x: number, y: number): number {
   return 4 * unlikelihood(m, x, y).mult;
 }
 
+/** Bring a world saved by an earlier build up to this one. Changes nothing in a current save. */
+export function upgrade(w: World): World {
+  const p = w.ents.player as Player | undefined;
+  if (p && !p.items) {
+    p.items = [makeItem("i1", "hedge-knife", 2, undefined, 80), makeItem("i2", "shirt", 2, undefined, 70), makeItem("i3", "hose", 2, undefined, 70), makeItem("i4", "shoes", 2, undefined, 70)];
+    p.worn = ["i2", "i3", "i4"];
+    p.wield = "i1";
+    p.itemSeq = 4;
+    for (const k of Object.keys(ITEM_GOODS)) {
+      for (let n = p.inv[k] ?? 0; n > 0; n--) p.items.push(makeItem("i" + ++p.itemSeq, ITEM_GOODS[k]));
+      delete p.inv[k];
+    }
+  }
+  return w;
+}
+
+/** An item of this form that is neither worn nor in the hand: the one a dealer would be offered. */
+export function spareItem(p: Player, form: string): Item | undefined {
+  return p.items.find((i) => i.form === form && i.id !== p.wield && !p.worn.includes(i.id) && i.cond > 0);
+}
+
+/** What the dealers give: the day's price, scaled for an item by its quality and wear. */
+export function sellPrice(w: World, good: string): number {
+  const q = quote(w, good, Math.floor(w.core.now / DAY)).sell;
+  if (!ITEM_GOODS[good]) return q;
+  const it = spareItem(player(w), ITEM_GOODS[good]);
+  return it ? Math.floor((q * valueOf(it)) / valueOf(makeItem("x", it.form))) : q;
+}
+
+/** Market goods that are items rather than counted stock. */
+export const ITEM_GOODS: Record<string, string> = { knife: "knife", cloak: "cloak" };
+/** Farthings a ten-minute part at Dorn's forge costs: his fire, his charcoal, his tools. */
+export const FORGE_FEE = 3;
+export const BAR_GRAMS = 2000;
+
+export function makeSpec(form: string, intent: Intent, serial: number, op: number): CheckSpec {
+  const mk = FORMS[form].make!;
+  return { skill: mk.skill, difficulty: mk.difficulty + INTENTS[intent].difficulty, verb: "make", target: `${form}#${serial}.${op}`, window: 0 };
+}
+
+/** What a piece will take before work begins: time, money, and the best it can come out. */
+export function makePlan(w: World, form: string, intent: Intent): { parts: number; fee: number; metal: number; metalCost: number; usesBar: boolean; cap: number; odds: number[] } {
+  const p = player(w);
+  const parts = makeParts(form, intent);
+  const need = Math.max(0, metalFor(form) - (p.metal ?? 0));
+  const usesBar = need > 0 && (p.inv.iron ?? 0) > 0;
+  const metalCost = need > 0 && !usesBar ? Math.ceil((need * quote(w, "iron", Math.floor(w.core.now / DAY)).buy) / BAR_GRAMS) : 0;
+  return { parts, fee: parts * FORGE_FEE, metal: metalFor(form), metalCost, usesBar, cap: qualityCap(skillOf(p, FORMS[form].make!.skill), intent), odds: odds(w, makeSpec(form, intent, p.itemSeq, 1)) };
+}
+
+/** Forms the player can make at a forge. */
+export const FORGE_FORMS = ["knife", "hedge-knife", "hammer", "sickle", "spear", "hatchet", "short-sword"];
+
 export function createGame(): Game {
   const engine = new Engine();
   const space = new Space(engine, TERRAINS);
@@ -187,6 +254,48 @@ export function createGame(): Game {
         say(w, "Your arms are shaking. Dorn sends you off before you spoil the work.");
         return ctx.halt("activity-ended");
       }
+    } else if (act.kind === "make") {
+      const form = FORMS[act.form!];
+      const spec = makeSpec(act.form!, act.intent!, act.serial!, 0);
+      p.fatigue = Math.min(100, p.fatigue + 1);
+      learn(w, p, form.make!.skill, { difficulty: spec.difficulty, certain: !!p.borrowed?.[form.make!.skill] });
+      // Two operations decide the piece: the forging at the half, the quench and finish at the end.
+      const op = act.done === Math.ceil(act.parts / 2) ? 1 : act.done >= act.parts ? 2 : 0;
+      if (op) {
+        const s2 = makeSpec(act.form!, act.intent!, act.serial!, op);
+        if (op === 2 && p.tech?.quench && p.mana >= 3) {
+          p.mana -= 3;
+          s2.difficulty -= 5;
+          say(w, "You draw the heat out of the piece evenly with the Quenching Palm.");
+        }
+        const r = check(w, p, s2);
+        const what = op === 1 ? "The forging" : "The quench and the finish";
+        if (r.band === 0) {
+          p.activity = null;
+          p.metal = (p.metal ?? 0) + Math.floor(metalFor(act.form!) / 2);
+          p.fatigue = Math.min(100, p.fatigue + 5);
+          say(w, `${what}: disaster. ${op === 1 ? "The iron burns in the fire and crumbles under the hammer" : "The piece cracks in the water"}. Half the metal can be used again.`);
+          return ctx.halt("activity-ended");
+        }
+        act.worst = Math.min(act.worst ?? 4, r.band);
+        say(w, `${what}: ${BAND_WORDS[r.band].toLowerCase()}.`);
+      }
+      if (act.done >= act.parts) {
+        p.activity = null;
+        const q = qualityFrom(act.worst ?? 2, qualityCap(skillOf(p, form.make!.skill), act.intent!));
+        const it = makeItem("i" + ++p.itemSeq, act.form!, q, undefined, 100, "you");
+        p.items.push(it);
+        say(w, `It is done: a ${QUALITY[q]} ${form.name}, your own work.`);
+        if (q >= 3) deed(w, dorn(w), "good-piece");
+        return ctx.halt("activity-ended");
+      }
+      if (p.fatigue >= 90) {
+        p.activity = null;
+        p.metal = (p.metal ?? 0) + Math.floor(metalFor(act.form!) / 2);
+        say(w, "Your arms give out with the piece half made. It goes back in the scrap; half the metal can be used again.");
+        return ctx.halt("activity-ended");
+      }
+      return void space.begin(w, p, "make", 10 * MINUTE);
     } else if (act.kind === "rest") {
       const bed = near(p, 7, 18, 1);
       p.fatigue = Math.max(0, p.fatigue - (bed ? 6 : 3));
@@ -231,6 +340,94 @@ export function createGame(): Game {
       space.begin(w, p, "rest", 30 * MINUTE);
     },
   });
+  // ----- gear (SYS-ITEMS): what is in the hand and on the back -----
+  const itemOf = (w: World, id: string) => player(w).items.find((i) => i.id === id);
+  engine.command("wield", {
+    validate: (w, c) => free(w) ?? (c.item && !itemOf(w, c.item) ? "no-such-item" : c.item && !FORMS[itemOf(w, c.item)!.form].weapon ? "not-for-the-hand" : null),
+    apply: (w, c) => {
+      const p = player(w);
+      p.wield = c.item ?? null;
+      const it = wielded(p);
+      say(w, it ? `You take your ${FORMS[it.form].name} in hand.` : "You put it away. Your hands are empty.");
+    },
+  });
+  engine.command("wear", {
+    validate: (w, c) => free(w) ?? (!itemOf(w, c.item) ? "no-such-item" : !FORMS[itemOf(w, c.item)!.form].wear ? "cannot-be-worn" : null),
+    apply: (w, c) => {
+      const p = player(w);
+      const it = itemOf(w, c.item)!;
+      p.path = [];
+      if (p.worn.includes(it.id)) {
+        p.worn = p.worn.filter((x) => x !== it.id);
+        say(w, `You take off your ${FORMS[it.form].name}.`);
+      } else {
+        const slot = FORMS[it.form].wear!.slot;
+        p.worn = p.worn.filter((x) => FORMS[itemOf(w, x)!.form].wear!.slot !== slot);
+        p.worn.push(it.id);
+        // Kept in the order they are put on only by slot, so the outermost layer is last.
+        const order = ["body", "legs", "feet", "over", "armour", "head", "helm", "cloak"];
+        p.worn.sort((a, b) => order.indexOf(FORMS[itemOf(w, a)!.form].wear!.slot) - order.indexOf(FORMS[itemOf(w, b)!.form].wear!.slot));
+        say(w, `You put on your ${FORMS[it.form].name}.`);
+      }
+      space.begin(w, p, "dress", MINUTE);
+    },
+  });
+
+  // ----- making at the forge (SYS-ITEMS §5): a plan, certain preconditions, two uncertain operations -----
+  const atForge = (w: World): string | null =>
+    !near(player(w), 14, 3, 1) ? "not-at-forge" : calendar(w.core.now).slot === "night" ? "forge-is-cold" : dorn(w).rel.fam < 3 ? "dorn-does-not-know-you" : player(w).fatigue >= 90 ? "too-tired" : null;
+  engine.command("make", {
+    validate: (w, c) => {
+      if (!FORGE_FORMS.includes(c.form) || !INTENTS[c.intent as Intent]) return "no-such-recipe";
+      const plan = makePlan(w, c.form, c.intent);
+      return free(w) ?? atForge(w) ?? (player(w).coins < plan.fee + plan.metalCost ? "cannot-afford" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const plan = makePlan(w, c.form, c.intent);
+      p.coins -= plan.fee + plan.metalCost;
+      region(w).purse += plan.fee + plan.metalCost;
+      if (plan.usesBar) {
+        p.inv.iron -= 1;
+        p.metal = (p.metal ?? 0) + BAR_GRAMS;
+      }
+      p.metal = Math.max(0, (p.metal ?? 0) - plan.metal);
+      p.path = [];
+      p.activity = { kind: "make", parts: plan.parts, done: 0, form: c.form, intent: c.intent, worst: 4, serial: p.itemSeq };
+      say(w, `Dorn takes ${money(plan.fee + plan.metalCost)} for the fire${plan.metalCost ? " and the iron" : ""} and leaves you the second anvil. You begin a ${FORMS[c.form].name}, ${INTENTS[c.intent as Intent].name} work.`);
+      space.begin(w, p, "make", 10 * MINUTE);
+    },
+  });
+  engine.command("resume-make", {
+    validate: (w) => free(w) ?? atForge(w) ?? (!player(w).unfinished ? "nothing-half-made" : null),
+    apply: (w) => {
+      const p = player(w);
+      p.activity = p.unfinished!;
+      p.unfinished = null;
+      p.path = [];
+      say(w, `You take up the half-made ${FORMS[p.activity!.form!].name} again.`);
+      space.begin(w, p, "make", 10 * MINUTE);
+    },
+  });
+  const mendParts = (it: Item) => Math.max(1, Math.ceil((FORMS[it.form].make?.parts ?? 5) / 5));
+  engine.command("mend", {
+    validate: (w, c) => {
+      const it = itemOf(w, c.item);
+      if (!it) return "no-such-item";
+      if (!MATERIALS[it.mats[0]].metal) return "not-forge-work";
+      if (it.cond >= it.max) return "nothing-to-mend";
+      return free(w) ?? atForge(w) ?? (player(w).coins < mendParts(it) * FORGE_FEE ? "cannot-afford" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const it = itemOf(w, c.item)!;
+      p.coins -= mendParts(it) * FORGE_FEE;
+      region(w).purse += mendParts(it) * FORGE_FEE;
+      p.path = [];
+      space.begin(w, p, "mend", mendParts(it) * 10 * MINUTE, { item: it.id });
+    },
+  });
+
   engine.command("eat", {
     validate: (w, c) => free(w) ?? (!GOOD[c.what ?? "bread"]?.food ? "not-food" : (player(w).inv[c.what ?? "bread"] ?? 0) < 1 ? "nothing-to-eat" : null),
     apply: (w, c) => {
@@ -248,12 +445,14 @@ export function createGame(): Game {
     const slot = calendar(w.core.now).slot;
     return !near(player(w), 16, 9, 1) ? "not-at-the-stall" : slot === "night" || slot === "evening" ? "the-stall-is-shut" : null;
   };
+  const spare = (w: World, form: string) => spareItem(player(w), form);
   engine.command("buy", {
     validate: (w, c) => {
       const g = GOOD[c.good];
       if (!g) return "no-such-good";
       const q = quote(w, g.id, Math.floor(w.core.now / DAY));
-      return free(w) ?? atStall(w) ?? (region(w).stock[g.id] < 1 ? "none-for-sale" : player(w).coins < q.buy ? "cannot-afford" : null);
+      const grams = ITEM_GOODS[g.id] ? weightOf(makeItem("x", ITEM_GOODS[g.id])) : (GOOD_WEIGHT[g.id] ?? 0);
+      return free(w) ?? atStall(w) ?? (region(w).stock[g.id] < 1 ? "none-for-sale" : player(w).coins < q.buy ? "cannot-afford" : loadOf(player(w)) + grams > 2 * capacityOf(player(w)) ? "too-heavy-to-carry" : null);
     },
     apply: (w, c) => {
       const p = player(w);
@@ -262,7 +461,8 @@ export function createGame(): Game {
       p.coins -= q;
       r.purse += q;
       r.stock[c.good] -= 1;
-      p.inv[c.good] = (p.inv[c.good] ?? 0) + 1;
+      if (ITEM_GOODS[c.good]) p.items.push(makeItem("i" + ++p.itemSeq, ITEM_GOODS[c.good]));
+      else p.inv[c.good] = (p.inv[c.good] ?? 0) + 1;
       say(w, `You buy a ${GOOD[c.good].name} for ${money(q)}.`);
     },
   });
@@ -270,17 +470,19 @@ export function createGame(): Game {
     validate: (w, c) => {
       const g = GOOD[c.good];
       if (!g) return "no-such-good";
-      const q = quote(w, g.id, Math.floor(w.core.now / DAY));
-      return free(w) ?? atStall(w) ?? ((player(w).inv[g.id] ?? 0) < 1 ? "nothing-to-sell" : q.sell < 1 ? "worth-nothing-here" : region(w).purse < q.sell ? "dealers-have-no-coin" : null);
+      const q = { sell: sellPrice(w, g.id) };
+      const have = ITEM_GOODS[g.id] ? (spare(w, ITEM_GOODS[g.id]) ? 1 : 0) : (player(w).inv[g.id] ?? 0);
+      return free(w) ?? atStall(w) ?? (have < 1 ? "nothing-to-sell" : q.sell < 1 ? "worth-nothing-here" : region(w).purse < q.sell ? "dealers-have-no-coin" : null);
     },
     apply: (w, c) => {
       const p = player(w);
       const r = region(w);
-      const q = quote(w, c.good, Math.floor(w.core.now / DAY)).sell;
+      const q = sellPrice(w, c.good);
       p.coins += q;
       r.purse -= q;
       r.stock[c.good] += 1;
-      p.inv[c.good] -= 1;
+      if (ITEM_GOODS[c.good]) p.items = p.items.filter((i) => i !== spare(w, ITEM_GOODS[c.good]));
+      else p.inv[c.good] -= 1;
       say(w, `You sell a ${GOOD[c.good].name} for ${money(q)}.`);
     },
   });
@@ -312,6 +514,8 @@ export function createGame(): Game {
     validate: (w) => (player(w).activity ? null : "no-activity"),
     apply: (w) => {
       const p = player(w);
+      // A piece half made waits on the anvil and can be taken up again (DEC-0008).
+      if (p.activity!.kind === "make") p.unfinished = p.activity;
       p.activity = null;
       p.act = null; // the pending act.done finds no matching action and does nothing
       say(w, "You stop what you were doing.");
@@ -463,7 +667,26 @@ export function createGame(): Game {
         else {
           env.apply(w, m, a.x, a.y, "wet", 40);
           a.fatigue = Math.min(100, a.fatigue + 5);
+          a.wet = Math.max(a.wet ?? 0, 80);
           say(w, "Disaster. The water comes down on your own head, cold as the fen.");
+        }
+      } else if (act.k === "mend") {
+        const it = a.items.find((i) => i.id === act.item);
+        if (it) {
+          const mk = FORMS[it.form].make;
+          const diff = (mk?.difficulty ?? 25) - 10;
+          const r = check(w, a, { skill: "smithing", difficulty: diff, verb: "mend", target: `${it.id}:${it.cond}`, window: 0 });
+          learn(w, a, "smithing", { difficulty: diff, band: r.band });
+          if (r.band === 0) {
+            it.max = Math.max(0, it.max - 10);
+            it.cond = Math.min(it.cond, it.max);
+            say(w, `Disaster. You overheat the ${FORMS[it.form].name} and it will never be quite what it was.`);
+          } else if (r.band === 1) say(w, "Failure. The work does not take. Nothing is worse, and nothing is better.");
+          else {
+            it.max = Math.max(it.cond, it.max - 3);
+            it.cond = r.band === 2 ? Math.min(it.max, it.cond + Math.ceil((it.max - it.cond) / 2)) : it.max;
+            say(w, `${BAND_WORDS[r.band]}. Your ${FORMS[it.form].name} is ${r.band === 2 ? "better than it was" : "as sound as it can be made"}.`);
+          }
         }
       } else if (act.k === "forage") {
         const r = check(w, a, { skill: "foraging", difficulty: 20, verb: "forage", target: "c" + (cy * m.w + cx), window: HOUR });
@@ -579,6 +802,29 @@ export function createGame(): Game {
     enc.minute(w, ctx);
     if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && p.act.k === "cast")) p.mana++;
     const began = needsMinute(w, p, index, !!p.activity && p.activity.kind === "rest" && near(p, 7, 18, 1));
+    // Warmth, every ten minutes: the air where you stand, what you wear, and how wet it is.
+    if (index % 10 === 0 && p.pending !== "dead") {
+      const m = map(w);
+      const i = p.y * m.w + p.x;
+      const ground = m.env ? m.env.temp[i] : m.ambient;
+      const moist = m.env ? m.env.moist[i] : 0;
+      if (moist >= 20) p.wet = Math.max(p.wet ?? 0, Math.min(100, moist * 2));
+      else if ((p.wet ?? 0) > 0) p.wet = Math.max(0, p.wet! - (ground >= 30 ? 8 : 2));
+      const cal = calendar(w.core.now);
+      const abed = !!p.activity && p.activity.kind === "rest" && near(p, 7, 18, 1);
+      const felt = ground + airOffset(cal.month, cal.slot) + warmthOf(wornItems(p), p.wet ?? 0) - Math.floor((p.wet ?? 0) / 10) + (abed ? 8 : 0);
+      const c = coldStep(p, felt);
+      if (c === "cold") say(w, "You are cold.");
+      if (c === "chilled") say(w, "You are shivering hard. Your fingers are clumsy with it.");
+      if (c === "freezing") say(w, "You can no longer feel your hands or your feet, and you have stopped shivering. Find fire or shelter now.");
+      if (c === "dead") {
+        p.pending = "dead";
+        p.activity = null;
+        p.fight = null;
+        say(w, "The cold has had you too long. You sit down to rest a moment, and the moment does not end.");
+        return void ctx.halt("death");
+      }
+    }
     if (began === "hungry") say(w, "You are hungry.");
     if (began === "starving") say(w, "You are weak with hunger. You must eat.");
     if (index % 1440 === 0) pruneAttempts(w, (k) => (k.includes("|forage|") ? HOUR : k.includes("|patch|") ? DAY : 0));
@@ -597,7 +843,7 @@ export function newWorld(seed: number): World {
   for (const row of MAP_ROWS) for (const ch of row) tiles.push(Math.max(0, TERRAINS.findIndex((t) => t.ch === ch)));
   const m: GridMap = { id: MAP_ID, w: W, h: MAP_ROWS.length, tiles, ambient: 12, wind: [1, 0], active: [] };
   w.maps[MAP_ID] = m;
-  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15, persuasion: 12 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 } };
+  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15, persuasion: 12 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 }, items: [makeItem("i1", "hedge-knife", 2, undefined, 80), makeItem("i2", "shirt", 2, undefined, 70), makeItem("i3", "hose", 2, undefined, 70), makeItem("i4", "shoes", 2, undefined, 70)], worn: ["i2", "i3", "i4"], wield: "i1", itemSeq: 4, cold: 0, wet: 0 };
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {

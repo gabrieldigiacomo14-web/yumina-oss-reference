@@ -156,3 +156,22 @@ test("calendar: ticks map to dates and schedule labels", () => {
   const c = calendar(360 * DAY + 45 * DAY + 13 * HOUR + 30 * MINUTE, 812);
   assert.deepEqual([c.year, c.month, c.day, c.hour, c.minute, c.slot], [813, 2, 16, 13, 30, "afternoon"]);
 });
+
+test("movement: a route goes round whatever stands in the way, and stops beside an occupied goal", () => {
+  const sim = makeSim();
+  const w = buildWorld(1, 0, 0);
+  const p = w.ents.player as Actor;
+  // A solid thing squarely on the straight line east.
+  addEnt(w, "thing", { map: p.map, x: p.x + 2, y: p.y, solid: true }, "post");
+  const cell = (p.y) * (w.maps[p.map] as GridMap).w + p.x + 2;
+  const path = sim.space.findPath(w, p.map, p.x, p.y, p.x + 4, p.y)!;
+  assert.ok(path.length > 0 && !path.includes(cell), "the path avoids the post");
+  const x0 = p.x;
+  assert.equal(sim.engine.exec(w, { type: "go", actor: "player", x: x0 + 4, y: p.y }).ok, true);
+  advanceExactly(sim.engine, w, w.core.now + 10 * 10);
+  assert.equal(p.x, x0 + 4);
+  // Walking "to" the post ends on a tile next to it.
+  assert.equal(sim.engine.exec(w, { type: "go", actor: "player", x: x0 + 2, y: p.y }).ok, true);
+  advanceExactly(sim.engine, w, w.core.now + 10 * 10);
+  assert.equal(Math.max(Math.abs(p.x - (x0 + 2)), Math.abs(p.y - (w.ents.post as Actor).y)), 1);
+});

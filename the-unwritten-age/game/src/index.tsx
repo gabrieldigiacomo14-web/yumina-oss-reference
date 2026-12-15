@@ -7,10 +7,11 @@ import type { World } from "../../uwe/src/world.ts";
 import type { Contract } from "../../uwe/src/contracts.ts";
 import { fnv1a } from "../../uwe/src/hash.ts";
 import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
-import { BELLOWS, createGame, emberCost, manaCap, MAP_ID, newWorld, odds, player, skillOf, START_YEAR, unlikelihood } from "./rules.ts";
+import { BELLOWS, createGame, emberCost, FORGE_FORMS, ITEM_GOODS, makePlan, manaCap, MAP_ID, newWorld, odds, player, sellPrice, skillOf, spareItem, START_YEAR, unlikelihood, upgrade } from "./rules.ts";
+import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmthOf } from "./items.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
-import { woundsText } from "./encounter.ts";
+import { woundsText, wornItems } from "./encounter.ts";
 import { REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
 import { GOOD, GOODS, isMarketDay, money, quote } from "./market.ts";
 
@@ -56,6 +57,7 @@ export default function App() {
   const [target, setTarget] = React.useState(null as string | null);
   const [sheet, setSheet] = React.useState(false);
   const [stall, setStall] = React.useState(false);
+  const [forge, setForge] = React.useState(null as string | null);
   const [talkTo, setTalkTo] = React.useState(null as string | null);
   const [notice, setNotice] = React.useState("" as string);
   const refresh = () => setTick((n: number) => n + 1);
@@ -64,6 +66,7 @@ export default function App() {
   if (!ref.current && api && api.variables) {
     const game = createGame();
     const saved = loadWorld(api.variables);
+    if (saved) upgrade(saved);
     const w = saved ?? newWorld(fnv1a(String(api.sessionId || "local")));
     ref.current = { game, w, clock: w.core.now, last: {}, sent: new Set([w.core.done]), dirty: !saved, lastSave: 0, mode: "live", api };
   }
@@ -73,6 +76,7 @@ export default function App() {
     const ext = api.variables && (api.variables.uw_core as any);
     if (ext && typeof ext.done === "number" && !st.sent.has(ext.done) && ext.done !== st.w.core.done) {
       const again = loadWorld(api.variables);
+      if (again) upgrade(again);
       if (again) {
         st.w = again;
         st.clock = again.core.now;
@@ -94,7 +98,7 @@ export default function App() {
     s.sent.add(s.w.core.done);
     const p = player(s.w);
     const c = calendar(s.w.core.now, START_YEAR);
-    vars[AI_VIEW_VAR] = `It is ${hhmm(s.w.core.now)} on day ${c.day} of ${MONTHS[c.month - 1]}, ${c.year} UA, at the east edge of Hollin by the Greyfen. Recent events: ` + s.w.log.filter((e: any) => e.k === "say").slice(-4).map((e: any) => e.d).join(" ");
+    vars[AI_VIEW_VAR] = `It is ${hhmm(s.w.core.now)} on day ${c.day} of ${MONTHS[c.month - 1]}, ${c.year} UA, at the east edge of Hollin by the Greyfen. The player character wears ${wornItems(p).map((i: any) => FORMS[i.form].name).join(", ") || "nothing"} and holds ${p.wield ? FORMS[p.items.find((i: any) => i.id === p.wield).form].name : "nothing"}${(p.cold ?? 0) >= 40 ? "; they are cold" : ""}${(p.wet ?? 0) >= 20 ? "; they are wet" : ""}. Recent events: ` + s.w.log.filter((e: any) => e.k === "say").slice(-4).map((e: any) => e.d).join(" ");
     Promise.resolve(s.api.patchVariables(vars)).catch(() => {
       s.last = {}; // send everything again next time
     });
@@ -310,15 +314,49 @@ export default function App() {
         <div style={S.dim}>You have {money(p.coins)}. Prices follow what the valley holds.</div>
         {GOODS.map((g) => {
           const q = quote(w, g.id, day);
-          const have = p.inv[g.id] ?? 0;
+          const isItem = !!ITEM_GOODS[g.id];
+          const have = isItem ? (spareItem(p, ITEM_GOODS[g.id]) ? 1 : 0) : (p.inv[g.id] ?? 0);
+          if (isItem) q.sell = sellPrice(w, g.id);
           return (
             <div key={g.id} style={S.row}>
-              <span style={S.grow}>{g.name}{have ? ` (you have ${have})` : ""}</span>
+              <span style={S.grow}>{g.name}{have ? (isItem ? " (you have one to spare)" : ` (you have ${have})`) : ""}</span>
               {btn(`Buy ${money(q.buy)}`, () => exec({ type: "buy", good: g.id }), "b" + g.id)}
               {have > 0 && q.sell > 0 ? btn(`Sell ${money(q.sell)}`, () => exec({ type: "sell", good: g.id }), "s" + g.id) : null}
             </div>
           );
         })}
+      </div>
+    );
+  } else if (forge && nearTo(14, 3)) {
+    const kg = (g: number) => (g >= 1000 ? `${Math.floor(g / 100) / 10} kg` : `${g} g`);
+    const mendable = p.items.filter((i: any) => MATERIALS[i.mats[0]].metal && i.cond < i.max);
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>Dorn's second anvil</div>
+        <div style={S.dim}>Smithing {skillOf(p, "smithing")} ({rankOf(skillOf(p, "smithing"))}). You have {money(p.coins)}{p.metal ? `, ${kg(p.metal)} of iron offcuts` : ""}{p.inv.iron ? `, ${p.inv.iron} bar iron` : ""}. Two operations decide a piece: the forging and the quench. The worse of the two sets its quality.</div>
+        {p.unfinished ? <div style={S.bar}>{btn(`Take up the half-made ${FORMS[p.unfinished.form].name}`, () => { setForge(null); exec({ type: "resume-make" }); }, "resume")}</div> : null}
+        <div style={S.bar}>
+          {FORGE_FORMS.map((f) => btn(FORMS[f].name, () => setForge(f), "f" + f, forge === f))}
+        </div>
+        {forge !== "open" ? (["quick", "careful", "masterwork"] as const).map((intent) => {
+          const plan = makePlan(w, forge, intent);
+          return (
+            <div key={intent}>
+              <div style={S.row}>
+                <span style={S.grow}>{INTENTS[intent].name}: {plan.parts * 10} min, {money(plan.fee + plan.metalCost)}{plan.usesBar ? " and a bar from your pack" : ""}; at best {QUALITY[plan.cap]}</span>
+                {btn("Begin", () => { setForge(null); exec({ type: "make", form: forge, intent }); }, "m" + intent)}
+              </div>
+              <div style={S.dim}>each operation: {pct(plan.odds)}</div>
+            </div>
+          );
+        }) : <div style={S.dim}>Choose what to make.</div>}
+        {mendable.map((i: any) => (
+          <div key={"mend" + i.id} style={S.row}>
+            <span style={S.grow}>{describe(i)} ({i.cond}/{i.max})</span>
+            {btn("Mend", () => { setForge(null); exec({ type: "mend", item: i.id }); }, "mb" + i.id)}
+          </div>
+        ))}
+        <div style={S.bar}>{btn("Close", () => setForge(null))}</div>
       </div>
     );
   } else if (sheet) {
@@ -333,6 +371,19 @@ export default function App() {
         <div>Mana {p.mana}/{manaCap(p)} · Fatigue {p.fatigue} · Fed {p.nourish} · Spirits {p.spirits}</div>
         <div>Body: {p.body ? woundsText(p.body) : "unhurt"}{p.body && p.body.blood < 100 ? ` · blood ${p.body.blood}` : ""}</div>
         <div>Purse {money(p.coins)}</div>
+        <div>Warmth of your clothes {warmthOf(wornItems(p), p.wet ?? 0)}°{(p.wet ?? 0) >= 20 ? " (wet)" : ""} · cold {p.cold ?? 0} · load {Math.floor(loadOf(p) / 100) / 10} of {capacityOf(p) / 1000} kg</div>
+        {p.items.map((i: any) => {
+          const f = FORMS[i.form];
+          const on = p.worn.includes(i.id);
+          const held = p.wield === i.id;
+          return (
+            <div key={i.id} style={S.row}>
+              <span style={S.grow}>{describe(i)}{held ? " · in hand" : on ? " · worn" : ""}{i.maker ? " · your work" : ""}</span>
+              {f.weapon ? btn(held ? "Put away" : "Take in hand", () => exec(held ? { type: "wield" } : { type: "wield", item: i.id }), "w" + i.id) : null}
+              {f.wear ? btn(on ? "Take off" : "Put on", () => exec({ type: "wear", item: i.id }), "p" + i.id) : null}
+            </div>
+          );
+        })}
         <div>Carrying: {Object.keys(p.inv).filter((k) => p.inv[k] > 0).map((k) => `${p.inv[k]} ${GOOD[k] ? GOOD[k].name : k}`).join(", ") || "nothing"}</div>
         {(p.debts ?? []).map((d: any) => <div key={"d" + d.to}>You owe {(w.ents[d.to] as any).name} {money(d.amount)}, due in {Math.max(0, Math.ceil((d.due - w.core.now) / 864000))} days.</div>)}
         {p.tutor ? <div>Taught lately: {p.tutor.skill} learning +{p.tutor.bonus}%</div> : null}
@@ -351,9 +402,10 @@ export default function App() {
   const acts: any[] = [];
   if (!p.pending && !offered && p.body && p.body.bleeding > 0 && !p.activity) acts.push(btn("Bind your wounds", () => exec({ type: "bandage" }), "bandage", true));
   if (!p.pending && !offered) {
-    if (p.activity) acts.push(btn("Stop " + (p.activity.kind === "work" ? "working" : "resting"), () => exec({ type: "halt-activity" })));
+    if (p.activity) acts.push(btn("Stop " + (p.activity.kind === "work" || p.activity.kind === "make" ? "working" : "resting"), () => exec({ type: "halt-activity" })));
     else {
       if (nearTo(14, 3)) acts.push(btn("Work a shift (2 h)", () => exec({ type: "work" })));
+      if (nearTo(14, 3)) acts.push(btn(forge ? "Leave the anvil" : "Make or mend", () => setForge(forge ? null : "open"), "forge", !!forge));
       if (nearTo(27, 6)) {
         acts.push(btn("Stone: ask a bargain", () => exec({ type: "ask-stone", form: "bargain" })));
         acts.push(btn("Stone: ask a trial", () => exec({ type: "ask-stone", form: "trial" })));
@@ -376,7 +428,7 @@ export default function App() {
           {hhmm(w.core.now)} · {cal.day} {MONTHS[cal.month - 1]} {cal.year}
         </span>
         <span>
-          Mana {p.mana} · Tired {p.fatigue} · Fed {p.nourish} · {money(p.coins)}
+          Mana {p.mana} · Tired {p.fatigue} · Fed {p.nourish}{(p.cold ?? 0) >= 100 ? " · Freezing" : (p.cold ?? 0) >= 70 ? " · Shivering" : (p.cold ?? 0) >= 40 ? " · Cold" : ""} · {money(p.coins)}
         </span>
       </div>
       <canvas ref={canvasRef} width={VIEW_W * 32} height={VIEW_H * 32} style={S.canvas} onPointerDown={onTap} />

@@ -38,6 +38,8 @@ Total time: about 20 minutes. Write short answers under each test (or just tell 
 
 ## A warning for testers
 
+New since the first build: your clothes and knife are listed on the **Sheet**, where they can be put on, taken off or put away. The first night is cold in a shirt and hose (the top line shows **Cold**); a cloak from the stall, a fire, or your cot answers it. At the forge, **Make or mend** opens Dorn's second anvil once he knows you (work a shift or talk to him first).
+
 In the reeds at the south-east corner of the map a boar sow guards her young. The game warns you once when you come near ("the mud here is torn up…"). If you go on, she charges, and with the starting knife and no armour the fight usually ends in a grave wound. This is intended. To try the fight panel on purpose: walk in, choose **Guard**, then **Back away** until clear, then press **Bind your wounds**.
 
 ## If something fails

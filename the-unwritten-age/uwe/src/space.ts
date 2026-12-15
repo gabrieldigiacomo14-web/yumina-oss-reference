@@ -210,6 +210,15 @@ export class Space {
     const goal = ty * W + tx;
     if (start === goal) return [];
     if (this.cost(m, tx, ty) === 0) return null;
+    // Whatever stands in the way now is walked around; the goal itself may be occupied
+    // (the walker then stops beside it).
+    const taken = new Set<number>();
+    for (const id in w.ents) {
+      const e = w.ents[id] as Actor;
+      if (e.map === mapId && e.solid !== false) taken.add(e.y * W + e.x);
+    }
+    taken.delete(start);
+    taken.delete(goal);
     const g = new Map<number, number>([[start, 0]]);
     const from = new Map<number, number>();
     const open: [number, number, number][] = [[0, 0, start]]; // [f, order, cell]
@@ -231,7 +240,7 @@ export class Space {
         const y = cy + dy;
         if (x < 0 || y < 0 || x >= W || y >= m.h) continue;
         const cost = this.cost(m, x, y);
-        if (cost === 0) continue;
+        if (cost === 0 || taken.has(y * W + x)) continue;
         if (dx !== 0 && dy !== 0 && (this.cost(m, cx + dx, cy) === 0 || this.cost(m, cx, cy + dy) === 0)) continue;
         const ng = (g.get(cur) as number) + (dx !== 0 && dy !== 0 ? Math.floor((cost * 7) / 5) : cost);
         const n = y * W + x;

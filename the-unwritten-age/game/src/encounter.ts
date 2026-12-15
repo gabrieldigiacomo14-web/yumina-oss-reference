@@ -9,9 +9,20 @@ import type { World } from "../../uwe/src/world.ts";
 import { bleed, canFight, fenBoarSow, fighter, strike, strikeOdds, testResolve } from "./combat.ts";
 import type { Fighter, Weapon } from "./combat.ts";
 import { attrMod, learn } from "./character.ts";
+import { worldDraw } from "../../uwe/src/resolve.ts";
+import { burdened, FISTS, FORMS, MATERIALS, weaponOf, zoneCover } from "./items.ts";
+import type { Item } from "./items.ts";
 
 export const HEDGE_KNIFE: Weapon = { name: "hedge-knife", force: 8, type: "cut", ticks: 12 };
 export const WOOL = { cut: 1, pierce: 0, crush: 1 };
+
+/** The item in the hand, if any. */
+export function wielded(p: { items?: Item[]; wield?: string | null }): Item | null {
+  return (p.wield && p.items?.find((i) => i.id === p.wield)) || null;
+}
+export function wornItems(p: { items?: Item[]; worn?: string[] }): Item[] {
+  return (p.items ?? []).filter((i) => p.worn?.includes(i.id));
+}
 
 export interface FightState {
   foe: string;
@@ -29,6 +40,10 @@ interface Combatant extends Actor {
   skills: Record<string, number>;
   attrs: Record<string, number>;
   name: string;
+  items?: Item[];
+  worn?: string[];
+  wield?: string | null;
+  inv?: Record<string, number>;
 }
 
 const say = (w: World, t: string) => logEvent(w, "say", t.charAt(0).toUpperCase() + t.slice(1));
@@ -39,8 +54,15 @@ const WOUND = ["", "a graze", "a light wound", "a serious wound", "a grave wound
 export function playerBody(p: Combatant): Fighter {
   if (!p.body) p.body = fighter({ id: p.id, name: "You", attack: 0, defence: 0, weapon: HEDGE_KNIFE, cover: WOOL, resolve: 55 });
   const b = p.body;
-  b.attack = (p.skills.blades ?? 0) + attrMod(p, "blades");
-  b.defence = (p.skills.evasion ?? 0) + attrMod(p, "evasion");
+  // A heavy load slows the hand and the feet alike.
+  const load = p.items && burdened(p as any) ? 10 : 0;
+  b.attack = (p.skills.blades ?? 0) + attrMod(p, "blades") - load;
+  b.defence = (p.skills.evasion ?? 0) + attrMod(p, "evasion") - load;
+  if (p.items) {
+    const held = wielded(p);
+    b.weapon = (held && weaponOf(held)) || FISTS;
+    b.zones = zoneCover(wornItems(p));
+  }
   b.str = p.attrs.str;
   b.agi = p.attrs.agi;
   b.wil = p.attrs.wil;
@@ -130,6 +152,14 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     if (!canFight(her)) return end(w, her.dead ? "The sow staggers and falls." : "The sow breaks off and crashes away through the reeds, her young squealing after her.", ctx, "foe-out");
     if (p.fight.backing >= 0 && w.core.now - p.fight.backing >= 20) return end(w, "You are clear of her ground. She stands over her wallow, watching you go.", ctx, "fled");
     const r = strike(w, her, me, { poorFooting: muddy(w, p), charging: p.fight.first, attack: p.fight.backing >= 0 ? 8 : 0 });
+    // What is worn over the place struck takes the blow too.
+    if (r.zone && p.items) {
+      const outer = wornItems(p).filter((i) => i.cond > 0 && FORMS[i.form].wear!.zones.includes(r.zone!)).pop();
+      if (outer) {
+        outer.cond = Math.max(0, outer.cond - (r.severity >= 3 ? 4 : 2));
+        if (outer.cond === 0) say(w, `your ${FORMS[outer.form].name} is torn past use.`);
+      }
+    }
     p.fight.first = false;
     say(w, r.text.replace("You's", "your"));
     if (me.dead) {
@@ -185,6 +215,12 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     if (act.choice === "strike") {
       const r = strike(w, me, her, { poorFooting: muddy(w, p) });
       learn(w, p as any, "blades", { difficulty: her.defence, parts100: 34, band: r.band });
+      // Edges turn and hafts crack with use: soft materials sooner than hard ones.
+      const held = wielded(p);
+      if (held && r.band !== 1 && worldDraw(w, 100, "wear", held.id, w.core.now) < 100 - MATERIALS[held.mats[0]].hard) {
+        held.cond = Math.max(0, held.cond - (r.band === 0 ? 5 : 1));
+        if (held.cond === 0) say(w, `your ${FORMS[held.form].name} breaks.`);
+      }
       say(w, r.text.replace("You hits", "You hit").replace("You misses", "You miss").replace("You overreaches and stumbles", "You overreach and stumble"));
       if (r.severity >= 2 && !her.dead && !her.down) testResolve(w, her, 10 * r.severity + (her.blood < 70 ? 15 : 0), "wound" + her.wounds.length);
       if (!canFight(her)) return end(w, her.dead ? "The sow staggers and falls." : "The sow breaks off and crashes away through the reeds, her young squealing after her.", ctx, "foe-out");

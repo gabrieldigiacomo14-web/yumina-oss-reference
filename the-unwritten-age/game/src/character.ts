@@ -15,6 +15,12 @@ export interface Learner {
   fatigue: number;
   nourish: number;
   spirits: number;
+  /** 0–100: how far the cold has got into the body */
+  cold?: number;
+  /** 0–100: how wet clothes and skin are */
+  wet?: number;
+  /** ten-minute steps spent at the worst of the cold */
+  exposed?: number;
 }
 
 /** Primary and secondary attribute of each skill. */
@@ -122,7 +128,7 @@ export function needsMinute(w: World, p: Learner, minuteIndex: number, asleep: b
     if (p.nourish === 9) began = "starving";
   }
   // Spirits: hunger wears them down; otherwise they drift one point a day toward 50.
-  if (p.nourish < 30 && minuteIndex % 120 === 0 && p.spirits > 0) p.spirits--;
+  if ((p.nourish < 30 || (p.cold ?? 0) >= 40) && minuteIndex % 120 === 0 && p.spirits > 0) p.spirits--;
   else if (minuteIndex % 1440 === 0 && p.spirits !== 50) p.spirits += p.spirits < 50 ? 1 : -1;
   return began;
 }
@@ -134,5 +140,39 @@ export function eat(p: Learner, nourish: number, spirits: number): void {
 
 /** Penalty on checks from the body's state. */
 export function bodyPenalty(p: Learner): number {
-  return (p.fatigue >= 80 ? -10 : p.fatigue >= 60 ? -5 : 0) + (p.nourish < 10 ? -10 : 0);
+  return (p.fatigue >= 80 ? -10 : p.fatigue >= 60 ? -5 : 0) + (p.nourish < 10 ? -10 : 0) + ((p.cold ?? 0) >= 70 ? -10 : (p.cold ?? 0) >= 40 ? -5 : 0);
+}
+
+// ----- warmth (SYS-PROG needs; clothing in SYS-ITEMS §3) -----
+
+/** Outdoor air against the map's baseline, by month (1–12) and time of day. Weather will add to this. */
+const SEASON_AIR = [-8, -4, 0, 4, 8, 10, 10, 6, 2, -3, -8, -12];
+const SLOT_AIR: Record<string, number> = { night: -4, dawn: -3, morning: 0, midday: 3, afternoon: 3, evening: -1 };
+export function airOffset(month: number, slot: string): number {
+  return SEASON_AIR[(month - 1) % 12] + (SLOT_AIR[slot] ?? 0);
+}
+
+/** Below this felt temperature the body loses heat. */
+export const COMFORT = 18;
+/** Ten-minute steps at the worst of the cold before it kills: six hours. */
+export const EXPOSURE_STEPS = 36;
+
+/**
+ * One ten-minute step of warmth. `felt` is the air where the character stands plus what
+ * their clothes add. Returns a condition that began: "cold", "chilled", "freezing", "dead".
+ */
+export function coldStep(p: Learner, felt: number): string | null {
+  const before = p.cold ?? 0;
+  const d = COMFORT - felt;
+  const c = Math.max(0, Math.min(100, before + (d > 0 ? Math.ceil(d / 3) : -(3 + Math.floor(-d / 4)))));
+  p.cold = c;
+  if (c >= 100) {
+    p.exposed = (p.exposed ?? 0) + 1;
+    p.fatigue = Math.min(100, p.fatigue + 2);
+    if (p.exposed >= EXPOSURE_STEPS) return "dead";
+  } else if (c < 70) p.exposed = 0;
+  if (before < 100 && c >= 100) return "freezing";
+  if (before < 70 && c >= 70) return "chilled";
+  if (before < 40 && c >= 40) return "cold";
+  return null;
 }

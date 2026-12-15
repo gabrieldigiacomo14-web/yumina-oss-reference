@@ -41,6 +41,8 @@ export interface Fighter {
   weapon: Weapon;
   /** protection of every zone against each type (clothing, armour or hide) */
   cover: Partial<Record<DamageType, number>>;
+  /** protection zone by zone, from what is worn; when present it replaces `cover` */
+  zones?: Record<string, Partial<Record<DamageType, number>>>;
   /** 0–100; breaks off the fight when it fails */
   resolve: number;
   /** steady 0, shaken 1, breaking 2 */
@@ -129,7 +131,7 @@ export function strike(w: World, a: Fighter, d: Fighter, s: Situation = {}): Str
   if (s.style === "heavy") force = Math.floor((force * 125) / 100);
   if (r.band === 2) force = Math.floor(force / 2);
   if (r.band === 4) force = Math.floor((force * 125) / 100);
-  const cover = d.cover[a.weapon.type] ?? 0;
+  const cover = d.zones ? (d.zones[ZONES[zi]]?.[a.weapon.type] ?? 0) : (d.cover[a.weapon.type] ?? 0);
   let through = Math.max(0, force - cover);
   // Stopped crushing force still bruises through anything flexible.
   if (a.weapon.type === "crush") through += Math.floor(Math.min(force, cover) / 2);
