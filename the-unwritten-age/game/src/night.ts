@@ -3,7 +3,8 @@
 // bread, or has nothing put by, may go in the small hours to the room of anyone with coin who sleeps
 // alone, and the newcomer at the east end is such a one. Whether anyone goes, who, and whether the
 // sleeper wakes are the world's draws. Woken, the character can talk, take hold, let them go or
-// raise the street; not woken, they find the loss in the morning and never learn who.
+// raise the street; not woken, they find the loss in the morning. Since DEC-0070 a neighbour may
+// have seen who, the character may accuse someone (rightly or not), and a lock turns most away.
 import type { Ctx, Engine } from "../../uwe/src/engine.ts";
 import { resolveCheck, worldDraw } from "../../uwe/src/resolve.ts";
 import type { Space } from "../../uwe/src/space.ts";
@@ -17,11 +18,15 @@ import { deed } from "./people.ts";
 import type { Person } from "./people.ts";
 import { bornOf, householdOf } from "./folk.ts";
 import { checkWords, wordsBonus } from "./voice.ts";
+import { LOCK_PICK_PER1000, LOCK_PRICE, LOCK_WAKE_BONUS, openTheft } from "./thefts.ts";
+import type { Theft } from "./thefts.ts";
 
 /** The player's bed in the east-end lodging. */
 export const BED: [number, number] = [7, 18];
 
-type Sleeper = { id: string; x: number; y: number; map: string; coins: number; inv: Record<string, number>; pending: string | null; fight: unknown; act: { k: string } | null; activity: { kind: string } | null; path: number[]; skills: Record<string, number>; attrs: Record<string, number>; intruder?: { id: string; coins: number; bread: number } | null; robbed?: { coins: number; bread: number } | null };
+type Sleeper = { id: string; x: number; y: number; map: string; coins: number; inv: Record<string, number>; pending: string | null; fight: unknown; act: { k: string } | null; activity: { kind: string } | null; path: number[]; skills: Record<string, number>; attrs: Record<string, number>; intruder?: { id: string; coins: number; bread: number } | null; robbed?: { coins: number; bread: number } | null; lock?: boolean; tried?: boolean; thefts?: Theft[] };
+
+
 type Thief = Person & { hh?: string; held?: boolean; intruding?: boolean; body?: unknown; serial?: number };
 
 const cheb = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -61,10 +66,15 @@ export function installNight(engine: Engine, space: Space, o: { player: (w: Worl
     // Each candidate draws for themself; the first to go is the one who comes.
     const n = who.find((c) => worldDraw(w, 1000, "night.go", c.n.id, day) < c.per1000)?.n;
     if (!n) return;
+    // A lock turns most away, and leaves its scratches; the one who picks it is noisy about it.
+    if (p.lock && worldDraw(w, 1000, "night.lock", n.id, day) >= LOCK_PICK_PER1000) {
+      p.tried = true;
+      return;
+    }
     const coins = Math.min(40, Math.floor(p.coins / 2));
     const bread = Math.min(2, p.inv.bread ?? 0);
     // A light sleeper, or one who keeps watch by habit, hears the latch.
-    const r = resolveCheck(w, { stream: "wake", actor: p.id, verb: "wake", target: "night" + day, base: Math.trunc((p.skills.evasion ?? 0) / 2) + attrMod(p as any, "evasion") - 15, window: 0 });
+    const r = resolveCheck(w, { stream: "wake", actor: p.id, verb: "wake", target: "night" + day, base: Math.trunc((p.skills.evasion ?? 0) / 2) + attrMod(p as any, "evasion") - 15 + (p.lock ? LOCK_WAKE_BONUS : 0), window: 0 });
     p.coins -= coins;
     p.inv.bread = (p.inv.bread ?? 0) - bread;
     if (r.band < 3) {
@@ -72,6 +82,7 @@ export function installNight(engine: Engine, space: Space, o: { player: (w: Worl
       const h = householdOf((region(w) as any).com, n.hh!);
       if (h) h.$ = (h.$ ?? 0) + coins;
       p.robbed = { coins, bread };
+      p.thefts = [...(p.thefts ?? []), { day, by: n.id, coins, bread }].slice(-5);
       return;
     }
     n.held = true;
@@ -92,6 +103,10 @@ export function installNight(engine: Engine, space: Space, o: { player: (w: Worl
   /** In the morning, a sleeper who did not wake finds what is gone. */
   function morning(w: World): void {
     const p = o.player(w);
+    if (p.tried) {
+      p.tried = false;
+      say(w, "There are fresh scratches round the lock on your door this morning. Someone tried it in the night, and gave up.");
+    }
     if (!p.robbed) return;
     const { coins, bread } = p.robbed;
     p.robbed = null;
@@ -168,6 +183,63 @@ export function installNight(engine: Engine, space: Space, o: { player: (w: Worl
       n.body = b;
       p.pending = null;
       o.begin(w, p, n.id, `You go for ${short(n)}. They twist, and swing at you.`);
+    },
+  });
+
+  // A lock for the door, fitted by the smith (DEC-0070).
+  engine.command("fit-lock", {
+    validate: (w) => {
+      const p = o.player(w);
+      const wynn = w.ents.wynn as any;
+      if (p.lock) return "already-locked";
+      if (!wynn || wynn.dead || p.map !== o.mapId || cheb(p, wynn) > 1) return "no-smith-here";
+      return p.coins < LOCK_PRICE ? "cannot-afford" : null;
+    },
+    apply: (w) => {
+      const p = o.player(w);
+      p.coins -= LOCK_PRICE;
+      const h = householdOf((region(w) as any).com, (w.ents.wynn as any).hh);
+      if (h) h.$ = (h.$ ?? 0) + LOCK_PRICE;
+      p.lock = true;
+      say(w, `Wynn fits a lock to your door at the east end for ${money(LOCK_PRICE)}: an iron box and a key on a thong. "It won't stop anyone who means it," he says. "It'll make them think, and it'll make them noisy."`);
+    },
+  });
+
+  // Saying to someone's face that they robbed you (DEC-0070): rightly or wrongly.
+  engine.command("accuse", {
+    validate: (w, c) => {
+      const p = o.player(w);
+      const n = w.ents[c.npc] as any;
+      if (!openTheft(p, Math.floor(w.core.now / DAY))) return "nothing-to-accuse";
+      if (!n || n.kind !== "npc" || n.dead || n.map !== p.map || cheb(p, n) > 1) return "no-one-there";
+      return p.pending || p.fight ? "decide-first" : null;
+    },
+    apply: (w, c) => {
+      const p = o.player(w);
+      const day = Math.floor(w.core.now / DAY);
+      const t = openTheft(p, day)!;
+      const n = w.ents[c.npc] as unknown as Thief;
+      if (t.by !== n.id) {
+        // Wrongly: they take it hard, and say so to others.
+        deed(w, n, "accused-wrongly");
+        say(w, `${short(n)} stares at you. "Me? I was abed like any honest body. You want to be careful who you say that to." They turn their back on you.`);
+        return;
+      }
+      // Rightly: owning to it is likelier when someone saw them, and for a candid person.
+      const seen = t.told === n.id;
+      const owns = worldDraw(w, 100, "night.own", n.id, day) < (seen ? 60 : 25) + Math.trunc((n.traits.candour ?? 0) / 5);
+      deed(w, n, "accused");
+      if (!owns) {
+        say(w, `${short(n)} goes red, then white. "That's a lie," they say, too quickly, and will not look at you.`);
+        return;
+      }
+      const h = householdOf((region(w) as any).com, n.hh!);
+      const back = Math.min(t.coins, Math.max(0, h?.$ ?? 0));
+      if (h) h.$ = (h.$ ?? 0) - back;
+      p.coins += back;
+      t.done = true;
+      (region(w) as any).com?.chron.push({ day, text: `${n.name} owned to taking coin from the newcomer's room at the east end${back ? ", and paid it back" : ""}.` });
+      say(w, `${short(n)} looks at the ground a long time. "It was me." ${back >= t.coins ? `They bring it all back that afternoon, ${money(back)}.` : back ? `They bring back what is left of it, ${money(back)}. The rest is eaten.` : "There is nothing left of it to give back. It went on bread."}`);
     },
   });
 

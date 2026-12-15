@@ -31,6 +31,29 @@ export interface Hand {
   /** wages owed and not paid */
   owed: number;
   made: number;
+  /** the hand's smithing, learned at the player's anvil (DEC-0069); absent in older saves means 5 */
+  skill?: number;
+}
+
+/** A hand starts knowing little of the forge, whatever they did before. */
+export const HAND_START_SKILL = 5;
+/** A hand learns from the master's work only up to the master's own skill, and never past 60 in P1. */
+export const HAND_SKILL_CAP = 60;
+
+/**
+ * The quality of one piece from a hand with this skill and discipline, for a draw r in 0..99:
+ * good (3) once they know the work, plain (2) more often as they learn, otherwise poor (1).
+ */
+export function handQuality(skill: number, discipline: number, r: number): number {
+  if (skill >= 35 && r < skill - 30) return 3;
+  return r < Math.min(95, 35 + Math.trunc(discipline / 2) + Math.trunc(skill / 2)) ? 2 : 1;
+}
+
+/** What one piece teaches the hand: more when the master is well ahead of them. */
+export function handLearns(skill: number, master: number): number {
+  const cap = Math.min(HAND_SKILL_CAP, master);
+  if (skill >= cap) return skill;
+  return Math.min(cap, skill + (master >= skill + 10 ? 2 : 1));
 }
 
 export interface Order {

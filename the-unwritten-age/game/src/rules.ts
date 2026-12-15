@@ -25,7 +25,7 @@ import { leapSummary, leapUntil } from "./leap.ts";
 import type { LeapTarget, Routine } from "./leap.ts";
 import { addHolt, HOLLIN_GATE, HOLT_GATE, HOLT_MAP, holtDay, WALK_TICKS } from "./holt.ts";
 import type { Holt } from "./holt.ts";
-import { BUY_AFTER_KEPT, custom, FIT_COST, FIT_HOURS, fitted, HAND_SPOT, HAND_WAGE, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_PRICE, SHOP_RENT, shopWeek, wouldHire } from "./shop.ts";
+import { BUY_AFTER_KEPT, custom, FIT_COST, HAND_START_SKILL, handLearns, handQuality, FIT_HOURS, fitted, HAND_SPOT, HAND_WAGE, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_PRICE, SHOP_RENT, shopWeek, wouldHire } from "./shop.ts";
 import { bornOf, householdOf } from "./folk.ts";
 import type { Shop } from "./shop.ts";
 import { becoming, fade, mark, TAGS } from "./self.ts";
@@ -828,7 +828,12 @@ export function createGame(): Game {
           break;
         }
         p.inv.iron -= bars;
-        const q = worldDraw(w, 100, "hand.q", n.id, day, k) < 40 + Math.trunc((n.traits.discipline ?? 0) / 2) ? 2 : 1;
+        // The hand learns the trade at your anvil, and their work shows it (DEC-0069).
+        const skill = s.hand.skill ?? HAND_START_SKILL;
+        const q = handQuality(skill, n.traits.discipline ?? 0, worldDraw(w, 100, "hand.q", n.id, day, k));
+        s.hand.skill = handLearns(skill, p.skills.smithing ?? 0);
+        if (skill < 20 && s.hand.skill >= 20) say(w, `${n.name} has the feel of the hammer now. The pieces come off the anvil straighter.`);
+        if (skill < 35 && s.hand.skill >= 35) say(w, `${n.name} works the iron almost as you would. Some of what they make is good.`);
         p.itemSeq++;
         p.items.push(makeItem("i" + p.itemSeq, form, q, undefined, 100, "hand"));
         s.hand.made++;
@@ -891,7 +896,7 @@ export function createGame(): Game {
     apply: (w, c) => {
       const p = player(w);
       const n = w.ents[c.npc] as any;
-      p.shop!.hand = { id: n.id, since: Math.floor(w.core.now / DAY), owed: 0, made: 0 };
+      p.shop!.hand = { id: n.id, since: Math.floor(w.core.now / DAY), owed: 0, made: 0, skill: HAND_START_SKILL };
       n.hired = true;
       deed(w, n, "hired");
       say(w, `${n.name} thinks it over, then nods. "${money(HAND_WAGE)} a week, paid on market day. I'll be at the tollhouse from first light." They will work plain pieces when there is iron to work.`);

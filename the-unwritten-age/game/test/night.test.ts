@@ -43,7 +43,7 @@ test("only want sends anyone to a door at night, and the scrupulous stay home ev
   assert.equal(taken, 0);
 });
 
-test("a sleeper who does not wake finds the loss in the morning, and is never told who", () => {
+test("a sleeper who does not wake finds the loss in the morning, and is not told who", () => {
   let found = false;
   for (let seed = 1; seed <= 400 && !found; seed++) {
     const n = night(seed);
@@ -128,4 +128,68 @@ test("a beast cannot be talked to", () => {
   p.fight = { foe: "sow", first: false, backing: -1 };
   p.pending = "fight";
   assert.equal(g.engine.exec(w, { type: "fight", choice: "talk" }).error, "a-beast-does-not-listen");
+});
+
+/** A world in which a quiet theft happened, with the theft recorded. */
+function quietTheft(from = 1) {
+  for (let seed = from; seed <= from + 400; seed++) {
+    const n = night(seed);
+    n.run();
+    if (n.p.coins < 100 && n.p.pending !== "intruder") return n;
+  }
+  throw new Error("no quiet thief");
+}
+
+test("a lock turns most thieves away and leaves scratches (DEC-0070)", () => {
+  let came = 0, turned = 0, robbed = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const n = night(seed);
+    n.p.lock = true;
+    n.run();
+    if (n.p.tried) {
+      turned++;
+      n.g.engine.handlers["dawn"](n.w, "world", { engine: n.g.engine, halt: () => {} } as any);
+      assert.ok(said(n.w).includes("Someone tried it in the night"));
+    } else if (n.p.coins < 100) robbed++;
+    if (n.p.tried || n.p.coins < 100) came++;
+  }
+  assert.ok(came > 10, "thieves still come");
+  assert.ok(turned > robbed, `most are turned away (${turned} turned, ${robbed} got in)`);
+});
+
+test("a quiet theft is recorded; neighbours may have seen; the thief's own house never says", async () => {
+  const { sawThief, openTheft } = await import("../src/thefts.ts");
+  const n = quietTheft();
+  const t = openTheft(n.p, 20)!;
+  assert.ok(t && t.by && t.coins === 40);
+  const thief = n.w.ents[t.by] as any;
+  const folk = Object.values(n.w.ents).filter((e: any) => e.kind === "npc" && e.rel && !e.dead) as any[];
+  assert.ok(folk.filter((x) => x.hh === thief.hh).every((x) => !sawThief(n.w, x, t)));
+  const seen = folk.filter((x) => sawThief(n.w, x, t)).length;
+  assert.ok(seen < folk.length / 2, "most saw nothing");
+});
+
+test("accusing: the wrong person resents it; the right one may own to it and pay back", () => {
+  let owned = 0;
+  for (let from = 1; from < 200 && owned === 0; from += 7) {
+    const n = quietTheft(from);
+    const t = n.p.thefts.at(-1);
+    const thief = n.w.ents[t.by] as any;
+    const other = Object.values(n.w.ents).find((e: any) => e.kind === "npc" && e.rel && !e.dead && e.id !== t.by && e.map === n.p.map) as any;
+    Object.assign(n.p, { pending: null, activity: null, x: other.x, y: other.y + 1 });
+    const r = n.g.engine.exec(n.w, { type: "accuse", npc: other.id });
+    assert.ok(r.ok, String(r.error));
+    assert.ok(other.mem.some((m: any) => m.deed === "accused-wrongly"));
+    n.p.x = thief.x; n.p.y = thief.y + 1; n.p.map = thief.map;
+    t.told = t.by;
+    const before = n.p.coins;
+    assert.ok(n.g.engine.exec(n.w, { type: "accuse", npc: thief.id }).ok);
+    assert.ok(thief.mem.some((m: any) => m.deed === "accused"));
+    if (t.done) {
+      owned++;
+      assert.ok(n.p.coins >= before);
+      assert.equal(n.g.engine.exec(n.w, { type: "accuse", npc: thief.id }).error, "nothing-to-accuse");
+    }
+  }
+  assert.ok(owned > 0, "some thief owns to it");
 });

@@ -13,6 +13,7 @@ import { recentNews } from "./region.ts";
 import { learnFact, mislearn, stageOf, TOPICS } from "./knowledge.ts";
 import { hopeOf } from "./folk.ts";
 import { mark } from "./self.ts";
+import { openTheft, sawThief } from "./thefts.ts";
 import { holderOf } from "./offices.ts";
 import { hall } from "./sunkhall.ts";
 
@@ -94,6 +95,9 @@ export const DEEDS: Record<string, { text: string; weight: number; d: Partial<Re
   "named-thief": { text: "you raised the street on them in the night", weight: 6, d: { aff: -15, trust: -5, fear: 5 } },
   "caught-thief": { text: "you caught them thieving and beat them off", weight: 7, d: { fear: 10, aff: -10, resp: 3 } },
   "talked-down": { text: "you talked them out of a fight", weight: 4, d: { resp: 4, aff: 2 } },
+  // Saying someone robbed you (DEC-0070).
+  accused: { text: "you said to their face that they robbed you", weight: 6, d: { aff: -10, trust: -5, fear: 5 } },
+  "accused-wrongly": { text: "you called them a thief, and they were not", weight: 8, d: { trust: -20, aff: -20, resp: -5 } },
   killed: { text: "you killed someone in a brawl at the crossroads", weight: 10, d: { trust: -60, aff: -40, resp: -20 } },
 };
 
@@ -249,6 +253,8 @@ export function topicsFor(w: World, n: Person): Topic[] {
   if (holderOf(w, "reeve")?.id === n.id) t.push({ id: "charter", label: "The Charter Roll" });
   if (n.id === "mira" && n.rel.aff >= 25) t.push({ id: "song", label: "The pool-keepers' song" });
   if (n.mem.length > 1) t.push({ id: "you", label: "What they make of you" });
+  const p = w.ents.player as any;
+  if (p && openTheft(p, Math.floor(w.core.now / DAY))) t.push({ id: "robbed", label: "The night you were robbed" });
   return t;
 }
 
@@ -297,6 +303,17 @@ export function answer(w: World, n: Person, topic: string): string {
       return `"There's a sow farrowed in the south reeds, by the old wallow," says ${n.name}. "Leave her be till Seedfall is out. She put the miller's dog in the ground last year." And the water is a hand higher than it was at Icebreak last, she adds; it has been rising these six years.`;
     }
     return `"The south reeds are quiet now," says ${n.name}. "The water is a hand higher than last year. It has been rising these six years."`;
+  }
+  if (topic === "robbed") {
+    const p = w.ents.player as any;
+    const t = openTheft(p, Math.floor(w.core.now / DAY));
+    const thief = t ? (w.ents[t.by] as any) : null;
+    if (t && thief && sawThief(w, n, t)) {
+      t.told = t.by;
+      return `${n.name} lowers their voice. "I was up with the baby that night. I saw ${thief.name} in the lane by your door, late, going home quick."`;
+    }
+    if (t && n.id === t.by) return `"Robbed? That's hard," says ${n.name}, and finds something to look at over your shoulder.`;
+    return `"Robbed? That's hard," says ${n.name}. "I heard nothing. I sleep like the dead."`;
   }
   if (topic === "holt") {
     if (n.id === "wynn") return `"There's a wolf up the Holt," says Wynn. "Gran says it won't come near anyone carrying iron. So I take a nail."`;

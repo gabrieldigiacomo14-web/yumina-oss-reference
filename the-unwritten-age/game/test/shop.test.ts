@@ -171,3 +171,16 @@ test("made pieces hung on the nail sell to households that can afford them, in t
   assert.ok(p.shop.forSale.length < 4, "some sold");
   assert.ok(p.coins > coins - 8 * 13 - 1, "and were paid for");
 });
+
+test("a hand learns the trade from the master, up to the master and never past sixty (DEC-0069)", async () => {
+  const { handLearns, handQuality, HAND_SKILL_CAP } = await import("../src/shop.ts");
+  let s = 5;
+  for (let i = 0; i < 40; i++) s = handLearns(s, 45);
+  assert.equal(s, 45);
+  assert.equal(handLearns(45, 45), 45, "not past the master");
+  assert.equal(handLearns(59, 90), HAND_SKILL_CAP, "never past sixty");
+  assert.equal(handLearns(10, 15), 11, "a master barely ahead teaches slowly");
+  const share = (skill: number, q: number) => Array.from({ length: 100 }, (_, r) => handQuality(skill, 0, r)).filter((x) => x === q).length;
+  assert.equal(share(5, 3), 0, "no good pieces from a beginner");
+  assert.ok(share(45, 3) > 0 && share(45, 2) > share(5, 2), "a taught hand makes better work");
+});

@@ -8,6 +8,7 @@ import type { Contract } from "../../uwe/src/contracts.ts";
 import { fnv1a } from "../../uwe/src/hash.ts";
 import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
 import { titlesOf, traitWords } from "./self.ts";
+import { LOCK_PRICE, openTheft } from "./thefts.ts";
 import { atOwnShop, BELLOWS, createGame, emberCost, FORGE_FORMS, ITEM_GOODS, makePlan, manaCap, MAP_ID, newWorld, odds, player, sellPrice, skillOf, spareItem, castPlan, START_YEAR, unlikelihood, upgrade } from "./rules.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmthOf, weaponOf } from "./items.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
@@ -548,6 +549,8 @@ export default function App() {
             <div style={S.dim}>{p.shop.kept >= BUY_AFTER_KEPT ? "No more rent once it is yours." : "The moot sells to someone who has kept their word to customers a few times first."}</div>
           </div>
         ) : null}
+        {talkTo === "wynn" && !p.lock ? <div style={S.bar}>{btn(`Have a lock fitted to your door (${money(LOCK_PRICE)})`, () => exec({ type: "fit-lock" }), "lock")}</div> : null}
+        {openTheft(p as any, Math.floor(w.core.now / 864000)) ? <div style={S.bar}>{btn("Say they robbed you", () => exec({ type: "accuse", npc: talkTo }), "accuse")}</div> : null}
         {n.hh && fitted(p.shop) && !p.shop.hand && !n.hired ? <div style={S.bar}>{btn(`Offer them work at the tollhouse (${money(HAND_WAGE)} a week)`, () => exec({ type: "hire", npc: talkTo }), "hire")}</div> : null}
         {lessonsFor(p as any, n).length ? (
           <div style={S.bar}>
@@ -703,6 +706,7 @@ export default function App() {
         {(p.debts ?? []).map((d: any) => <div key={"d" + d.to}>You owe {(w.ents[d.to] as any).name} {money(d.amount)}, due in {Math.max(0, Math.ceil((d.due - w.core.now) / 864000))} days.</div>)}
         {p.tutor ? <div>Taught lately: {p.tutor.skill} learning +{p.tutor.bonus}%</div> : null}
         {(p.journal ?? []).slice(-3).map((j: any) => <div key={"j" + j.topic + j.from} style={S.dim}>Heard from {j.from}: {j.text}</div>)}
+        {p.shop?.hand && w.ents[p.shop.hand.id] ? <div>Your hand, {(w.ents[p.shop.hand.id] as any).name}: {rankOf(p.shop.hand.skill ?? 5)} at the forge, {p.shop.hand.made} pieces made</div> : null}
         {p.edge ? <div>Held: +{p.edge.add} to your next {p.edge.skill} attempt</div> : null}
         {active.map((c) => (
           <div key={c.id}>
