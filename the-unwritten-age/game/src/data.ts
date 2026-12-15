@@ -1,0 +1,93 @@
+// P0 content: the edge of Hollin and the shore of the Greyfen. Data only.
+import type { Terrain } from "../../uwe/src/space.ts";
+import type { FuelProps } from "../../uwe/src/env.ts";
+
+export const TERRAINS: (Terrain & { ch: string; colour: string })[] = [
+  { ch: ".", name: "grass", cost: 7, fuel: 30, colour: "#3d6b3a" },
+  { ch: "#", name: "wall", cost: 0, opaque: true, colour: "#4a4640" },
+  { ch: "~", name: "marsh water", cost: 0, liquid: true, colour: "#2c4f63" },
+  { ch: "_", name: "plank floor", cost: 6, fuel: 60, colour: "#8a6d4b" },
+  { ch: "=", name: "road", cost: 5, colour: "#a39676" },
+  { ch: ",", name: "reeds", cost: 9, fuel: 40, colour: "#6f7d3c" },
+  { ch: ":", name: "mud", cost: 12, colour: "#5b4a38" },
+  { ch: "o", name: "stone", cost: 6, colour: "#77736c" },
+];
+
+export const FUELS: (FuelProps | undefined)[] = [
+  { ign: 220, damp: 25, rate: 6 },
+  undefined,
+  undefined,
+  { ign: 300, damp: 30, rate: 3 },
+  undefined,
+  { ign: 200, damp: 35, rate: 8 },
+  undefined,
+  undefined,
+];
+
+// 36 x 24. The smithy is the walled building; the Greyfen lies to the east.
+export const MAP_ROWS = [
+  "####################################",
+  "#..........#######.......,,,,~~~~~~#",
+  "#..........#_____#......,,,,~~~~~~~#",
+  "#..........#_____#.....,,,:~~~~~~~~#",
+  "#..........#_____#.....,,::~~~~~~~~#",
+  "#..........###_###......,,:~~~~~~~~#",
+  "#.............=..........,,:~~~~~~~#",
+  "#.............=...........,::~~~~~~#",
+  "#==============================:~~~#",
+  "#.............=..............=,:~~~#",
+  "#.............=..............=,,:~~#",
+  "#......ooo....=..............=.,,:~#",
+  "#......o.o....=..............=..,::#",
+  "#......ooo....=..............=...,,#",
+  "#.............=..............=....,#",
+  "#.............=..............=.....#",
+  "#....######...=..............=.....#",
+  "#....#____#...=..............=.....#",
+  "#....#____#...=..............=.....#",
+  "#....#____....=..............=.....#",
+  "#....######...=..............=.....#",
+  "#.............=..............=.....#",
+  "#.............=..............=.....#",
+  "####################################",
+];
+
+export interface ThingDef {
+  id: string;
+  kind: string;
+  name: string;
+  x: number;
+  y: number;
+  glyph: string;
+  solid?: boolean;
+}
+
+export const THINGS: ThingDef[] = [
+  { id: "forge", kind: "forge", name: "Dorn's forge", x: 14, y: 3, glyph: "F", solid: true },
+  { id: "firepit", kind: "firepit", name: "the old fire ring", x: 8, y: 12, glyph: "o", solid: false },
+  { id: "stone", kind: "threshold", name: "the Leaning Stone", x: 27, y: 6, glyph: "T", solid: true },
+  { id: "bed", kind: "bed", name: "your cot", x: 7, y: 18, glyph: "b", solid: false },
+];
+
+export interface NpcDef {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  /** where the person goes in each part of the day: [x, y] */
+  schedule: Record<string, [number, number]>;
+  line: string;
+}
+
+export const NPCS: NpcDef[] = [
+  { id: "dorn", name: "Dorn the smith", x: 13, y: 3, line: "Dorn nods at the bellows. \"A shift pays two coppers the half hour. The forge is there.\"", schedule: { dawn: [13, 3], morning: [13, 3], midday: [14, 7], afternoon: [13, 3], evening: [8, 18], night: [8, 18] } },
+  { id: "mira", name: "Mira the reed-cutter", x: 25, y: 9, line: "Mira points east with her sickle. \"The Leaning Stone keeps its word. Mind what you ask of it.\"", schedule: { dawn: [25, 9], morning: [26, 4], midday: [20, 8], afternoon: [31, 12], evening: [16, 8], night: [3, 2] } },
+  { id: "anwe", name: "Anwe, the miller's girl", x: 5, y: 9, line: "Anwe grins. \"Bet you can't light the old ring without a flint.\"", schedule: { dawn: [3, 3], morning: [9, 9], midday: [18, 8], afternoon: [9, 13], evening: [3, 3], night: [3, 3] } },
+];
+
+export const SKILL_NAMES: Record<string, string> = { smithing: "Smithing", foraging: "Foraging", heat: "Heat (principle)" };
+export const RANKS = ["Untrained", "Novice", "Apprentice", "Practitioner", "Expert", "Master", "Grandmaster"];
+export function rankOf(v: number): string {
+  return RANKS[v < 10 ? 0 : v < 25 ? 1 : v < 40 ? 2 : v < 55 ? 3 : v < 70 ? 4 : v < 85 ? 5 : 6];
+}
+export const BAND_WORDS = ["Disaster", "Failure", "Partial success", "Success", "Great success"];

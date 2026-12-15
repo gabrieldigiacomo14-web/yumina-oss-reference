@@ -1,0 +1,11 @@
+{
+  "name": "the-unwritten-age-game",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "build": "../tools/node_modules/.bin/tsx build.mts"
+  }
+}

@@ -105,6 +105,11 @@ export class Contracts {
     if (c.duration > 0) schedule(w, w.core.now + c.duration, "contract.end", c.id);
     logEvent(w, "contract.accepted", { id: c.id, title: c.title });
     this.onChange(w, c, ctx);
+    // Nothing left to wait for: the grant stands, the price is paid, the matter is closed.
+    if (c.duration === 0 && c.need === undefined && c.priceAt === "accept") {
+      c.state = "settled";
+      logEvent(w, "contract.settled", { id: c.id, title: c.title });
+    }
   }
 
   /** Report a qualifying event (for trials). Completes the trial when enough are done. */

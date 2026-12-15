@@ -18,6 +18,9 @@ export interface FuelProps {
   rate: number;
 }
 
+/** Used when fuel has been laid on ground that does not burn by itself (tinder on stone). */
+export const DEFAULT_FUEL: FuelProps = { ign: 220, damp: 25, rate: 6 };
+
 export type Verb = "heat" | "chill" | "wet" | "dry" | "gust";
 
 export class Environment {
@@ -137,8 +140,8 @@ export class Environment {
         }
       } else if (e.st[c] !== FROZEN) {
         // fire.ignite
-        const f = this.fuels[m.tiles[c]];
-        if (f && e.fuel[c] > 0 && e.temp[c] >= f.ign && e.moist[c] < f.damp) {
+        const f = this.fuels[m.tiles[c]] ?? DEFAULT_FUEL;
+        if (e.fuel[c] > 0 && e.temp[c] >= f.ign && e.moist[c] < f.damp) {
           e.st[c] = BURNING;
           this.onEvent(w, m, c, "ignited", ctx);
         }

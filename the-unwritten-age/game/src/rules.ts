@@ -1,0 +1,450 @@
+// The Unwritten Age, prototype P0: game rules on top of the UWE core.
+// Every outcome is decided here. Text lines are built from the engine's own data,
+// so the game is fully playable with no AI (DEC-0012).
+import { Engine, recurring, schedule } from "../../uwe/src/engine.ts";
+import type { Ctx } from "../../uwe/src/engine.ts";
+import { Environment, BURNING, FROZEN } from "../../uwe/src/env.ts";
+import { addEffect, installEffects, removeEffectsFrom, stat } from "../../uwe/src/effects.ts";
+import { Contracts } from "../../uwe/src/contracts.ts";
+import type { Contract } from "../../uwe/src/contracts.ts";
+import { Space } from "../../uwe/src/space.ts";
+import type { Actor, GridMap } from "../../uwe/src/space.ts";
+import { oddsPercent, pruneAttempts, resolveCheck, worldDraw, attemptsUsed } from "../../uwe/src/resolve.ts";
+import type { CheckResult } from "../../uwe/src/resolve.ts";
+import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } from "../../uwe/src/world.ts";
+import type { World } from "../../uwe/src/world.ts";
+import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
+
+export const START_YEAR = 812;
+export const START_TICK = 6 * HOUR; // the first morning, at dawn
+export const MAP_ID = "hollin-east";
+
+export interface Player extends Actor {
+  name: string;
+  skills: Record<string, number>;
+  xp: Record<string, number>;
+  mana: number;
+  manaCap: number;
+  fatigue: number;
+  coins: number;
+  inv: Record<string, number>;
+  /** a one-use advantage bought by a bargain */
+  edge?: { skill: string; add: number } | null;
+  activity?: { kind: string; parts: number; done: number } | null;
+  /** a decision the player must take before going on */
+  pending?: string | null;
+  practice?: { day: number; pts: number };
+  trialsDone?: number;
+  alertUntil?: number;
+}
+
+export interface Game {
+  engine: Engine;
+  space: Space;
+  env: Environment;
+  contracts: Contracts;
+}
+
+export function say(w: World, text: string): void {
+  logEvent(w, "say", text);
+}
+
+export function player(w: World): Player {
+  return w.ents.player as Player;
+}
+
+export function skillOf(p: Player, name: string): number {
+  return stat(p, "skill." + name, p.skills[name] ?? 0);
+}
+
+export function manaCap(p: Player): number {
+  return stat(p, "cap.mana", p.manaCap);
+}
+
+function near(a: { x: number; y: number }, x: number, y: number, r: number = 1): boolean {
+  return Math.abs(a.x - x) <= r && Math.abs(a.y - y) <= r;
+}
+
+/** Practice turns into skill: 100 points per level, halved after 150 points in one day. */
+export function practise(w: World, p: Player, skill: string, pts: number): void {
+  const day = Math.floor(w.core.now / DAY);
+  if (!p.practice || p.practice.day !== day) p.practice = { day, pts: 0 };
+  const gained = p.practice.pts >= 150 ? Math.floor(pts / 2) : pts;
+  p.practice.pts += pts;
+  p.xp[skill] = (p.xp[skill] ?? 0) + gained;
+  while (p.xp[skill] >= 100 && (p.skills[skill] ?? 0) < 100) {
+    p.xp[skill] -= 100;
+    p.skills[skill] = (p.skills[skill] ?? 0) + 1;
+    say(w, `Your ${skill} improves to ${p.skills[skill]}.`);
+  }
+}
+
+export interface CheckSpec {
+  skill: string;
+  difficulty: number;
+  verb: string;
+  target: string;
+  window: number;
+}
+
+function baseOf(p: Player, c: CheckSpec): number {
+  const edge = p.edge && p.edge.skill === c.skill ? p.edge.add : 0;
+  const tired = p.fatigue >= 70 ? -10 : 0;
+  return skillOf(p, c.skill) + edge + tired - c.difficulty;
+}
+
+/** The five percentages shown before the player commits. */
+export function odds(w: World, c: CheckSpec): number[] {
+  return oddsPercent(baseOf(player(w), c));
+}
+
+function check(w: World, p: Player, c: CheckSpec): CheckResult {
+  const r = resolveCheck(w, { stream: c.skill, actor: p.id, verb: c.verb, target: c.target, base: baseOf(p, c), window: c.window });
+  if (p.edge && p.edge.skill === c.skill) p.edge = null;
+  return r;
+}
+
+/** Mana price multiplier of kindling heat in a cell: the Law of Tendency. */
+export function unlikelihood(m: GridMap, x: number, y: number): { mult: number; why: string } {
+  const i = y * m.w + x;
+  const e = m.env;
+  if (!e) return { mult: 1, why: "dry" };
+  if (e.st[i] === FROZEN) return { mult: 6, why: "frozen" };
+  if (e.moist[i] >= 35) return { mult: 4, why: "soaked" };
+  if (e.moist[i] >= 10) return { mult: 2, why: "damp" };
+  return { mult: 1, why: "dry" };
+}
+
+export function emberCost(m: GridMap, x: number, y: number): number {
+  return 4 * unlikelihood(m, x, y).mult;
+}
+
+export function createGame(): Game {
+  const engine = new Engine();
+  const space = new Space(engine, TERRAINS);
+  const env = new Environment(engine, space, FUELS);
+  const contracts = new Contracts(engine);
+  installEffects(engine);
+  const map = (w: World) => w.maps[MAP_ID] as GridMap;
+
+  // ----- people -----
+  space.onReady = (w, a, ctx) => {
+    if (a.kind === "player") return playerReady(w, a as Player, ctx);
+    if (a.kind !== "npc") return;
+    const def = NPCS.find((n) => n.id === a.id);
+    const n = ((a.n as number) ?? 0) + 1;
+    a.n = n;
+    if (def) {
+      const [tx, ty] = def.schedule[calendar(w.core.now).slot];
+      if (!near(a, tx, ty, 0)) {
+        const path = space.findPath(w, a.map, a.x, a.y, tx, ty);
+        if (path && path.length) {
+          a.path = path.slice(0, 12);
+          const c = a.path[0];
+          const m = map(w);
+          if (space.canStep(w, a, (c % m.w) - a.x, Math.floor(c / m.w) - a.y) === null) return space.next(w, a, ctx);
+          a.path = [];
+        }
+      }
+    }
+    space.begin(w, a, "idle", 30 * SECOND + worldDraw(w, 60 * SECOND, "idle", a.id, n));
+  };
+  engine.on("npc.start", (w, id: string, ctx) => space.next(w, w.ents[id] as Actor, ctx));
+
+  // ----- activities: work and rest are sequences of timed parts (DEC-0008) -----
+  function playerReady(w: World, p: Player, ctx: Ctx): void {
+    const act = p.activity;
+    if (!act) return;
+    act.done++;
+    if (act.kind === "work") {
+      p.coins += 2;
+      p.fatigue = Math.min(100, p.fatigue + 8);
+      practise(w, p, "smithing", 30);
+      say(w, `Half an hour at the bellows and the anvil. Dorn drops two coppers in your palm. (${act.done}/${act.parts})`);
+      const day = Math.floor(w.core.now / DAY);
+      if (act.done === 2 && worldDraw(w, 100, "bellows", day) < 60 && attemptsUsed(w, { actor: p.id, verb: "patch", target: "bellows", window: DAY }) === 0) {
+        p.pending = "bellows";
+        say(w, "The bellows wheeze and go slack: the old leather has split along the seam.");
+        return ctx.halt("choice", { kind: "bellows" });
+      }
+      if (p.fatigue >= 90) {
+        p.activity = null;
+        say(w, "Your arms are shaking. Dorn sends you off before you spoil the work.");
+        return ctx.halt("activity-ended");
+      }
+    } else if (act.kind === "rest") {
+      const bed = near(p, 7, 18, 1);
+      p.fatigue = Math.max(0, p.fatigue - (bed ? 14 : 8));
+      p.mana = Math.min(manaCap(p), p.mana + 3);
+      if (p.fatigue === 0 && p.mana >= manaCap(p)) {
+        p.activity = null;
+        say(w, "You are rested.");
+        return ctx.halt("activity-ended");
+      }
+    }
+    if (act.done >= act.parts) {
+      p.activity = null;
+      say(w, act.kind === "work" ? "The shift is done." : "You get up.");
+      return ctx.halt("activity-ended");
+    }
+    space.begin(w, p, act.kind, 30 * MINUTE);
+  }
+
+  const free = (w: World): string | null => {
+    const p = player(w);
+    return p.pending ? "decide-first" : p.act && p.act.k !== "move" ? "busy" : null;
+  };
+
+  engine.command("work", {
+    validate: (w) => free(w) ?? (!near(player(w), 14, 3, 1) ? "not-at-forge" : calendar(w.core.now).slot === "night" ? "forge-is-cold" : player(w).fatigue >= 90 ? "too-tired" : null),
+    apply: (w) => {
+      const p = player(w);
+      p.path = [];
+      p.activity = { kind: "work", parts: 4, done: 0 };
+      say(w, "You tie on the leather apron and take the bellows.");
+      space.begin(w, p, "work", 30 * MINUTE);
+    },
+  });
+  engine.command("rest", {
+    validate: (w) => free(w),
+    apply: (w) => {
+      const p = player(w);
+      p.path = [];
+      p.activity = { kind: "rest", parts: 16, done: 0 };
+      say(w, near(p, 7, 18, 1) ? "You lie down on your cot." : "You sit down to rest.");
+      space.begin(w, p, "rest", 30 * MINUTE);
+    },
+  });
+  engine.command("halt-activity", {
+    validate: (w) => (player(w).activity ? null : "no-activity"),
+    apply: (w) => {
+      const p = player(w);
+      p.activity = null;
+      p.act = null; // the pending act.done finds no matching action and does nothing
+      say(w, "You stop what you were doing.");
+    },
+  });
+
+  // The bellows incident: an uncertain task with shown odds (DEC-0010).
+  engine.command("patch", {
+    validate: (w) => (player(w).pending === "bellows" ? null : "nothing-to-patch"),
+    apply: (w, _c, ctx) => {
+      const p = player(w);
+      const r = check(w, p, BELLOWS);
+      p.pending = null;
+      practise(w, p, "smithing", 20);
+      const head = `${BAND_WORDS[r.band]}. `;
+      if (r.band === 4) {
+        p.coins += 3;
+        say(w, head + "Your stitches are tighter than the old seam. Dorn turns it over twice and pays three coppers more.");
+      } else if (r.band === 3) say(w, head + "The patch holds. The fire roars up again.");
+      else if (r.band === 2) {
+        p.fatigue = Math.min(100, p.fatigue + 6);
+        say(w, head + "It holds, after two tries and a pricked thumb.");
+      } else {
+        p.activity = null;
+        if (r.band === 0) p.coins = Math.max(0, p.coins - 2);
+        say(w, head + (r.band === 0 ? "The awl tears the seam wide open. Dorn takes two coppers for the leather and ends the shift." : "The patch leaks air. Dorn waves you off; the shift is over."));
+        return r;
+      }
+      if (p.activity) space.begin(w, p, "work", 30 * MINUTE);
+      return r;
+    },
+  });
+  engine.command("leave-it", {
+    validate: (w) => (player(w).pending === "bellows" ? null : "nothing-pending"),
+    apply: (w) => {
+      const p = player(w);
+      p.pending = null;
+      p.activity = null;
+      say(w, "You tell Dorn. He grunts, fetches his own awl, and the shift ends early.");
+    },
+  });
+
+  engine.command("talk", {
+    validate: (w, c) => {
+      const n = w.ents[c.npc] as Actor | undefined;
+      return free(w) ?? (!n || n.kind !== "npc" ? "no-one-there" : !near(player(w), n.x, n.y) ? "too-far" : null);
+    },
+    apply: (w, c) => say(w, (w.ents[c.npc] as any).line),
+  });
+
+  engine.command("forage", {
+    validate: (w, c) => free(w) ?? (!near(player(w), c.x, c.y) ? "too-far" : TERRAINS[map(w).tiles[c.y * map(w).w + c.x]].name !== "reeds" ? "nothing-to-gather" : null),
+    apply: (w, c) => {
+      const p = player(w);
+      p.path = [];
+      space.begin(w, p, "forage", 5 * MINUTE, { cx: c.x, cy: c.y });
+    },
+  });
+
+  engine.command("lay-tinder", {
+    validate: (w, c) => free(w) ?? (!near(player(w), c.x, c.y) ? "too-far" : (player(w).inv.tinder ?? 0) < 1 ? "no-tinder" : space.cost(map(w), c.x, c.y) === 0 ? "cannot-reach" : null),
+    apply: (w, c) => {
+      const p = player(w);
+      const m = map(w);
+      p.inv.tinder -= 1;
+      const e = env.env(m);
+      e.fuel[c.y * m.w + c.x] = Math.min(100, e.fuel[c.y * m.w + c.x] + 30);
+      say(w, "You lay a nest of dry reed-down.");
+    },
+  });
+
+  // Ember Hand: the Heat principle, by gesture, at touch (SYS-MAGIC). Mana is spent at the start.
+  engine.command("cast-ember", {
+    validate: (w, c) => {
+      const p = player(w);
+      const m = map(w);
+      if (c.x < 0 || c.y < 0 || c.x >= m.w || c.y >= m.h) return "out-of-map";
+      return free(w) ?? (!near(p, c.x, c.y) ? "too-far" : p.mana < emberCost(m, c.x, c.y) ? "not-enough-mana" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const m = map(w);
+      const u = unlikelihood(m, c.x, c.y);
+      p.path = [];
+      p.mana -= 4 * u.mult;
+      space.begin(w, p, "cast", 2 * SECOND, { cx: c.x, cy: c.y, mult: u.mult });
+    },
+  });
+
+  // Timed actions that resolve when they finish.
+  const baseDone = engine.handlers["act.done"];
+  engine.on("act.done", (w, id: string, ctx) => {
+    const a = w.ents[id] as Player | undefined;
+    const act = a && a.act && a.act.t1 === w.core.now ? a.act : null;
+    if (a && act && a.kind === "player") {
+      const m = map(w);
+      const cx = act.cx as number;
+      const cy = act.cy as number;
+      if (act.k === "cast") {
+        const mult = act.mult as number;
+        const r = check(w, a, { skill: "heat", difficulty: 15 + 5 * (mult - 1), verb: "ember", target: "c" + (cy * m.w + cx), window: 0 });
+        practise(w, a, "heat", 10 + 5 * mult);
+        if (r.band >= 2) {
+          env.apply(w, m, cx, cy, "heat", r.band === 4 ? 650 : r.band === 3 ? 520 : 320);
+          say(w, `${BAND_WORDS[r.band]}. Heat gathers under your palm${r.band === 2 ? ", thin and wavering" : ""}.`);
+          if (mult >= 2) contracts.progress(w, "hard workings", a.id, ctx);
+        } else if (r.band === 1) say(w, "Failure. The warmth slips away before it gathers. The mana is spent.");
+        else {
+          env.apply(w, m, a.x, a.y, "heat", 120);
+          a.fatigue = Math.min(100, a.fatigue + 10);
+          say(w, "Disaster. The heat blooms in your own hand. You snatch it back, scorched.");
+        }
+      } else if (act.k === "forage") {
+        const r = check(w, a, { skill: "foraging", difficulty: 20, verb: "forage", target: "c" + (cy * m.w + cx), window: HOUR });
+        practise(w, a, "foraging", 15);
+        if (r.band >= 2) {
+          const n = r.band === 4 ? 2 : 1;
+          a.inv.tinder = (a.inv.tinder ?? 0) + n;
+          if (r.band === 2) a.fatigue = Math.min(100, a.fatigue + 3);
+          say(w, `${BAND_WORDS[r.band]}. You gather ${n === 2 ? "two handfuls" : "a handful"} of dry reed-down for tinder.`);
+        } else say(w, `${BAND_WORDS[r.band]}. Nothing here is dry enough. Try another stand, or come back later.`);
+      }
+    }
+    baseDone(w, id, ctx);
+  });
+
+  // ----- the Leaning Stone: a Threshold that binds exchanges (SYS-EXCHANGE) -----
+  contracts
+    .kind("edge", {
+      apply: (w, c, t) => void (player(w).edge = { skill: t.skill as string, add: t.add as number }),
+      describe: (t) => `+${t.add} to your next ${t.skill} attempt`,
+    })
+    .kind("fatigue", {
+      apply: (w, c, t) => void (player(w).fatigue = Math.min(100, player(w).fatigue + (t.add as number))),
+      describe: (t) => `Fatigue +${t.add}, at once`,
+    })
+    .kind("effect", {
+      apply: (w, c, t) => {
+        addEffect(w, c.parties[0], { src: c.id, stat: t.stat as string, pct: t.pct as number, until: -1, label: c.title });
+        const p = player(w);
+        p.mana = Math.min(p.mana, manaCap(p));
+      },
+      revoke: (w, c) => removeEffectsFrom(w, c.parties[0], c.id),
+      describe: (t) => `${t.label}: ${t.pct}% of normal while the trial lasts`,
+    })
+    .kind("manacap", {
+      apply: (w, c, t) => {
+        const p = player(w);
+        p.manaCap += t.add as number;
+        p.trialsDone = (p.trialsDone ?? 0) + 1;
+      },
+      describe: (t) => `Mana capacity +${t.add}, for good`,
+    });
+
+  engine.command("ask-stone", {
+    validate: (w, c) => {
+      const p = player(w);
+      if (!near(p, 27, 6, 1)) return "too-far";
+      const open = Object.values(w.contracts).some((k) => (k as Contract).form === c.form && ((k as Contract).state === "offered" || (k as Contract).state === "active"));
+      if (open) return "already-bound";
+      if (c.form === "trial" && (p.trialsDone ?? 0) >= 1) return "the-stone-is-silent";
+      if (c.form === "bargain" && p.edge) return "already-holding-an-edge";
+      return c.form === "bargain" || c.form === "trial" ? free(w) : "unknown-form";
+    },
+    apply: (w, c) => {
+      const k =
+        c.form === "bargain"
+          ? contracts.offer(w, { form: "bargain", parties: ["player"], binding: "the Leaning Stone (a Threshold)", title: "The Sure Hand", grant: [{ kind: "edge", skill: "smithing", add: 25 }], price: [{ kind: "fatigue", add: 30 }], priceAt: "accept", duration: 0 })
+          : contracts.offer(w, { form: "trial", parties: ["player"], binding: "the Leaning Stone (a Threshold)", title: "The Lean Season", grant: [{ kind: "effect", stat: "cap.mana", pct: 50, label: "Mana capacity" }], price: [], priceAt: "end", reward: [{ kind: "manacap", add: 4 }], duration: 0, need: 3, qualifies: "hard workings" });
+      say(w, "You lay your hand on the Leaning Stone. Terms settle in your mind, exact as a ledger.");
+      return k.id;
+    },
+  });
+  contracts.onChange = (w, c) => {
+    if (c.state === "active") say(w, `Bound: ${c.title}.`);
+    else if (c.state === "settled") say(w, `${c.title} is complete.`);
+    else if (c.state === "declined") say(w, "You take your hand away. Nothing is owed.");
+  };
+
+  // ----- environment meets people -----
+  env.onEvent = (w, m, cell, event, ctx) => {
+    const p = player(w);
+    if (event === "ignited" && near(p, cell % m.w, Math.floor(cell / m.w), 5) && (p.alertUntil ?? 0) <= w.core.now) {
+      p.alertUntil = w.core.now + 2 * MINUTE;
+      say(w, "Fire catches nearby.");
+      ctx.halt("danger", { kind: "fire", cell });
+    }
+  };
+  env.onStep = (w, m, ctx) => {
+    const p = player(w);
+    const e = m.env;
+    if (e && e.st[p.y * m.w + p.x] === BURNING) {
+      p.fatigue = Math.min(100, p.fatigue + 12);
+      say(w, "You are standing in fire. It hurts.");
+      ctx.halt("danger", { kind: "burning" });
+    }
+  };
+
+  // ----- slow recovery, once a game minute -----
+  recurring(engine, "regen", MINUTE, (w, _id, index) => {
+    const p = player(w);
+    if (index % 5 === 0 && p.mana < manaCap(p) && !(p.act && p.act.k === "cast")) p.mana++;
+    if (index % 1440 === 0) pruneAttempts(w, (k) => (k.includes("|forage|") ? HOUR : k.includes("|patch|") ? DAY : 0));
+  });
+
+  return { engine, space, env, contracts };
+}
+
+export const BELLOWS: CheckSpec = { skill: "smithing", difficulty: 30, verb: "patch", target: "bellows", window: DAY };
+
+export function newWorld(seed: number): World {
+  const w = createWorld(seed);
+  w.core.now = START_TICK;
+  const W = MAP_ROWS[0].length;
+  const tiles: number[] = [];
+  for (const row of MAP_ROWS) for (const ch of row) tiles.push(Math.max(0, TERRAINS.findIndex((t) => t.ch === ch)));
+  const m: GridMap = { id: MAP_ID, w: W, h: MAP_ROWS.length, tiles, ambient: 12, wind: [1, 0], active: [] };
+  w.maps[MAP_ID] = m;
+  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", skills: { smithing: 12, foraging: 8, heat: 14 }, xp: {}, mana: 20, manaCap: 20, fatigue: 10, coins: 5, inv: { tinder: 1 } };
+  addEnt(w, "player", p as any, "player");
+  for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
+  NPCS.forEach((n, i) => {
+    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line }, n.id);
+    schedule(w, START_TICK + 1 + i, "npc.start", n.id);
+  });
+  schedule(w, START_TICK + MINUTE, "regen", "world");
+  say(w, "Dawn over Hollin, the 1st of the first month, 812 UA. Mist stands on the Greyfen. You have five coppers, a pinch of tinder, and a little skill with warmth.");
+  return w;
+}
