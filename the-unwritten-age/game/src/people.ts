@@ -12,7 +12,7 @@ import { GOODS, money, price, scarcityIn, region } from "./market.ts";
 import { recentNews } from "./region.ts";
 import { learnFact, mislearn, stageOf, TOPICS } from "./knowledge.ts";
 import { hopeOf } from "./folk.ts";
-import { mark } from "./self.ts";
+import { mark, titlesOf, traitMod } from "./self.ts";
 import { openTheft, sawThief } from "./thefts.ts";
 import { checkWords, wordsBonus } from "./voice.ts";
 import { holderOf } from "./offices.ts";
@@ -219,7 +219,8 @@ interface Talker extends Actor {
 }
 
 export function requestBase(p: Talker, n: Person, q: Request): number {
-  return (p.skills.persuasion ?? 0) + attrMod(p, "persuasion") + q.term(n.rel) - q.size;
+  // What is said of the player's word counts with anyone asked (DEC-0072): steadfast +5, faithless −5.
+  return (p.skills.persuasion ?? 0) + attrMod(p, "persuasion") + q.term(n.rel) - q.size + traitMod(p as any, "fidelity", 1);
 }
 
 export function requestOdds(p: Talker, n: Person, id: string): number[] {
@@ -374,6 +375,9 @@ export function installPeople(engine: Engine, space: Space) {
           n.rel.resp = clamp(n.rel.resp + Math.trunc(rep.score / 8), -100, 100);
           say(w, `${n.name} has heard of you: that ${rep.said}.`);
         }
+        // A title goes before the one who earned it (DEC-0072).
+        const t = titlesOf(p as any)[0];
+        if (t) say(w, `"You'll be the one they call ${t.name.toLowerCase()}," says ${n.name}.`);
       }
       deed(w, n, n.mem.length === 0 ? "met" : "talked", n.mem.length > 0);
       const text = answer(w, n, c.topic);

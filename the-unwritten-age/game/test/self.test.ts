@@ -86,3 +86,23 @@ test("fights and commands are tagged", () => {
   assert.equal(p.done["cmd:halt-activity"], 1);
   assert.equal(p.traits.discipline, -2);
 });
+
+test("strangers greet the player by title, and a named steadfast player is likelier to be lent to (DEC-0072)", async () => {
+  const { requestBase, REQUESTS } = await import("../src/people.ts");
+  const g = createGame();
+  const w = newWorld(7);
+  const p = player(w) as any;
+  g.engine.advanceTo(w, w.core.now + 10);
+  const n = w.ents.dorn as any;
+  const plain = requestBase(p, n, REQUESTS.lend);
+  p.named = { fidelity: 1 };
+  assert.equal(requestBase(p, n, REQUESTS.lend), plain + 5);
+  p.named = { fidelity: -1 };
+  assert.equal(requestBase(p, n, REQUESTS.lend), plain - 5);
+  p.done = { "slew:wolf": 1 };
+  Object.assign(p, { x: n.x + 1, y: n.y, path: [] });
+  n.path = [];
+  n.mem = [];
+  assert.ok(g.engine.exec(w, { type: "ask", npc: "dorn", topic: "news" }).ok);
+  assert.ok(w.log.some((e: any) => typeof e.d === "string" && e.d.includes("they call wolf-killer")));
+});
