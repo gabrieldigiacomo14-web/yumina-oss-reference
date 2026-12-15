@@ -11,6 +11,7 @@ export const TERRAINS: (Terrain & { ch: string; colour: string })[] = [
   { ch: ",", name: "reeds", cost: 9, fuel: 40, colour: "#6f7d3c" },
   { ch: ":", name: "mud", cost: 12, colour: "#5b4a38" },
   { ch: "o", name: "stone", cost: 6, colour: "#77736c" },
+  { ch: "w", name: "river water", cost: 0, liquid: true, colour: "#2a4a66" },
 ];
 
 export const FUELS: (FuelProps | undefined)[] = [
@@ -20,6 +21,7 @@ export const FUELS: (FuelProps | undefined)[] = [
   { ign: 300, damp: 30, rate: 3 },
   undefined,
   { ign: 200, damp: 35, rate: 8 },
+  undefined,
   undefined,
   undefined,
 ];

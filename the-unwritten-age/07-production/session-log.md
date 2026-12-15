@@ -67,3 +67,4 @@
 - 2026-12-15: the changer at Sallowmouth (DEC-0053) and the first mystery, the Sunk Hall, playable through its carriers (DEC-0054). 107 game and 16 engine tests pass; eleven sandbox checks pass (Chromium only). Card 399 KB.
 - 2026-12-15: the Charter's ban enforced when an expedition to the Sunk Hall is witnessed (DEC-0055).
 - 2026-12-15: the first two-hundred-year headless stability run (DEC-0056) found four rule defects (folk never renewed, the reeve left vacant, no carrying capacity, households drifting to none) and fixed each by a rule. 109 game tests pass; eleven sandbox checks pass (Chromium only). Card 407 KB.
+- 2026-12-15: Sallowmouth's quay as a walkable map with seven mortal people who keep its work (DEC-0057); the hosted test pack refreshed. 113 game tests pass; twelve sandbox checks pass (Chromium only). Card 423 KB.

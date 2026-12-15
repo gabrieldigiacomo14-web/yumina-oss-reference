@@ -2,7 +2,7 @@
 
 **Why this exists.** Everything so far was tested in this development container: in Node, and in a headless Chromium browser using the same security rules as Yumina's card sandbox. That is **not** hosted Yumina and **not** an iPhone. Four questions can only be answered with your Yumina account and your phone. None of them blocks current work; the answers decide how large and how fast the real game may be.
 
-**The file to use:** `the-unwritten-age-p0.card.json` in this folder (about 410 KB, refreshed 2026-12-15 at DEC-0056). It holds everything built so far: the edge of Hollin and Withy End with about 25 townsfolk who keep their own days, the market stall, Dorn's forge, the moot on the green, coin in copper, silver and gold, barge passage to Sallowmouth and Ansel's Weir, books and teachers, and the first mystery (the Sunk Hall). It passes Yumina's card schema from this repository's source, and eleven checks in a headless Chromium browser with the card sandbox's security rules. That is still **not** hosted Yumina and **not** an iPhone. `p0.png` shows what the first screen should look like on a phone-sized window.
+**The file to use:** `the-unwritten-age-p0.card.json` in this folder (about 425 KB, refreshed 2026-12-15 at DEC-0057). It holds everything built so far: the edge of Hollin and Withy End with about 25 townsfolk who keep their own days, the market stall, Dorn's forge, the moot on the green, coin in copper, silver and gold, barge passage to Sallowmouth and Ansel's Weir, books and teachers, and the first mystery (the Sunk Hall). It passes Yumina's card schema from this repository's source, and eleven checks in a headless Chromium browser with the card sandbox's security rules. That is still **not** hosted Yumina and **not** an iPhone. `p0.png` shows what the first screen should look like on a phone-sized window.
 
 Total time: about 30 minutes. Write short answers under each test (or just tell the next session what you saw).
 
@@ -40,7 +40,7 @@ Total time: about 30 minutes. Write short answers under each test (or just tell 
 
 1. Walk to the landing at the west edge of the map (the jetty where the river meets the lane) early on a day a barge is in. **News** from anyone says when one is due.
 2. Choose **Take passage with the down-barges** (they go to Sallowmouth); the fare is shown on the button.
-3. **Expected:** the screen says you are aboard, the clock runs forward several days within a few seconds, and a port panel opens at Sallowmouth with buy, sell and **Home**. Choose **Home**; you arrive back at the landing days later.
+3. **Expected:** the screen says you are aboard, the clock runs forward several days within a few seconds, and you stand on the Sallowmouth quay, a small town map with its own people. Walk to the market ring to trade, or tap someone to talk. Walk back to the mooring at the top left and choose **Take a barge home to Hollin** (mornings only); you arrive back at the landing days later.
 4. **Report:** how many seconds did each crossing take on the computer, and on the iPhone? Did the screen freeze, go blank, or show any warning while the clock ran forward?
 
 ## Test 6 — Save size after an hour (TE-02, new)

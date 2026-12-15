@@ -21,6 +21,7 @@ import { keeperOf } from "./theft.ts";
 import { movables } from "./motion.ts";
 import { changerCut, FARE, neighbour, PORT_SPREAD, trade, TRADED } from "./trade.ts";
 import { LEVY } from "./moot.ts";
+import { PORT_MAP, portHolder } from "./port.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -64,6 +65,7 @@ export default function App() {
   const [target, setTarget] = React.useState(null as string | null);
   const [sheet, setSheet] = React.useState(false);
   const [stall, setStall] = React.useState(false);
+  const [quayMarket, setQuayMarket] = React.useState(false);
   const [forge, setForge] = React.useState(null as string | null);
   const [journal, setJournal] = React.useState(false);
   // A working being composed: its parts, and the place chosen for it once tapped.
@@ -196,7 +198,7 @@ export default function App() {
   if (!st) return <div style={S.root}>Loading…</div>;
   const w: World = st.w;
   const p = player(w);
-  const m = w.maps[MAP_ID] as GridMap;
+  const m = w.maps[p.map] as GridMap;
   const cal = calendar(w.core.now, START_YEAR);
 
   function onTap(ev: any) {
@@ -220,7 +222,7 @@ export default function App() {
     }
     for (const id in w.ents) {
       const e = w.ents[id] as any;
-      if (e.kind === "npc" && !e.dead && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) {
+      if (e.kind === "npc" && !e.dead && e.map === p.map && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) {
         const hurt = (p.body && (p.body.bleeding > 0 || p.body.wounds.some((x: any) => x.severity >= 3 && !x.tended))) || (p.sick && p.tended !== Math.floor(w.core.now / 864000));
         if (e.heals && hurt) return void exec({ type: "treat", npc: id });
         setStall(false);
@@ -232,7 +234,10 @@ export default function App() {
     exec({ type: "go", actor: "player", x, y });
   }
 
-  const nearTo = (x: number, y: number) => Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1;
+  // Places named by coordinates below are Hollin's; on the Sallowmouth quay they are nowhere (DEC-0057).
+  const nearTo = (x: number, y: number) => p.map === MAP_ID && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1;
+  const besideEnt = (e: any, r = 1) => !!e && e.map === p.map && Math.abs(p.x - e.x) <= r && Math.abs(p.y - e.y) <= r;
+  const onQuay = p.map === PORT_MAP;
   const offered = Object.values(w.contracts).find((c) => (c as Contract).state === "offered") as Contract | undefined;
   const active = Object.values(w.contracts).filter((c) => (c as Contract).state === "active") as Contract[];
   const lines = w.log.filter((e) => e.k === "say").slice(-7);
@@ -365,7 +370,50 @@ export default function App() {
         </div>
       </div>
     );
-  } else if (talkTo && w.ents[talkTo] && nearTo((w.ents[talkTo] as any).x, (w.ents[talkTo] as any).y)) {
+  } else if (onQuay && quayMarket && besideEnt(w.ents["p-market"], 2) && portHolder(w, "dealer")) {
+    const n = neighbour(w, "sallowmouth");
+    const cut = changerCut(w, "sallowmouth");
+    const pr = (g: string, buy: boolean) => { const v = priceIn(n as any, g); return buy ? Math.ceil((v * (100 + PORT_SPREAD) * (100 + cut)) / 10000) : Math.floor((v * (100 - PORT_SPREAD) * (100 - cut)) / 10000); };
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>The quay market</div>
+        <div style={S.dim}>You have {money(p.coins)}. {portHolder(w, "dealer").name} deals in Vessarine coin; the changer takes {cut} in the hundred on your Compact money, each way.</div>
+        {["bread", "ale", ...TRADED].map((g) => (
+          <div key={"qg" + g} style={S.bar}>
+            <span style={S.grow}>{GOOD[g].name}</span>
+            {(n.stock[g] ?? 0) > 0 ? btn("Buy " + money(pr(g, true)), () => exec({ type: "port", choice: "buy", good: g }), "qb" + g) : null}
+            {(p.inv[g] ?? 0) > 0 || (ITEM_GOODS[g] && spareItem(p as any, ITEM_GOODS[g])) ? btn("Sell " + money(pr(g, false)), () => exec({ type: "port", choice: "sell", good: g }), "qs" + g) : null}
+          </div>
+        ))}
+        <div style={S.bar}>{btn("Done", () => setQuayMarket(false))}</div>
+      </div>
+    );
+  } else if (talkTo && w.ents[talkTo] && (w.ents[talkTo] as any).port && besideEnt(w.ents[talkTo])) {
+    // The people of the quay: what they do, and what they will do for a stranger's coin.
+    const n = w.ents[talkTo] as any;
+    const town = neighbour(w, "sallowmouth");
+    const heard = town.chron.filter((e: any) => Math.floor(w.core.now / 864000) - e.day <= 30).slice(-2).map((e: any) => e.text);
+    const cut = changerCut(w, "sallowmouth");
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>{n.name}{n.sick ? " (sick)" : ""}</div>
+        <div>{n.line}</div>
+        {heard.length ? <div style={S.dim}>On the quay they are saying: {heard.join(" ")}</div> : null}
+        {n.port === "changer" ? <div style={S.dim}>The cut today is {cut} in the hundred each way, on everything bought or sold at the market.</div> : null}
+        {n.port === "teacher"
+          ? (town.teachers ?? []).filter((t: any) => !t.dead).map((t: any) => (
+              <div key={"qt" + t.fact} style={S.bar}>
+                <span style={S.grow}>{TOPICS[t.fact].title}</span>
+                {stageOf(p, t.fact) < t.to ? btn(`Be taught (${money(t.fee)}, a day)`, () => exec({ type: "port", choice: "learn", fact: t.fact }), "ql" + t.fact) : <span style={S.dim}>you know as much</span>}
+              </div>
+            ))
+          : null}
+        {n.port === "copyist" ? ((town.books ?? 0) > 0 && besideEnt(w.ents["p-copyist"]) ? <div style={S.bar}><span style={S.grow}>The Lector's primer of the four laws</span>{btn("Buy " + money(200), () => exec({ type: "port", choice: "book" }), "qbook")}</div> : <div style={S.dim}>{(town.books ?? 0) > 0 ? "Stand at the desk to look at the copies." : "No copies are finished just now."}</div>) : null}
+        {n.port === "dealer" && besideEnt(w.ents["p-market"], 2) ? <div style={S.bar}>{btn("See what is for sale", () => { setTalkTo(null); setQuayMarket(true); })}</div> : null}
+        <div style={S.bar}>{btn("Leave", () => setTalkTo(null))}</div>
+      </div>
+    );
+  } else if (talkTo && w.ents[talkTo] && besideEnt(w.ents[talkTo])) {
     const n = w.ents[talkTo] as any;
     const debt = (p.debts ?? []).find((d: any) => d.to === talkTo);
     panel = (
@@ -557,12 +605,17 @@ export default function App() {
         const empty = p.items.find((i: any) => i.form === "phial" && (i.mana ?? 0) < 10);
         if (empty) acts.push(btn("Fill the phial here (the ground pays)", () => exec({ type: "draw-store", item: empty.id })));
       }
-      for (const t of movables(w)) if (Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) === 1) acts.push(btn("Push " + t.name.replace(/^a /, "the "), () => exec({ type: "push", thing: t.id }), "push" + t.id));
-      if (Math.abs(p.x - 1) <= 2 && Math.abs(p.y - 8) <= 2)
+      for (const t of movables(w)) if ((t as any).map === p.map && Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) === 1) acts.push(btn("Push " + t.name.replace(/^a /, "the "), () => exec({ type: "push", thing: t.id }), "push" + t.id));
+      if (p.map === MAP_ID && Math.abs(p.x - 1) <= 2 && Math.abs(p.y - 8) <= 2)
         for (const f of trade(w)?.fleets ?? []) if (f.lastIn === Math.floor(w.core.now / 864000) && w.core.now % 864000 < 14 * 36000) acts.push(btn(`Take passage with ${f.name} (${money(FARE[f.far])})`, () => exec({ type: "passage", to: f.far }), "pass" + f.far));
-      if (Math.abs(p.x - 28) <= 3 && Math.abs(p.y - 32) <= 3 && stageOf(p, "hist.way") >= 1) {
+      if (p.map === MAP_ID && Math.abs(p.x - 28) <= 3 && Math.abs(p.y - 32) <= 3 && stageOf(p, "hist.way") >= 1) {
         if (stageOf(p, "hist.terms") >= 2) acts.push(btn("Go out to the drowned hall: the door (pour a full store)", () => exec({ type: "hall", way: "door" }), "hall-door"));
         acts.push(btn("Go out to the drowned hall: another way in", () => exec({ type: "hall", way: "side" }), "hall-side"));
+      }
+      if (onQuay) {
+        const hour = Math.floor((w.core.now % 864000) / 36000);
+        if (besideEnt(w.ents["p-mooring"], 2)) acts.push(hour >= 6 && hour < 14 ? btn("Take a barge home to Hollin", () => exec({ type: "port", choice: "home" }), "qhome") : <span key="qnb" style={S.dim}>The Hollin barges go up between dawn and the early afternoon.</span>);
+        if (besideEnt(w.ents["p-market"], 2) && portHolder(w, "dealer")) acts.push(btn(quayMarket ? "Leave the market" : "Trade at the quay market", () => setQuayMarket(!quayMarket), "qmarket", quayMarket));
       }
       for (const b of p.items.filter((i: any) => i.form === "primer" && i.cond > 0)) acts.push(btn("Read the primer (6 h)", () => exec({ type: "read", item: b.id }), "read" + b.id));
       acts.push(btn("Compose a working", () => setSpell({ verb: "heat", form: "touch", n: 1 }), "compose"));
@@ -610,14 +663,14 @@ export default function App() {
 
 function camera(w: World, t: number): [number, number] {
   const p = player(w);
-  const m = w.maps[MAP_ID] as GridMap;
+  const m = w.maps[p.map] as GridMap;
   const [px, py] = drawPos(p, t);
   return [Math.max(0, Math.min(m.w - VIEW_W, px + 0.5 - VIEW_W / 2)), Math.max(0, Math.min(m.h - VIEW_H, py + 0.5 - VIEW_H / 2))];
 }
 
 function draw(canvas: any, w: World, t: number, target: string | null) {
   const g = canvas.getContext("2d");
-  const m = w.maps[MAP_ID] as GridMap;
+  const m = w.maps[player(w).map] as GridMap;
   const T = canvas.width / VIEW_W;
   const [ox, oy] = camera(w, t);
   const cal = calendar(w.core.now);
@@ -666,7 +719,7 @@ function draw(canvas: any, w: World, t: number, target: string | null) {
     const sx = (ex - ox) * T;
     const sy = (ey - oy) * T;
     if (sx < -T || sy < -T || sx > canvas.width || sy > canvas.height) continue;
-    if (e.dead) continue;
+    if (e.dead || (e.map !== undefined && e.map !== (w.ents.player as any).map)) continue;
     if (e.kind === "beast") {
       // Seen only once its signs have been read and it is close.
       const pl = w.ents.player as any;
@@ -678,7 +731,7 @@ function draw(canvas: any, w: World, t: number, target: string | null) {
       continue;
     }
     if (e.kind === "thing") {
-      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : e.type === "cart" ? "#9a7a4e" : e.type === "log" ? "#4e3a26" : "#6b5a44";
+      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : e.type === "cart" ? "#9a7a4e" : e.type === "log" ? "#4e3a26" : e.type === "portmarket" ? "#c9a24a" : e.type === "changer" ? "#b08d57" : e.type === "copyist" ? "#8d7a5c" : e.type === "mooring" ? "#3b2c1c" : "#6b5a44";
       if (e.type === "log") g.fillRect(sx + T * 0.05, sy + T * 0.35, T * 0.9, T * 0.3);
       else g.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);
     } else {

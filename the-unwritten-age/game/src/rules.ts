@@ -19,6 +19,7 @@ import { changerCut, FARE, installTrade, neighbour, passageDays, PORT_SPREAD, tr
 import { eventsDay, makeWith } from "./events.ts";
 import { BOOKS } from "./carriers.ts";
 import { hall, hallYear, newHall, sideWayBar } from "./sunkhall.ts";
+import { addPort, MOORING, PORT_MAP, PORT_TOWN, portDay, portHolder } from "./port.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
@@ -136,8 +137,18 @@ export function manaCap(p: Player): number {
   return stat(p, "cap.mana", p.manaCap);
 }
 
-function near(a: { x: number; y: number }, x: number, y: number, r: number = 1): boolean {
+/** Within r tiles of a place on the Hollin map (the places of this file are Hollin's; DEC-0057). */
+function near(a: { x: number; y: number; map?: string }, x: number, y: number, r: number = 1): boolean {
+  if (a.map !== undefined && a.map !== MAP_ID) return false;
   return Math.abs(a.x - x) <= r && Math.abs(a.y - y) <= r;
+}
+/** Within r tiles of a tile on the map the actor stands on. */
+function reach(a: { x: number; y: number }, x: number, y: number, r: number = 1): boolean {
+  return Math.abs(a.x - x) <= r && Math.abs(a.y - y) <= r;
+}
+/** Next to someone or something, on whatever map both are on. */
+function beside(a: { x: number; y: number; map?: string }, b: { x: number; y: number; map?: string }, r: number = 1): boolean {
+  return a.map === b.map && Math.abs(a.x - b.x) <= r && Math.abs(a.y - b.y) <= r;
 }
 
 export interface CheckSpec {
@@ -198,7 +209,7 @@ export interface CastPlan extends WorkingPlan {
 /** Everything about a working before it is begun: cost, the ground's part in it, odds, and what overdrawing would take. */
 export function castPlan(w: World, verb: WorkVerb, form: WorkForm, n: number, x: number, y: number, storeMana: number = 0): CastPlan {
   const p = player(w);
-  const m = w.maps[MAP_ID] as GridMap;
+  const m = w.maps[player(w).map] as GridMap;
   const i = y * m.w + x;
   const e = m.env;
   let water = false;
@@ -302,6 +313,16 @@ export function upgrade(w: World): World {
   }
   if (r) installTrade(w, Math.floor(w.core.now / DAY));
   if (r?.com && !r.com.hall) r.com.hall = newHall(w);
+  // The Sallowmouth quay (DEC-0057): a traveller who was in port in an older save stands on it.
+  if (p && !w.maps[PORT_MAP]) {
+    const ids = addPort(w, addEnt as any, Math.floor(w.core.now / DAY), (id) => personProps(w, id), TERRAINS);
+    ids.forEach((id, i) => schedule(w, w.core.now + 20 + i, "npc.start", id));
+    if (p.pending === "port" && p.away?.to === PORT_TOWN) {
+      p.pending = null;
+      p.map = PORT_MAP;
+      [p.x, p.y] = MOORING;
+    }
+  }
   return w;
 }
 
@@ -352,6 +373,8 @@ export function createGame(): Game {
   const contracts = new Contracts(engine);
   installEffects(engine);
   const map = (w: World) => w.maps[MAP_ID] as GridMap;
+  /** The map the player is on. */
+  const here = (w: World) => w.maps[player(w).map] as GridMap;
   let theft: ReturnType<typeof installTheft> | null = null;
   const enc = installEncounters(engine, space, MAP_ID, (w, id, how) => theft?.fightEnded(w, id, how), (w, id) => theft?.intervene(w, id) ?? null);
   const folk = installPeople(engine, space);
@@ -400,16 +423,16 @@ export function createGame(): Game {
     let [tx, ty] = sched[a.sick ? "night" : calendar(w.core.now).slot]; // the sick keep to their beds
     // Grown folk go to the green for the moot, from an hour before it sits until it rises (DEC-0047).
     const sits = region(w).com?.moot?.sits;
-    if (sits && !a.sick && w.core.now >= sits - HOUR && w.core.now < sits + HOUR && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 14 * 360)) [tx, ty] = greenSpot(w, a.id as string);
+    if (sits && a.map === MAP_ID && !a.sick && w.core.now >= sits - HOUR && w.core.now < sits + HOUR && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 14 * 360)) [tx, ty] = greenSpot(w, a.id as string);
     a.waiting = false;
-    if (near(a, tx, ty, 0)) {
+    if (a.x === tx && a.y === ty) {
       a.waits = 0;
       return settle();
     }
     const path = space.findPath(w, a.map, a.x, a.y, tx, ty);
     if (path && path.length) {
       const c = path[0];
-      const m = map(w);
+      const m = w.maps[a.map] as GridMap;
       const dx = (c % m.w) - a.x, dy = Math.floor(c / m.w) - a.y;
       // Two people waiting on each other in a doorway squeeze past: they change places.
       const o = space.occupant(w, a.map, a.x + dx, a.y + dy) as any;
@@ -728,6 +751,7 @@ export function createGame(): Game {
     if (ground.stone < STONE_GROUND && day % 3 === 0) ground.stone++;
     for (const it of player(w).items) if (it.form === "phial" && leak(it) && it.mana === 0) say(w, "The phial in your pack has leaked itself empty.");
     pruneLight(w, map(w));
+    if (w.maps[PORT_MAP]) pruneLight(w, w.maps[PORT_MAP] as GridMap);
     // The Greyfen fills with what the broken drain cannot carry off.
     if (day % 360 === 0) hallYear(w, day, (text) => com.chron.push({ day, text }));
     const fenNews = fenDay(com, com.wx.kind, day);
@@ -931,16 +955,25 @@ export function createGame(): Game {
     const to = p.away?.to;
     if (!to || to === REGION_ID_) {
       p.away = null;
+      p.map = MAP_ID;
       [p.x, p.y] = LANDING;
       say(w, "The barge bumps against the Hollin landing. You climb up onto the Ledger Road with river-legs.");
       return void ctx.halt("home");
     }
     const n = neighbour(w, to);
-    p.pending = "port";
+    // Sallowmouth's quay is a place to walk (DEC-0057); Ansel's Weir is still dealt with from the landing stage.
+    if (to === PORT_TOWN) {
+      p.map = PORT_MAP;
+      [p.x, p.y] = MOORING;
+      p.path = [];
+    } else p.pending = "port";
     const heard = n.chron.filter((e) => today(w) - e.day <= 30).slice(-3).map((e) => e.text);
     say(w, `${n.name}. ${to === "sallowmouth" ? "Salt wind, gulls, the Vessarine flag over the customs house, and more people on one quay than in all of Hollin." : "The roar of the weir and the mill-wheels, and wool hanging to dry along every fence."}${heard.length ? " On the quay they are saying: " + heard.join(" ") : ""}`);
     ctx.halt("port", { at: to });
   }
+  /** Where the traveller is dealing: the Weir's landing stage, or somewhere on the Sallowmouth quay. */
+  const inPort = (w: World, p: Player) => (p.pending === "port" && !!p.away) || (p.map === PORT_MAP && !!p.away);
+  const besideThing = (p: Player, id: string, w: World, r = 1) => !!w.ents[id] && beside(p, w.ents[id] as any, r);
   const portPrice = (w: World, to: string, g: string, buy: boolean) => {
     const pr = priceIn(neighbour(w, to) as any, g);
     const cut = changerCut(w, to);
@@ -949,14 +982,19 @@ export function createGame(): Game {
   engine.command("port", {
     validate: (w, c) => {
       const p = player(w);
-      if (p.pending !== "port" || !p.away) return "not-in-port";
+      if (!inPort(w, p)) return "not-in-port";
       if (p.act) return "busy";
-      const n = neighbour(w, p.away.to);
-      if (c.choice === "home") return null;
+      const n = neighbour(w, p.away!.to);
+      const quay = p.map === PORT_MAP;
+      if (c.choice === "home") return !quay ? null : !besideThing(p, "p-mooring", w, 2) ? "not-at-the-mooring" : w.core.now % DAY >= 14 * HOUR || w.core.now % DAY < 6 * HOUR ? "no-barge-till-morning" : null;
       if (c.choice === "learn") {
         const t = (n.teachers ?? []).find((x) => x.fact === c.fact && !x.dead);
+        const teacher = portHolder(w, "teacher");
+        if (quay && (!teacher || !beside(p, teacher))) return "not-with-the-teacher";
         return !t ? "no-one-teaches-that-here" : stageOf(p, c.fact) >= t.to ? "you-know-as-much" : p.coins < t.fee ? "cannot-afford" : null;
       }
+      if (c.choice === "book" && quay && !(portHolder(w, "copyist") && besideThing(p, "p-copyist", w, 1))) return "not-at-the-copyist";
+      if ((c.choice === "buy" || c.choice === "sell") && quay && !(portHolder(w, "dealer") && besideThing(p, "p-market", w, 2))) return "not-at-the-market";
       if (c.choice === "book") return (n.books ?? 0) < 1 ? "none-for-sale" : p.coins < BOOK_PRICE ? "cannot-afford" : null;
       const g = GOOD[c.good];
       if (!g || (c.choice !== "buy" && c.choice !== "sell")) return "unknown-choice";
@@ -972,6 +1010,7 @@ export function createGame(): Game {
       const p = player(w);
       const to = p.away!.to;
       const n = neighbour(w, to);
+      if (c.choice !== "home" && p.map === PORT_MAP) p.path = [];
       if (c.choice === "learn") {
         const t = n.teachers!.find((x) => x.fact === c.fact && !x.dead)!;
         p.coins -= t.fee;
@@ -1220,6 +1259,11 @@ export function createGame(): Game {
     marketDay(region(w), day);
     // The neighbours, the barges and the news they bring (DEC-0049).
     tradeDay(w, day, (text) => region(w).com?.chron.push({ day, text }));
+    // The quay at Sallowmouth: its people's health, and the work of the dead taken up (DEC-0057).
+    if (w.maps[PORT_MAP]) {
+      const n = w.regions[PORT_TOWN] as any;
+      portDay(w, addEnt as any, day, (id) => personProps(w, id), (text) => n?.chron.push({ day, text })).forEach((id, i) => schedule(w, w.core.now + 20 + i, "npc.start", id));
+    }
     enc.day(w);
     folk.day(w);
     regionDay(w, day);
@@ -1306,7 +1350,7 @@ export function createGame(): Game {
   engine.command("talk", {
     validate: (w, c) => {
       const n = w.ents[c.npc] as Actor | undefined;
-      return free(w) ?? (!n || n.kind !== "npc" ? "no-one-there" : !near(player(w), n.x, n.y) ? "too-far" : null);
+      return free(w) ?? (!n || n.kind !== "npc" ? "no-one-there" : !beside(player(w), n) ? "too-far" : null);
     },
     apply: (w, c) => {
       const n = w.ents[c.npc] as unknown as Person;
@@ -1316,7 +1360,7 @@ export function createGame(): Game {
   });
 
   engine.command("forage", {
-    validate: (w, c) => free(w) ?? (!near(player(w), c.x, c.y) ? "too-far" : TERRAINS[map(w).tiles[c.y * map(w).w + c.x]].name !== "reeds" ? "nothing-to-gather" : null),
+    validate: (w, c) => free(w) ?? (!reach(player(w), c.x, c.y) ? "too-far" : TERRAINS[here(w).tiles[c.y * here(w).w + c.x]].name !== "reeds" ? "nothing-to-gather" : null),
     apply: (w, c) => {
       const p = player(w);
       p.path = [];
@@ -1325,10 +1369,10 @@ export function createGame(): Game {
   });
 
   engine.command("lay-tinder", {
-    validate: (w, c) => free(w) ?? (!near(player(w), c.x, c.y) ? "too-far" : (player(w).inv.tinder ?? 0) < 1 ? "no-tinder" : space.cost(map(w), c.x, c.y) === 0 ? "cannot-reach" : null),
+    validate: (w, c) => free(w) ?? (!reach(player(w), c.x, c.y) ? "too-far" : (player(w).inv.tinder ?? 0) < 1 ? "no-tinder" : space.cost(here(w), c.x, c.y) === 0 ? "cannot-reach" : null),
     apply: (w, c) => {
       const p = player(w);
-      const m = map(w);
+      const m = here(w);
       p.inv.tinder -= 1;
       const e = env.env(m);
       e.fuel[c.y * m.w + c.x] = Math.min(100, e.fuel[c.y * m.w + c.x] + 30);
@@ -1340,13 +1384,13 @@ export function createGame(): Game {
   engine.command("cast-ember", {
     validate: (w, c) => {
       const p = player(w);
-      const m = map(w);
+      const m = here(w);
       if (c.x < 0 || c.y < 0 || c.x >= m.w || c.y >= m.h) return "out-of-map";
-      return free(w) ?? (!near(p, c.x, c.y) ? "too-far" : p.mana < emberCost(m, c.x, c.y) ? "not-enough-mana" : null);
+      return free(w) ?? (!reach(p, c.x, c.y) ? "too-far" : p.mana < emberCost(m, c.x, c.y) ? "not-enough-mana" : null);
     },
     apply: (w, c) => {
       const p = player(w);
-      const m = map(w);
+      const m = here(w);
       const u = unlikelihood(m, c.x, c.y);
       p.path = [];
       p.mana -= 4 * u.mult;
@@ -1358,10 +1402,10 @@ export function createGame(): Game {
   engine.command("cast-quench", {
     validate: (w, c) => {
       const p = player(w);
-      const m = map(w);
+      const m = here(w);
       if (!p.tech?.quench) return "you-do-not-know-how";
       if (c.x < 0 || c.y < 0 || c.x >= m.w || c.y >= m.h) return "out-of-map";
-      return free(w) ?? (!near(p, c.x, c.y) ? "too-far" : p.mana < 5 ? "not-enough-mana" : null);
+      return free(w) ?? (!reach(p, c.x, c.y) ? "too-far" : p.mana < 5 ? "not-enough-mana" : null);
     },
     apply: (w, c) => {
       const p = player(w);
@@ -1375,7 +1419,7 @@ export function createGame(): Game {
   engine.command("cast", {
     validate: (w, c) => {
       const p = player(w);
-      const m = map(w);
+      const m = here(w);
       if (!VERBS[c.verb as WorkVerb] || !WORK_FORMS[c.form as WorkForm] || ![1, 2, 3].includes(c.n)) return "no-such-working";
       if (c.x < 0 || c.y < 0 || c.x >= m.w || c.y >= m.h) return "out-of-map";
       if ((p.skills[VERBS[c.verb as WorkVerb].principle] ?? 0) < 1) return "you-do-not-know-the-principle";
@@ -1416,7 +1460,7 @@ export function createGame(): Game {
     },
   });
   function workingDone(w: World, a: Player, act: any, ctx: Ctx): void {
-    const m = map(w);
+    const m = here(w);
     const verb = act.verb as WorkVerb;
     const v = VERBS[verb];
     const cx = act.cx as number, cy = act.cy as number;
@@ -1509,7 +1553,7 @@ export function createGame(): Game {
       return void ctx.halt("read");
     } else
     if (a && act && a.kind === "player") {
-      const m = map(w);
+      const m = here(w);
       const cx = act.cx as number;
       const cy = act.cy as number;
       if (act.k === "cast") {
@@ -1661,7 +1705,7 @@ export function createGame(): Game {
   // ----- environment meets people -----
   env.onEvent = (w, m, cell, event, ctx) => {
     const p = player(w);
-    if (event === "ignited" && near(p, cell % m.w, Math.floor(cell / m.w), 5) && (p.alertUntil ?? 0) <= w.core.now) {
+    if (event === "ignited" && p.map === m.id && reach(p, cell % m.w, Math.floor(cell / m.w), 5) && (p.alertUntil ?? 0) <= w.core.now) {
       p.alertUntil = w.core.now + 2 * MINUTE;
       say(w, "Fire catches nearby.");
       ctx.halt("danger", { kind: "fire", cell });
@@ -1694,7 +1738,7 @@ export function createGame(): Game {
     // Still nights at the fen's edge: the lights over the Greyfen are held light, and can be learned from (DEC-0044).
     const seekingTrace = stageOf(p, "hist.keeper") >= 2 && stageOf(p, "hist.terms") < 2;
     if (index % 30 === 0 && !resting && (!p.skills.light || seekingTrace) && calendar(w.core.now).slot === "night" && !["rain", "storm"].includes(region(w).com?.wx.kind ?? "")) {
-      const m = map(w);
+      const m = here(w);
       let fen = false;
       for (let dy = -3; dy <= 3 && !fen; dy++) for (let dx = -3; dx <= 3; dx++) {
         const x = p.x + dx, y = p.y + dy;
@@ -1715,7 +1759,7 @@ export function createGame(): Game {
     }
     // Rain turned aside over open water at the fen's edge: the route to Flow by observation (DEC-0051).
     if (index % 30 === 0 && !aboard && !p.skills.flow && ["rain", "storm"].includes(region(w).com?.wx.kind ?? "")) {
-      const m = map(w);
+      const m = here(w);
       let fen = false;
       for (let dy = -2; dy <= 2 && !fen; dy++) for (let dx = -2; dx <= 2; dx++) {
         const x = p.x + dx, y = p.y + dy;
@@ -1741,7 +1785,7 @@ export function createGame(): Game {
     }
     // Warmth, every ten minutes: the air where you stand, what you wear, and how wet it is.
     if (index % 10 === 0 && p.pending !== "dead") {
-      const m = map(w);
+      const m = here(w);
       const i = p.y * m.w + p.x;
       const ground = m.env ? m.env.temp[i] : m.ambient;
       const moist = m.env ? m.env.moist[i] : 0;
@@ -1816,6 +1860,7 @@ export function newWorld(seed: number): World {
   fillOpenOffices(w, 0);
   installTrade(w, 0);
   (w.regions[REGION_ID_] as any).com.hall = newHall(w);
+  addPort(w, addEnt as any, 0, (id) => personProps(w, id), TERRAINS).forEach((id, i) => schedule(w, START_TICK + 20 + i, "npc.start", id));
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
   say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have twenty coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;
