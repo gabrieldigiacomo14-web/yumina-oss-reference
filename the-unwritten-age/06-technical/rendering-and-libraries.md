@@ -47,6 +47,9 @@ affects: [PRS-UI, PRS-ART, TEC-ARCH]
 
 ## 4. Recommendation (for approval)
 
+> Director, 2026-12-15: PixiJS stays a leading candidate; HD-2D, 2.5D and isometric 3D stay open; nothing is finalized until gameplay requirements are known and realistic workloads are tested on hosted Yumina and a physical iPhone.
+
+
 - **Renderer:** PixiJS for the 2D map, local-exploration and combat views; React for menus, sheets, journal and dialogue. Three.js through `loadThree()` only if we later choose a 2.5D view.
 - **Do not build our own graphics engine.** Build only the thin layer that turns game state into PixiJS display objects.
 - **Load libraries as local pre-built files,** never from external URLs at play time.

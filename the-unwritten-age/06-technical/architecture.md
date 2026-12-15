@@ -11,7 +11,7 @@ affects: [all systems]
 
 Nothing here is implemented. It is the proposed shape, to be validated by the experiments in [`experiments.md`](experiments.md) and decided through the ADRs in [`adr/`](adr/).
 
-"The framework" is used as a working name until one is chosen (Q-0029).
+The framework's provisional name is **UWE — Universal World Engine** (director, 2026-12-15). Moving it into the `UWE-universal-world-engine` repository is not yet authorized.
 
 ## 1. The six layers
 
@@ -63,7 +63,7 @@ These are what keep twenty systems from being twenty disconnected features. Ever
 | **Command pipeline** | `Command → validate → resolve (pure function, seeded RNG) → events + changes → check invariants → commit → receipt`, then optional narration | Implements **Act → Resolve → Commit → Narrate** once, for every system |
 | **Random streams** | Counter-based seeded random numbers. The seed and counters live in state | The same action with the same state always gives the same result; regenerating narration never rerolls |
 | **Clock and scheduler** | One game-time clock; a calendar supplied by the game; a queue of scheduled events; cadences per tier (e.g. hourly local, daily regional, monthly global); watermarks so nothing runs twice | Time advances only through commands; all durations (effects, trials, training) use it |
-| **Quantities, tags and states** (the simulation grammar engine) | Typed quantities (mass, temperature, charge…), tags (flammable, conductive…), states (wet, burning…) and **interaction rules as data** (verb + conditions → state changes) | Physics, magic, crafting, weather and biology all express their behavior as rules in one table |
+| **Quantities, tags and states** (the simulation grammar engine; declarative rules by default, specialized algorithms where justified — see ADR-0005 amendment) | Typed quantities (mass, temperature, charge…), tags (flammable, conductive…), states (wet, burning…) and **interaction rules as data** (verb + conditions → state changes) | Physics, magic, crafting, weather and biology all express their behavior as rules in one table |
 | **Effects and modifiers** | Anything that changes a value for a time: source, target, modifier, duration, stacking rule, expiry trigger | Injuries, blessings, buffs, curses, borrowed skills, trial handicaps, clothing warmth — one mechanism |
 | **Obligations and contracts** | A deferred consequence: parties, terms, trigger (time, event, condition), what happens on fulfil or breach, disclosure text | Exchanges, bargains, trials, loans, oaths, debts, jobs, quests — one mechanism |
 | **Condition and query language** | Typed, data-defined conditions over state ("skill ≥ Practitioner and has knowledge X") | Requirements, trial completion, opportunity triggers, title recognition |

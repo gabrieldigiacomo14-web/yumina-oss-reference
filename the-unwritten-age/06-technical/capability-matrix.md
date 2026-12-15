@@ -20,7 +20,7 @@ Evidence codes: **D** documented · **S** source-verified · **R** run by us out
 |---|---|---|---|
 | Typed variables (number, string, boolean, JSON) | Yes; JSON supports nested updates | D S | — |
 | Hide state from the AI / stop AI writes | `aiAccess: "none"` / `"read"` | D S | TE-03 |
-| Partial state saves | `patchVariables` / `PATCH state` merge per variable, with a row lock | D S | TE-02 |
+| Partial state saves | `patchVariables` sends only the variables given; **`setVariable` sends the whole variable set each time** (owner); the server merges per variable under a row lock | D S | TE-02 |
 | Size of one save request | **5 MiB** hard cap on any `/api` request | S | TE-02 |
 | Total session state size | No explicit cap found beyond the request cap | S (absence) | TE-02 |
 | Per-variable size | No cap; prompt rendering truncates large AI-visible values | S | — |

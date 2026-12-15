@@ -11,6 +11,8 @@ affects: [TEC-PORT, GOV-ORIGINALITY]
 
 **Not legal advice.** Items marked **L-xx** need a lawyer before any commercial step.
 
+A distinction kept throughout: **commercial use** (selling or earning from something) is allowed by AGPL and GPL; **proprietary compatibility** (keeping our own code closed) is what their obligations can conflict with. Our boundary is conservative: no copyleft code inside the framework or the game.
+
 ## 1. Four ways to ship
 
 | | A. Hosted Yumina card | B. Self-hosted Yumina | C. Standalone app with Yumina's engine | D. Portable framework, several adapters |
@@ -34,8 +36,8 @@ affects: [TEC-PORT, GOV-ORIGINALITY]
 |---|---|---|---|
 | `packages/engine` | Apache-2.0 + NOTICE | Source (`package.json`, LICENSE, NOTICE) | Usable in a proprietary product with attribution |
 | `packages/games` | Apache-2.0 | Source | Same |
-| `packages/shared` (contains the card compiler) | AGPL-3.0-only | Source | Do not include in a proprietary product (L-03) |
-| `packages/app`, `packages/server` | AGPL-3.0-only | Source | Same; self-hosting a modified version triggers source sharing (L-02) |
+| `packages/shared` (contains the card compiler) | AGPL-3.0-only | Source | Commercial use is allowed under AGPL, but its source-sharing obligations conflict with a **proprietary** architecture; keep it out of anything we ship (L-03) |
+| `packages/app`, `packages/server` | AGPL-3.0-only | Source | Same distinction; offering a modified version over a network triggers source sharing (L-02) |
 | `docs/` | CC BY 4.0 | `LICENSE-DOCS.md` | Quoting Yumina docs needs attribution |
 | "Yumina" name and logo | Trademark | `TRADEMARK.md` | We may say "built on Yumina"; we may not name our product or framework after it |
 | Engine dependencies | `zod` (MIT), `js-tiktoken` (MIT) | Package metadata | Fine |

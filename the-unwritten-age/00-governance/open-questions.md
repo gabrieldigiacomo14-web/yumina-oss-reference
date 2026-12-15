@@ -40,7 +40,7 @@ updated: 2026-12-15 (after source audit)
 | Q-0026 | Number scales for attributes and skills (e.g. 0–100 with rank thresholds) | Progression, resolution | Decide placeholders in Session 1 Group B | 1B |
 | Q-0027 | Approve PixiJS (bundled locally) as the 2D renderer? | Presentation, P0 | Yes, after TE-01 and TE-07 | Before P0 |
 | Q-0028 | Where should the project live: new private repository, or an existing one (e.g. UWE-universal-world-engine)? | Repository organization | New private monorepo; see `07-production/repository-organization.md` | Director |
-| Q-0029 | Name of the reusable framework | Framework, trademark | Choose later; check trademarks; not "Yumina"-based | Later |
+| Q-0029 | Name of the reusable framework | Framework, trademark | Provisional: **UWE — Universal World Engine** (DIR-32). Trademark check before any public use | Later |
 | Q-0030 | Access for hosted experiments: the director's Yumina account and an iPhone | TE-01, TE-02, TE-03, TE-06, TE-07 | Director plays prepared test cards, or grants access | Before P0 |
 | Q-0031 | Can the life simulator's patterns (and possibly code) be reused in the framework? It is the director's own work without a licence file | Framework | Reuse patterns, re-implement genre-neutrally | Director |
 | Q-0032 | Licence of the framework if ever shared (proprietary, source-available, open) | Commercial | Keep proprietary until there is a reason to change (L-07) | Later |

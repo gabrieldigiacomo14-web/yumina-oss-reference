@@ -29,7 +29,7 @@ Every coined term is listed here the moment it is proposed. "Working" terms may 
 | "The First Year" | Production term | proposal | Prototype 2 (P2): seasonal simulation, professions, early institutions |
 | Technical Sandbox | Production term | proposal | Prototype 0 (P0): authoritative state, movement, time, inventory, persistence, environment rules, one exchange |
 | "The First Week" | Production term | proposal | Prototype 1 (P1): core loop in a small region with all three exchanges |
-| The framework | Technical term | working | The reusable, platform-free RPG simulation framework (name pending, Q-0029) |
+| UWE — Universal World Engine | Technical term | working (provisional name) | The reusable, platform-free RPG simulation framework |
 | Adapter | Technical term | proposal | The only layer that talks to a platform (Yumina, later standalone) |
 | Command pipeline | Technical term | proposal | Command → validate → resolve → commit → receipt → optional narration |
 | Receipt | Technical term | proposal | The committed record of an action's outcome, written before narration |

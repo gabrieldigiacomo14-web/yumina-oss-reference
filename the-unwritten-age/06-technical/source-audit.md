@@ -91,7 +91,8 @@ Yumina's own compiler bundled a card that imports pre-built ROT.js, XState, Yuka
 |---|---|
 | Session state is one JSON record per session; writes go through `PATCH /api/sessions/:id/state` with a row lock, merged per variable (`mergeGameStatePatch`) | S `server/src/routes/sessions.ts` |
 | **Every `/api/*` request body is capped at 5 MiB**, except saving the world definition itself (10 MiB) | S `server/src/middleware/request-body-limit.ts`, `shared/src/constants/limits.ts` |
-| `patchVariables` sends only the variables given, so the state can be split across several variables | D, consistent with S merge code |
+| `patchVariables` sends only the variables given, so the state can be split across several variables | S `app/src/features/chat/world-renderer.tsx` |
+| `setVariable` from card code: for the session owner, the save request carries **all** variables (`gameState`), coalesced | S `app/src/stores/chat.ts` |
 | Each AI reply (each swipe) stores the state **before** it ran (`generationState`) and a `stateSnapshot`; regenerate and swipe restore the pre-reply state and re-run | S `routes/messages.ts`, test `messages-state-isolation.test.ts` |
 | Revert and branch restore the message's `stateSnapshot` | D, S (type comment in `engine/src/types/index.ts`) |
 | `persist: "player"` values live in a separate per-player, per-card row, shared across all playthroughs; **if their JSON exceeds 64,000 characters the save silently stores nothing** | S `server/src/lib/player-state.ts` |
@@ -101,7 +102,7 @@ Yumina's own compiler bundled a card that imports pre-built ROT.js, XState, Yuka
 **Consequences for us:**
 
 1. Keep the run's mechanical state in ordinary session variables marked `aiAccess: "none"`, split by domain so a typical action patches a few small variables.
-2. Total state target: **≤ 1 MB**, with a hard ceiling below 5 MiB for any single save request. The life simulator's 13.9 MB state would not fit through one request on this server.
+2. Total state target: **≤ 1 MB** as an initial engineering target (not a design limit; revised from TE-02). Hard ceiling: 5 MiB per save request. Use `patchVariables`, never `setVariable`, for large state. The meaning of the life simulator's 13.9 MB figure is analysed in `save-state-architecture.md`.
 3. Because each reply stores a full state snapshot, narrated turns multiply storage. Narration should be *occasional*, not one per mechanical action.
 4. **`persist: "player"` is unsafe for the exchange ledger** (the director's concern was right): it survives reverts while the benefit does not, it is shared across all runs, and above 64,000 characters it is dropped silently. The ledger belongs in run state, so a revert restores both sides together.
 
