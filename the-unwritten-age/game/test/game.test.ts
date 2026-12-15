@@ -201,7 +201,7 @@ test("the market: prices follow stock, trades move them, and seasons show", asyn
   // At target cover every good costs its base price.
   for (const id of ["bread", "grain", "charcoal", "knife"]) assert.equal(price(w, id), GOOD[id].base, id);
   // Scarcity raises the price, plenty lowers it, within fixed bounds.
-  assert.ok(scarcity(GOOD.grain, 95000) > 3000);
+  assert.ok(scarcity(GOOD.grain, 95000) > 2000, "a quarter of the cover doubles barley (square-root answer, DEC-0041)");
   assert.equal(scarcity(GOOD.grain, 1), 6000);
   assert.equal(scarcity(GOOD.knife, 100000000), 250);
   // Buying at the stall costs the spread and takes stock; a village's worth of knives collapses the price.

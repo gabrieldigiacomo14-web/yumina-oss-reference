@@ -53,6 +53,8 @@ price   = base × clamp( (target cover / cover) ^ elasticity , 0.25 , 6 )
 - **Quality and condition** scale price; distinctive or stolen goods sell at a discount or not at all near home.
 - **Local markets within a region** (Hollin's sixth-day market, a village with no market) apply a spread and availability on top of the regional numbers: a village has no sword for sale at any price.
 
+- **Built so far in P1 (2026-12-15, DEC-0041):** stock-based prices for ten goods; a harvest made by each harvest day's weather; bread made in proportion to what barley allows; 48 households with savings, trade wages that follow the price of what they sell, bread at the day's price, and hunger when it cannot be paid for. Barley answers scarcity by the square root.
+
 ## 3. Production chains
 
 Goods come from somewhere and become something:

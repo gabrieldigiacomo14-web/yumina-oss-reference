@@ -40,7 +40,8 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
    - **What P1 still lacks, in the order to do it next** (each with tests, a sandbox check where it has a screen, and a decision record):
      1. ~~Combat beyond the sow~~: done as theft, witnesses and the stall keeper's reckoning (DEC-0039). Still open from it: a second species waits for a map with wood or heath (P2); onlookers do not yet join a brawl; a keeper's wounds vanish after the fight; at night nobody suspects anyone (suspicion is P2).
      2. ~~Sleep as the reset of the learning day~~: done (DEC-0040); fatigue in tenths weighed and not adopted.
-     3. Households producing and consuming through the market, so prices answer the town's own harvest and the fever's toll (`economy-and-professions.md` §2, `world-simulation.md` §2 steps 3–5).
+     3. ~~Households producing and consuming through the market~~: done as household books at the valley's prices, a weather-made harvest and bread that follows barley (DEC-0041).
+     3a. **Household formation** (balance, found while measuring DEC-0041): grown children marry out and found households, so the modelled households do not dwindle over decades; new households live off the map in the town until a house falls empty. Then a headless 50-year run over several worlds, with population, wealth bands and grain price as measured targets (`world-simulation.md` §6).
      4. The office holders of `civilizations-and-cultures.md` §10 (the reeve, the moot) as offices in `offices.ts`, with the moot hearing Mira's warning about the rising water as the first institutional decision.
      5. Light as a third principle and one store type (`magic.md` §8).
      6. False beliefs that experience corrects, and teaching as an activity (`knowledge-and-discovery.md`).

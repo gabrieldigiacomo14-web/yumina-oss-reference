@@ -97,6 +97,9 @@ export interface Household {
   k: number[];
   /** serials of members who are sick */
   s: number[];
+  /** savings in farthings, and whether it could not pay for its bread today (households.ts) */
+  $?: number;
+  hu?: boolean;
   /** next serial */
   n: number;
 }
@@ -242,8 +245,9 @@ export function feverSeason(day: number): boolean {
   return month >= 4 && month <= 8;
 }
 
-export function conditionsFor(wealth: number, day: number, wx: Weather, breadScarcity: number, healer: boolean): Conditions {
-  return { fever: feverSeason(day), cold: wealth === 0 && (wx.kind === "frost" || wx.kind === "snow"), hungry: wealth <= 1 && breadScarcity >= 2000, healer };
+export function conditionsFor(wealth: number, day: number, wx: Weather, breadScarcity: number, healer: boolean, couldNotEat?: boolean): Conditions {
+  // A household that keeps a ledger is hungry when it could not pay for its bread; the crowd, when bread is dear and it is poor.
+  return { fever: feverSeason(day), cold: wealth === 0 && (wx.kind === "frost" || wx.kind === "snow"), hungry: couldNotEat ?? (wealth <= 1 && breadScarcity >= 2000), healer };
 }
 
 /** Expected count out of n at a rate per 100,000, with the fraction settled by one keyed draw. */
@@ -260,7 +264,7 @@ function note(c: Community, day: number, text: string): void {
 /** One day of births, sickness, recovery and death for every household and for the crowd. */
 export function healthDay(w: World, c: Community, day: number, breadScarcity: number, healer: boolean): void {
   for (const h of c.hh) {
-    const cond = conditionsFor(h.w, day, c.wx, breadScarcity, healer);
+    const cond = conditionsFor(h.w, day, c.wx, breadScarcity, healer, h.hu);
     for (let i = h.m.length - 1; i >= 0; i--) {
       const serial = h.k[i];
       const band = bandOf(h.pe, day - h.m[i]);

@@ -28,6 +28,7 @@ import { canFight, harm, testResolve } from "./combat.ts";
 import { folkOf } from "./folk.ts";
 import { fillOpenOffices, holderOf, newOffices, officeOf, succession } from "./offices.ts";
 import { installTheft, refusal } from "./theft.ts";
+import { householdsDay } from "./households.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
@@ -665,6 +666,7 @@ export function createGame(): Game {
     }
     const wise = holderOf(w, "healer");
     const healer = !!wise && !wise.sick;
+    householdsDay(w, r, com, day);
     healthDay(w, com, day, scarcity(GOOD.bread, r.stock.bread), healer);
     // The player is as mortal as anyone (DEC-0019 rule 1): the same rates, the same conditions.
     const p = player(w);

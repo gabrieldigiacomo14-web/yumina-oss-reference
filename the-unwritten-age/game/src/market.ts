@@ -42,7 +42,7 @@ const all = (n: number): number[] => new Array(12).fill(n);
 // The middle Sallow Vale, about 21,000 people. Placeholder quantities.
 export const GOODS: Good[] = [
   { id: "bread", name: "small loaf", unit: "loaf", base: 2, cover: 3, steep: 4, make: all(21000), use: 21000, stock: 63000, food: [30, 1] },
-  { id: "grain", name: "barley", unit: "bushel", base: 20, cover: 230, steep: 2, make: [0, 0, 0, 0, 0, 14000, 7000, 0, 0, 0, 0, 0], use: 1750, stock: 402500 },
+  { id: "grain", name: "barley", unit: "bushel", base: 20, cover: 230, steep: 1, make: [0, 0, 0, 0, 0, 14000, 7000, 0, 0, 0, 0, 0], use: 1750, stock: 402500 },
   { id: "ale", name: "small ale", unit: "quart", base: 1, cover: 10, steep: 2, make: all(30000), use: 30000, stock: 300000, food: [5, 3] },
   { id: "eel", name: "smoked eel", unit: "eel", base: 3, cover: 60, steep: 2, make: [200, 200, 300, 400, 400, 500, 1500, 2500, 800, 300, 200, 200], use: 620, stock: 30000, food: [35, 4] },
   { id: "cheese", name: "hard cheese", unit: "wedge", base: 4, cover: 90, steep: 2, make: [300, 900, 1200, 1200, 1100, 900, 700, 400, 200, 100, 100, 200], use: 610, stock: 40000, food: [25, 3] },
@@ -107,14 +107,28 @@ export function quote(w: World, id: string, day: number): { buy: number; sell: n
   return { buy: Math.max(1, Math.ceil((p * (100 + spread)) / 100)), sell: Math.floor((p * (100 - spread)) / 100) };
 }
 
+/** The share of a harvest day's grain the weather allows, in percent: lodged by storms, sprouting in the rain. Averages about 102 over a summer. */
+export const HARVEST: Record<string, number> = { clear: 125, cloud: 110, fog: 95, rain: 70, storm: 30, snow: 0, frost: 60 };
+
+/** How much of the usual bread the bakers can make, in percent, when barley is dear: they buy what they can afford. */
+export function bakingPct(grainScarcity: number): number {
+  return grainScarcity <= 1500 ? 100 : Math.max(60, Math.floor(150000 / grainScarcity));
+}
+
 /** One day of making and using, in the daily regional event. Order of goods does not matter. */
 export function marketDay(r: Region, day: number): void {
   const month = Math.floor((day % 360) / 30);
+  const sky = r.com?.wx.kind;
+  const bake = bakingPct(scarcity(GOOD.grain, r.stock.grain));
   for (const g of GOODS) {
+    let make = g.make[month];
+    // The harvest is the weather's (world-simulation.md §2 step 3); bread is the barley's.
+    if (g.id === "grain" && make > 0 && sky) make = Math.floor((make * HARVEST[sky]) / 100);
+    if (g.id === "bread") make = Math.floor((make * bake) / 100);
     // When a good is scarce people use less of it; when it is plentiful, a little more.
     const m = scarcity(g, r.stock[g.id]);
     const use = m > 2000 ? Math.floor((g.use * 70) / 100) : m > 1300 ? Math.floor((g.use * 85) / 100) : g.use;
-    r.stock[g.id] = Math.max(0, r.stock[g.id] + g.make[month] - use);
+    r.stock[g.id] = Math.max(0, r.stock[g.id] + make - use);
   }
   r.day = day;
 }
