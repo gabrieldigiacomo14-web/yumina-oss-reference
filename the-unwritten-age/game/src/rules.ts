@@ -445,6 +445,6 @@ export function newWorld(seed: number): World {
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);
   });
   schedule(w, START_TICK + MINUTE, "regen", "world");
-  say(w, "Dawn over Hollin, the 1st of the first month, 812 UA. Mist stands on the Greyfen. You have five coppers, a pinch of tinder, and a little skill with warmth.");
+  say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, a pinch of tinder, and a little skill with warmth.");
   return w;
 }

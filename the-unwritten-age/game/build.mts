@@ -83,6 +83,8 @@ if (process.argv[1] && process.argv[1].endsWith("build.mts")) {
   mkdirSync("dist", { recursive: true });
   const text = JSON.stringify(card, null, 1);
   writeFileSync("dist/the-unwritten-age-p0.card.json", text);
+  mkdirSync("../07-production/hosted-tests", { recursive: true });
+  writeFileSync("../07-production/hosted-tests/the-unwritten-age-p0.card.json", text); // the copy the director imports
   const files = card.rootComponent.files;
   console.log(`card written: dist/the-unwritten-age-p0.card.json  ${Math.round(text.length / 1024)} KB (limit 10 MiB)`);
   console.log(`interface files: ${Object.keys(files).length}, source ${Math.round(cardBytes(files) / 1024)} KB`);

@@ -18,7 +18,8 @@ const VIEW_H = 13;
 const LIVE_SPEED = 12; // game seconds per real second while walking
 const FAST_SPEED = 900; // while working or resting
 const SAVE_EVERY_MS = 4000;
-const MONTHS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth", "Eleventh", "Twelfth"];
+// Varran month names (03-world/world-bible.md §3).
+const MONTHS = ["Icebreak", "Seedfall", "Fenbloom", "Longlight", "Haying", "Sheaf", "Windfall", "Mast", "Smoke", "Rime", "Deepnight", "Hollow"];
 
 const S: Record<string, any> = {
   root: { display: "flex", flexDirection: "column", height: "100vh", maxWidth: 560, margin: "0 auto", background: "#14161a", color: "#e6e1d6", fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 14, userSelect: "none", WebkitUserSelect: "none" },
@@ -85,7 +86,7 @@ export default function App() {
     s.sent.add(s.w.core.done);
     const p = player(s.w);
     const c = calendar(s.w.core.now, START_YEAR);
-    vars[AI_VIEW_VAR] = `It is ${hhmm(s.w.core.now)} on day ${c.day} of the ${MONTHS[c.month - 1]} month, ${c.year} UA, at the east edge of Hollin by the Greyfen. Recent events: ` + s.w.log.filter((e: any) => e.k === "say").slice(-4).map((e: any) => e.d).join(" ");
+    vars[AI_VIEW_VAR] = `It is ${hhmm(s.w.core.now)} on day ${c.day} of ${MONTHS[c.month - 1]}, ${c.year} UA, at the east edge of Hollin by the Greyfen. Recent events: ` + s.w.log.filter((e: any) => e.k === "say").slice(-4).map((e: any) => e.d).join(" ");
     Promise.resolve(s.api.patchVariables(vars)).catch(() => {
       s.last = {}; // send everything again next time
     });
