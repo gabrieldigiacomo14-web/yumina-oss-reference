@@ -96,7 +96,7 @@ Yumina's own compiler bundled a card that imports pre-built ROT.js, XState, Yuka
 | Each AI reply (each swipe) stores the state **before** it ran (`generationState`) and a `stateSnapshot`; regenerate and swipe restore the pre-reply state and re-run | S `routes/messages.ts`, test `messages-state-isolation.test.ts` |
 | Revert and branch restore the message's `stateSnapshot` | D, S (type comment in `engine/src/types/index.ts`) |
 | `persist: "player"` values live in a separate per-player, per-card row, shared across all playthroughs; **if their JSON exceeds 64,000 characters the save silently stores nothing** | S `server/src/lib/player-state.ts` |
-| A world definition (card, including code) is capped at 10 MiB per save | S |
+| A world definition (card, including code) is capped at 10 MiB per save. This is the editor's save of the card, not a game-state save; game-state saves fall under the 5 MiB cap. Exact scope table: `07-production/session-1/group-a-review.md`, Part 3 | S |
 | Prompt rendering replaces any single string over 20,000 characters and any variable over 50,000 characters | S (reported by Game Foundry's audit of an earlier commit; not re-checked here) |
 
 **Consequences for us:**

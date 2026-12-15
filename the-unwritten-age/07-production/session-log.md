@@ -18,3 +18,11 @@
 - Added: reference register; save-state architecture (six kinds of data; Living Earth 13.9 MB figure verified); clarifications to ADR-0002/0003/0005, licensing wording, rendering status; experiment TE-10.
 - Finding: Yumina's `setVariable` sends the whole variable set in each save request; `patchVariables` sends only what is given (source).
 - Session 1 Group A prepared in `07-production/session-1/group-a-product-frame.md`; Part 1 (A1, A2) presented to the director. No decisions yet.
+
+## Session 1 (continued) — 2026-12-15 — Group A decided in part; Group B prepared
+- Input: the director's Group A decisions and request for critical review.
+- Recorded: DEC-0001 (four-layer world authorship), DEC-0002 (mixed-control interactive RPG direction; time and movement architecture open), DEC-0003 (tone), DEC-0004 (saving principles). A5 childhood remains open (Q-0005).
+- Review: `session-1/group-a-review.md`. Proposed, not adopted: Q-0033 to Q-0035 (authored-entity protection, redundant routes to truths, state-generated lore); Q-0036 to Q-0038 added.
+- Verified (S): 5 MiB covers every /api request body including game-state saves; 10 MiB covers only creating or saving the card in the editor. The A1 wording was corrected.
+- Evidence (S): STGAAB's live movement on one time-unit clock with debounced saves. Live movement plus deterministic simulation judged plausible on hosted Yumina (I); TE-11 proposed, not run.
+- Group B prepared: `session-1/group-b-time-and-resolution.md` (B1 to B8).

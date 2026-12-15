@@ -8,7 +8,7 @@ depends_on: [VIS-ASSESS, TEC-ARCH, TEC-CAPS, TEC-SAVE]
 
 # Session 1 brief — The Rules of the Rules
 
-> Session 1 has started (2026-12-15). Group A is worked out in full in [`session-1/group-a-product-frame.md`](session-1/group-a-product-frame.md); that document supersedes Group A below. A2 now recommends direct control on local maps in step time, per the director's requirement for substantially interactive play.
+> Session 1 has started (2026-12-15). Group A: proposal in [`session-1/group-a-product-frame.md`](session-1/group-a-product-frame.md), director's refinements and critical review in [`session-1/group-a-review.md`](session-1/group-a-review.md), decisions DEC-0001 to DEC-0004 (A5 open). Group B is worked out in [`session-1/group-b-time-and-resolution.md`](session-1/group-b-time-and-resolution.md), which supersedes the Group A and B sections below.
 
 For the director's review. Decisions come in four groups. For each decision: options, effects, and a recommendation. **Nothing is canon until approved and logged in the decision log.** Approve, revise or reject each item; groups can be taken one at a time.
 

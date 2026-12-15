@@ -21,7 +21,7 @@ Evidence codes: **D** documented · **S** source-verified · **R** run by us out
 | Typed variables (number, string, boolean, JSON) | Yes; JSON supports nested updates | D S | — |
 | Hide state from the AI / stop AI writes | `aiAccess: "none"` / `"read"` | D S | TE-03 |
 | Partial state saves | `patchVariables` sends only the variables given; **`setVariable` sends the whole variable set each time** (owner); the server merges per variable under a row lock | D S | TE-02 |
-| Size of one save request | **5 MiB** hard cap on any `/api` request | S | TE-02 |
+| Size of one save request | **5 MiB** hard cap on the body of every `/api` request except world create/save, including game-state saves (`PATCH /api/sessions/:id/state`) | S | TE-02 |
 | Total session state size | No explicit cap found beyond the request cap | S (absence) | TE-02 |
 | Per-variable size | No cap; prompt rendering truncates large AI-visible values | S | — |
 | Atomic multi-variable save | One `patchVariables` call is one request under one row lock | S | TE-02 |
@@ -30,7 +30,7 @@ Evidence codes: **D** documented · **S** source-verified · **R** run by us out
 | Named checkpoints | Yes | D | TE-03 |
 | Values that survive revert (`persist: "player"`) | Yes, but per player and card (all runs share it), **silently not saved above 64,000 characters** | D S | Only if needed |
 | Block undo/revert from card code | **No mechanism found** | — | — |
-| World (card) size | 10 MiB per save | S | TE-01 |
+| World (card) size | 10 MiB request body for creating or saving the card in the editor (`POST /api/worlds`, `PATCH /api/worlds/:id`); includes interface code and bundled libraries, not uploaded assets | S | TE-01 |
 | Card key-value storage | `api.storage` strings, world-scoped | D | — |
 | `localStorage` in sandbox | Blocked | R | — |
 

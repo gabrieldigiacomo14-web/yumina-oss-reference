@@ -1,13 +1,15 @@
 ---
 id: PRD-S1-A
 title: Session 1, Group A — Product Frame
-status: proposal (awaiting the director's decisions)
+status: decided in part — see group-a-review.md and DEC-0001 to DEC-0004
 version: 0.1
 date: 2026-12-15
 depends_on: [PRD-S1, TEC-SAVESTATE, TEC-SAVE, GOV-REFS]
 ---
 
 # Session 1, Group A — Product Frame
+
+> **Outcome (2026-12-15):** the director refined these proposals. A1, A3 and A4 were approved with refinements, A2 as a direction only, and A5 remains open. The critical review and exact decisions are in [`group-a-review.md`](group-a-review.md) and the decision log. This document is kept as the original proposal.
 
 Five decisions, presented in two parts:
 
@@ -50,7 +52,7 @@ You hear in a tavern that there is a sealed ruin under a marsh called the Greyfe
 
 ### Technical implications
 
-- In **b**, generated detail is not stored as huge text inside the card. It is stored as *seed + generator version*, and rebuilt on load (save-state type 2). This keeps the card under Yumina's 10 MiB card limit and saves small.
+- In **b**, generated detail is not stored as huge text inside the card. It is stored as *seed + generator version*, and rebuilt on load (save-state type 2). This keeps saves small: every save of game state is capped at 5 MiB per request (1 MB working target), and the card itself does not need to ship pre-generated detail (the card has its own 10 MiB save limit). *Corrected 2026-12-15; see group-a-review.md, Part 3.*
 - **d** uses the same machinery with a per-playthrough seed for the designated layers.
 - **c** is the most demanding: generators must produce good history, cultures and geography at play time on a phone.
 - References to consult when the generators are designed: Fantasy-Map-Generator and mapgen4 (geography), Caves of Qud's approach (history), Living Earth's cohort promotion (people).

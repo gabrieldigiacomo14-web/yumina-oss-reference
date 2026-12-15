@@ -83,4 +83,33 @@ Working direction, subject to validation. Implementation details, numbers, indiv
 
 ## Decisions
 
-None yet. The first entries are expected from Design Session 1.
+Each entry is approved by the director. "Notes" record limits on what was approved; proposed amendments stay in the open-questions register until approved.
+
+### DEC-0001 — World authorship: four layers (Session 1, A1, 2026-12-15)
+- **Decision:** Layered canon with designated variation, organized in four layers:
+  1. **Fundamental canon:** laws of reality, metaphysics, magic, cosmology and other objective truths.
+  2. **Established world:** continents, major civilizations, races, historical events, foundational lore.
+  3. **Variable world content:** selected minor NPCs, resource distributions, creature populations, dungeon interiors and local circumstances, generated within established rules.
+  4. **Emergent history:** political, economic, ecological, institutional and personal developments that arise during each playthrough through interacting simulation systems.
+- **Principle:** "The world's past is established. Its future remains unwritten." Different players may experience different wars, discoveries, political developments, institutional growth and historical events.
+- **Notes:** the content of layers 1 and 2 (what mana is, what futures are, why the age is unwritten) is not decided. Proposed follow-ups Q-0033 to Q-0035 are not adopted. Review: `07-production/session-1/group-a-review.md`.
+- **Supersedes:** Q-0001.
+
+### DEC-0002 — Player interaction: mixed-control interactive RPG (Session 1, A2, 2026-12-15)
+- **Decision (direction):** direct character control and visual exploration in local environments; regional and world-map travel; structured gameplay actions; optional free-text interaction; AI dialogue where appropriate; specialized interfaces for combat, magic, inventory, progression, research and institutional management. The game must feel like an interactive RPG, not a chatbot or a management interface.
+- **Explicitly not decided:** step-by-step movement, turn-based combat, fixed time slots, and the movement and combat architecture. All systems use one common game clock; activities have durations; time slots may serve schedules. These are investigated in Group B.
+- **Supersedes:** Q-0024 (direction); Q-0002 and Q-0003 remain open.
+
+### DEC-0003 — Tone (Session 1, A3, 2026-12-15)
+- **Decision:** serious, immersive, mature high fantasy, without requiring explicit sexual content or gratuitous violence. The world supports war, political intrigue, religion, philosophy, moral conflict, suffering, relationships, family life, friendship, exploration, celebration and peaceful accomplishment, with emotional and cultural variety rather than relentless darkness.
+- **Notes:** platform content restrictions are verified separately (Q-0037).
+- **Supersedes:** Q-0013.
+
+### DEC-0004 — Saving and reloading (Session 1, A4, 2026-12-15)
+- **Decision:** ordinary saving and reloading are allowed. Benefits and consequences are always restored together. Repeating an identical action from an identical game state should generally produce a reproducible outcome through controlled randomness; changing preparation, approach, equipment or other relevant circumstances may produce a different result. An optional honour or Ironman mode may be investigated later. No unnecessary restrictions on ordinary single-player saving.
+- **Notes:** what counts as "identical", the waiting and irrelevant-change exploits, and AI-judged outcomes are treated in Group B (B5, B6). No anti-reload restriction is built.
+- **Supersedes:** Q-0012.
+
+### Not decided in Group A
+- **A5, childhood:** open by the director's decision (Q-0005).
+
