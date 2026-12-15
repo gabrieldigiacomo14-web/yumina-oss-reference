@@ -3,7 +3,7 @@ id: TEC-AUDIT
 title: Yumina source-code audit
 status: proposal
 version: 0.1
-audited_commit: c160fed9a12433ab4e33e2596f127b61156aa42b
+audited_commit: a302f566e7a75c54838a210b218f6a42cbe145f7
 yumina_version: 0.0.89.0
 date: 2026-12-15
 affects: [TEC-ARCH, TEC-CAPS, TEC-YUMINA]
@@ -11,7 +11,7 @@ affects: [TEC-ARCH, TEC-CAPS, TEC-YUMINA]
 
 # Yumina source-code audit
 
-Audit of `gabrieldigiacomo14-web/yumina-oss-reference` at commit `c160fed` (Yumina 0.0.89.0). No upstream file was changed.
+Audit of `gabrieldigiacomo14-web/yumina-oss-reference` at upstream commit `a302f56` (Yumina 0.0.89.0; the Yumina packages are identical on this branch, which only adds the design folder). No upstream file was changed.
 
 ## Evidence levels
 
