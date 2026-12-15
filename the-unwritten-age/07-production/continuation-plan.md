@@ -60,7 +60,7 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
 P2's systems list is done (DEC-0049 to DEC-0058). What `01-vision/initial-assessment.md` §8.3 and `core-loop.md` still ask of the First Year slice, in the order to build it, each with tests, a sandbox check where it has a screen, and a decision record:
 
 1. ~~A workshop of the player's own~~ (DEC-0059). Next in it: one hired hand (wages, skill, a relationship), owning rather than leasing, selling other made pieces.
-2. **The season loop**: festivals on fixed days (the Wool Fair Dorn's goal names), a bad-harvest year as the one dated regional event the slice asks for, and how a season leap is offered to the player.
+2. **The season loop**: ~~festivals on fixed days~~ (DEC-0060). Still open: how a season leap is offered to the player; a bad harvest already emerges from the weather (DEC-0041) and needs only to be made visible as the slice's dated regional event.
 3. **More opponents**: a second species on a map with wood or heath (a forest is in the slice's place list), a human opponent who is not a brawler (a thief at night), talking or slipping past.
 4. **A start of life**: the short prologue and quick-start questions that set origin and early traits (Q-0005).
 5. **The AI narrator and one or two checked judges** (persuasion, intent): needs hosted Yumina (TE-03, TE-06); prepare the card side and test cards, record the limit.

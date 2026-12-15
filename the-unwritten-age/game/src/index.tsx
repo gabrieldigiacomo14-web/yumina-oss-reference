@@ -23,6 +23,7 @@ import { changerCut, FARE, neighbour, PORT_SPREAD, trade, TRADED } from "./trade
 import { LEVY } from "./moot.ts";
 import { PORT_MAP, portHolder } from "./port.ts";
 import { FIT_COST, FIT_HOURS, LEAVE, SHOP_ANVIL, SHOP_RENT } from "./shop.ts";
+import { FAIR_HOURS, FAIR_PRIZE, festivalOn } from "./festivals.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -625,6 +626,11 @@ export default function App() {
         if (stageOf(p, "hist.terms") >= 2) acts.push(btn("Go out to the drowned hall: the door (pour a full store)", () => exec({ type: "hall", way: "door" }), "hall-door"));
         acts.push(btn("Go out to the drowned hall: another way in", () => exec({ type: "hall", way: "side" }), "hall-side"));
       }
+      // The smiths' table at the Wool Fair (DEC-0060).
+      const fest = festivalOn(Math.floor(w.core.now / 864000));
+      const hourNow = Math.floor((w.core.now % 864000) / 36000);
+      if (fest?.id === "wool-fair" && hourNow >= FAIR_HOURS[0] && hourNow < FAIR_HOURS[1] && p.shownDay !== Math.floor(w.core.now / 864000) && p.map === MAP_ID && Math.abs(p.x - 9) <= 4 && Math.abs(p.y - 13) <= 4)
+        for (const it of p.items.filter((i: any) => i.maker === "you" && i.id !== p.wield && !p.worn.includes(i.id))) acts.push(btn(`Show your ${QUALITY[it.q]} ${FORMS[it.form].name} at the smiths' table (prize ${money(FAIR_PRIZE)})`, () => exec({ type: "show-piece", item: it.id }), "show" + it.id));
       if (onQuay) {
         const hour = Math.floor((w.core.now % 864000) / 36000);
         if (besideEnt(w.ents["p-mooring"], 2)) acts.push(hour >= 6 && hour < 14 ? btn("Take a barge home to Hollin", () => exec({ type: "port", choice: "home" }), "qhome") : <span key="qnb" style={S.dim}>The Hollin barges go up between dawn and the early afternoon.</span>);

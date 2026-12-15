@@ -146,9 +146,12 @@ test("people keep their schedules, and a whole recorded day replays exactly", ()
   run(g, w, START_TICK + 3 * HOUR);
   issue({ type: "forage", x: 0, y: 0 });
   issue({ type: "go", actor: "player", x: 24, y: 9 });
-  run(g, w, START_TICK + 7 * HOUR);
+  run(g, w, START_TICK + 6 * HOUR);
   const mira = w.ents.mira as any;
-  assert.ok(Math.abs(mira.x - 20) <= 1 && Math.abs(mira.y - 8) <= 1, "Mira is on the road at midday");
+  // The first day is the Thaw-oath: at noon the town is on the green to hear the terms (DEC-0060).
+  assert.ok(Math.abs(mira.x - 9) <= 4 && Math.abs(mira.y - 13) <= 4, `Mira is on the green at the Thaw-oath: ${mira.x},${mira.y}`);
+  run(g, w, START_TICK + 7 * HOUR + 30 * 600);
+  assert.ok(Math.abs(mira.x - 31) <= 1 && Math.abs(mira.y - 12) <= 1, `and at her afternoon's work after it: ${mira.x},${mira.y}`);
   run(g, w, START_TICK + DAY);
   const again = newWorld(6);
   replay(createGame().engine, again, script, w.core.now);

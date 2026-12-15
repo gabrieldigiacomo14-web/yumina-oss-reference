@@ -22,6 +22,7 @@ import { hall, hallYear, newHall, sideWayBar } from "./sunkhall.ts";
 import { addPort, MOORING, PORT_MAP, PORT_TOWN, portDay, portHolder } from "./port.ts";
 import { FIT_COST, FIT_HOURS, fitted, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_RENT, shopWeek } from "./shop.ts";
 import type { Shop } from "./shop.ts";
+import { FAIR_HOURS, FAIR_PRIZE, festivalOn, judgesPrefer, rivalPiece } from "./festivals.ts";
 import { priceIn } from "./market.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
@@ -77,6 +78,9 @@ export interface Player extends Actor {
   unfinished?: Player["activity"];
   /** the workshop the player leases, if any (DEC-0059) */
   shop?: Shop | null;
+  /** the day the player last had their spirits lifted by a festival, and last showed at the smiths' table */
+  festDay?: number;
+  shownDay?: number;
   cold?: number;
   wet?: number;
   exposed?: number;
@@ -432,6 +436,10 @@ export function createGame(): Game {
     let [tx, ty] = sched[a.sick ? "night" : calendar(w.core.now).slot]; // the sick keep to their beds
     // Grown folk go to the green for the moot, from an hour before it sits until it rises (DEC-0047).
     const sits = region(w).com?.moot?.sits;
+    // On a fair day the town is at the green and the market through the fair's hours (DEC-0060).
+    const fest = festivalOn(Math.floor(w.core.now / DAY));
+    const hour = Math.floor((w.core.now % DAY) / HOUR);
+    if (fest && a.map === MAP_ID && !a.sick && !(a as any).office && (fest.brings ? hour >= FAIR_HOURS[0] && hour < FAIR_HOURS[1] : hour >= 11 && hour < 13) && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 6 * 360)) [tx, ty] = greenSpot(w, a.id as string);
     if (sits && a.map === MAP_ID && !a.sick && w.core.now >= sits - HOUR && w.core.now < sits + HOUR && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 14 * 360)) [tx, ty] = greenSpot(w, a.id as string);
     a.waiting = false;
     if (a.x === tx && a.y === ty) {
@@ -1241,6 +1249,36 @@ export function createGame(): Game {
     if (holderOf(w, "reeve")?.id === id) return GREEN_AT;
     return [GREEN_AT[0] - 3 + worldDraw(w, 7, "green", id), GREEN_AT[1] - 3 + worldDraw(w, 6, "green-y", id)];
   }
+  // The smiths' table at the Wool Fair (DEC-0060): a piece of one's own work against the smith's.
+  engine.command("show-piece", {
+    validate: (w, c) => {
+      const p = player(w);
+      const day = Math.floor(w.core.now / DAY);
+      const hour = Math.floor((w.core.now % DAY) / HOUR);
+      if (festivalOn(day)?.id !== "wool-fair" || hour < FAIR_HOURS[0] || hour >= FAIR_HOURS[1]) return "no-smiths-table-today";
+      if (!near(p, GREEN_AT[0], GREEN_AT[1], 4)) return "not-at-the-green";
+      if (p.shownDay === day) return "you-have-shown-a-piece";
+      const it = p.items.find((i) => i.id === c.item);
+      return !it || it.maker !== "you" ? "not-your-own-work" : free(w);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const day = Math.floor(w.core.now / DAY);
+      const it = p.items.find((i) => i.id === c.item)!;
+      const s = smith(w);
+      const rival = rivalPiece(w, day, !!s && !s.sick);
+      p.shownDay = day;
+      const by = s && !s.sick ? s.name : "a dealer from over the Kelders";
+      const won = it.q > rival || (it.q === rival && judgesPrefer(w, day));
+      say(w, `You set your ${QUALITY[it.q]} ${FORMS[it.form].name} on the smiths' table beside ${by}'s ${QUALITY[rival]} piece.`);
+      if (won) {
+        p.coins += FAIR_PRIZE;
+        say(w, `The judges turn both over, and give you the ribbon and ${money(FAIR_PRIZE)}. People who had not looked at you before look now.`);
+        for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && !e.dead && e.mem && near(e, GREEN_AT[0], GREEN_AT[1], 5)) deed(w, e, "good-piece", true);
+        region(w).com?.chron.push({ day, text: "A newcomer took the ribbon at the smiths' table at the Wool Fair." });
+      } else say(w, `The judges give the ribbon to ${by}. Someone tells you yours was not bad, for a beginner.`);
+    },
+  });
   /** Everyone idling is made to think again: the moot is gathering, or rising. */
   const rouse = (w: World) => {
     for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && !e.dead && (!e.act || e.act.k === "idle")) space.begin(w, e, "idle", 1 + worldDraw(w, 10 * MINUTE, "rouse", e.id, w.core.now));
@@ -1300,6 +1338,8 @@ export function createGame(): Game {
     const p = player(w);
     const tomorrow = weatherFor(w, r.id, day + 1, r.com.wx.kind);
     say(w, weatherLine(r.com.wx, tomorrow, (k) => stageOf(p, "sign." + k) >= 2));
+    const fest = festivalOn(day);
+    if (fest) say(w, fest.dawn);
     // Yesterday's sky, borne out by today's weather, is evidence. Twice seen, it is known.
     if (p.sign && p.sign.day === day - 1 && p.sign.kind === r.com.wx.kind) observe(w, p, "sign." + p.sign.kind, "d" + day, 2, "seen");
     const k = signFor(r.com.wx, tomorrow);
@@ -1328,6 +1368,12 @@ export function createGame(): Game {
     const econ = valeEconomy(com0 ? headPct(com0) : 100);
     region(w).us = econ.us;
     region(w).mk = makeWith(econ.mk, region(w) as any);
+    const fest = festivalOn(day);
+    if (fest?.brings) {
+      for (const [good, n] of Object.entries(fest.brings)) region(w).stock[good] = (region(w).stock[good] ?? 0) + n;
+      region(w).purse += fest.purse ?? 0;
+    }
+    if (fest) region(w).com?.chron.push({ day, text: `${fest.name[0].toUpperCase()}${fest.name.slice(1)} was kept in Hollin.` });
     marketDay(region(w), day);
     // The neighbours, the barges and the news they bring (DEC-0049).
     tradeDay(w, day, (text) => region(w).com?.chron.push({ day, text }));
@@ -1921,6 +1967,17 @@ export function createGame(): Game {
     }
     if (began === "hungry") say(w, "You are hungry.");
     if (began === "starving") say(w, "You are weak with hunger. You must eat.");
+    // Being among the town on a festival day lifts the spirits, once (DEC-0060).
+    if (index % 60 === 0 && p.pending !== "dead") {
+      const day = Math.floor(w.core.now / DAY);
+      const fest = festivalOn(day);
+      const hour = Math.floor((w.core.now % DAY) / HOUR);
+      if (fest && p.festDay !== day && hour >= 10 && hour < 20 && near(p, GREEN_AT[0], GREEN_AT[1], 5)) {
+        p.festDay = day;
+        p.spirits = Math.min(100, p.spirits + 10);
+        say(w, `You spend a while in the crowd for ${fest.name}. It does you good.`);
+      }
+    }
     if (index % 1440 === 0) pruneAttempts(w, (k) => (k.includes("|forage|") ? HOUR : k.includes("|patch|") ? DAY : 0));
   });
 

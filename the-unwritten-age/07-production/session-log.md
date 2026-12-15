@@ -69,3 +69,4 @@
 - 2026-12-15: the first two-hundred-year headless stability run (DEC-0056) found four rule defects (folk never renewed, the reeve left vacant, no carrying capacity, households drifting to none) and fixed each by a rule. 109 game tests pass; eleven sandbox checks pass (Chromium only). Card 407 KB.
 - 2026-12-15: Sallowmouth's quay as a walkable map with seven mortal people who keep its work (DEC-0057); the hosted test pack refreshed. 113 game tests pass; twelve sandbox checks pass (Chromium only). Card 423 KB.
 - 2026-12-15: the Pool's recovery and Oshen kin from the lower river (DEC-0058); a workshop of the player's own in the tollhouse back room (DEC-0059). 119 game tests pass; thirteen sandbox checks pass (Chromium only). Card 437 KB.
+- 2026-12-15: Hollin's six festivals, with fairs, the green and the smiths' table (DEC-0060). 122 game tests pass; thirteen sandbox checks pass (Chromium only).
