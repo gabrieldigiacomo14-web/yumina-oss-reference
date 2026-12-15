@@ -2,9 +2,9 @@
 
 **Why this exists.** Everything so far was tested in this development container: in Node, and in a headless Chromium browser using the same security rules as Yumina's card sandbox. That is **not** hosted Yumina and **not** an iPhone. Four questions can only be answered with your Yumina account and your phone. None of them blocks current work; the answers decide how large and how fast the real game may be.
 
-**The file to use:** `the-unwritten-age-p0.card.json` in this folder (about 150 KB). It is prototype P0 with the first P1 additions (hunger and eating, the learning rules, a market stall at the crossroads whose prices follow stock): the edge of Hollin. It passes Yumina's card schema from this repository's source. `p0.png` shows what it should look like.
+**The file to use:** `the-unwritten-age-p0.card.json` in this folder (about 410 KB, refreshed 2026-12-15 at DEC-0056). It holds everything built so far: the edge of Hollin and Withy End with about 25 townsfolk who keep their own days, the market stall, Dorn's forge, the moot on the green, coin in copper, silver and gold, barge passage to Sallowmouth and Ansel's Weir, books and teachers, and the first mystery (the Sunk Hall). It passes Yumina's card schema from this repository's source, and eleven checks in a headless Chromium browser with the card sandbox's security rules. That is still **not** hosted Yumina and **not** an iPhone. `p0.png` shows what the first screen should look like on a phone-sized window.
 
-Total time: about 20 minutes. Write short answers under each test (or just tell the next session what you saw).
+Total time: about 30 minutes. Write short answers under each test (or just tell the next session what you saw).
 
 ## Test 1 — Does the card import and start? (TE-01)
 
@@ -36,11 +36,25 @@ Total time: about 20 minutes. Write short answers under each test (or just tell 
 2. Tap around the map for a minute. Use Ember Hand next to the fire pit after **Lay tinder**.
 3. **Report:** is movement smooth or jerky? Are the buttons large enough to hit? Does anything fall off the screen edge? Did the page ever reload by itself? Does the game continue correctly after you switch to another app and return?
 
+## Test 5 — A long jump of the clock (TE-12, new)
+
+1. Walk to the landing at the west edge of the map (the jetty where the river meets the lane) early on a day a barge is in. **News** from anyone says when one is due.
+2. Choose **Take passage with the down-barges** (they go to Sallowmouth); the fare is shown on the button.
+3. **Expected:** the screen says you are aboard, the clock runs forward several days within a few seconds, and a port panel opens at Sallowmouth with buy, sell and **Home**. Choose **Home**; you arrive back at the landing days later.
+4. **Report:** how many seconds did each crossing take on the computer, and on the iPhone? Did the screen freeze, go blank, or show any warning while the clock ran forward?
+
+## Test 6 — Save size after an hour (TE-02, new)
+
+1. After about an hour of play (any mix of walking, working, resting, a barge trip), open Yumina's session or variable view if it shows sizes, or export the session if it offers that.
+2. **Report:** the size shown for the saved state, if Yumina shows one, and whether saving ever became slow or failed. The design budget is 5 MiB for saved state; the game's own count after two hundred simulated years is under 70 KB.
+
 ## A warning for testers
 
 New since the first build: your clothes and knife are listed on the **Sheet**, where they can be put on, taken off or put away. The first night is cold in a shirt and hose (the top line shows **Cold**); a cloak from the stall, a fire, a roof, or your cot answers it. The map now runs south to East Lane and Withy End, with about 25 townsfolk who keep their own days; tap one next to you to talk. Each dawn the log tells the day's weather; rain soaks you in the open. Anyone can be asked for **News**. **Compose a working** lets you put together heat, cold or water by touch, thrown, or spread wide; if it would cost more mana than you hold, the screen says exactly what overdrawing would take from you before you choose. The **Journal** button lists what your character knows and how they came to know it. At the forge, **Make or mend** opens Dorn's second anvil once he knows you (work a shift or talk to him first).
 
 In the reeds at the south-east corner of the map a boar sow guards her young. The game warns you once when you come near ("the mud here is torn up…"). If you go on, she charges, and with the starting knife and no armour the fight usually ends in a grave wound. This is intended. To try the fight panel on purpose: walk in, choose **Guard**, then **Back away** until clear, then press **Bind your wounds**.
+
+New since the last refresh: money is counted in copper, silver and gold (100 cp to the silver, 100 sp to the gold). The moot sits on the green on market days when someone has put the drain before it; stand near and you may speak. A barge from the landing takes you to the river towns. Some people will teach for a fee, and some things you are told are wrong until you see otherwise. Digging at the Sunk Hall where anyone can see it is against the Charter, and the town remembers.
 
 ## If something fails
 

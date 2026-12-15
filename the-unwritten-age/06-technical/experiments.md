@@ -25,6 +25,8 @@ The smallest set of tests that would confirm or overturn the architecture. Each 
 | **TE-11** | Can live movement run on a fixed-step deterministic clock inside the sandbox? | A minimal grid with one walker and 20 NPCs on a fixed-step tick (integer time), interpolated drawing, speeds 0×/1×/10×/1000×; record input, replay it, compare state hashes; measure save traffic with `patchVariables` at 1, 4 and 10 s | Replays identical; tick cost under 2 ms for the scene; no frame-rate dependence; save traffic acceptable on mobile | Group B (B2, B3); DEC-0002 | Local Chromium first; hosted and iPhone separately (never reported as hosted) |
 | **TE-09** | Can a revert-detecting ledger work without breaking consistency? (only if Ironman mode is wanted) | Monotonic commit counter in run state plus a small per-run marker in `persist: "player"`; revert and observe | Revert is *detected*; no benefit/cost split | Optional Ironman | Hosted, later |
 
+| **TE-12** | Does a jump of several game days (a barge crossing) run smoothly on hosted Yumina and an iPhone? | Take passage in the current card and time the crossing | The crossing completes in a few seconds with no freeze, blank screen or warning | Travel, catch-up (TE-05) | Prepared in `07-production/hosted-tests/README.md` Test 5; needs the director |
+
 **TE-11 was run on 2026-12-15 (local only): passed.** Results and limits: `experiments/te-11-live-clock/README.md`. The engine uses an event-scheduled clock instead of the fixed step the row describes (DEC-0005).
 
 **Order:** TE-04 and TE-08 can run now in this container. TE-01, TE-02, TE-03 need the director's hosted Yumina account (or the director playing a test card I prepare). TE-07 needs a physical iPhone.
