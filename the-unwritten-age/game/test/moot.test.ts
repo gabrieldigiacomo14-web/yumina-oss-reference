@@ -76,3 +76,21 @@ test("with nobody there, the moot sits and decides without the player", () => {
   assert.ok(c.moot!.last && c.moot!.last.day === 5);
   assert.equal(player(w).pending ?? null, null);
 });
+
+test("the town walks to the green for the moot and goes home after it rises", () => {
+  const g = createGame();
+  const w = newWorld(6);
+  const p = player(w) as any;
+  const greenCount = () => Object.values(w.ents).filter((e: any) => e.kind === "npc" && !e.dead && Math.max(Math.abs(e.x - 9), Math.abs(e.y - 13)) <= 3).length;
+  advanceExactly(g.engine, w, 5 * DAY + 10 * HOUR);
+  const before = greenCount();
+  advanceExactly(g.engine, w, 5 * DAY + 11 * HOUR + 50 * 600);
+  const during = greenCount();
+  const grown = Object.values(w.ents).filter((e: any) => e.kind === "npc" && !e.dead && !e.sick && (e.born === undefined || 5 - e.born >= 14 * 360)).length;
+  assert.ok(during >= Math.max(before + 3, Math.floor(grown / 2)), `gathered: ${before} before, ${during} of ${grown} grown folk at the sitting`);
+  assert.ok(region(w).com!.moot!.sits, "the moot is sitting");
+  advanceExactly(g.engine, w, 5 * DAY + 15 * HOUR);
+  p.pending = null;
+  assert.equal(region(w).com!.moot!.sits ?? null, null);
+  assert.ok(greenCount() < during, `dispersed: ${greenCount()} left on the green`);
+});

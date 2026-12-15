@@ -30,6 +30,8 @@ export interface Moot {
   /** when the matter may be raised again after the moot refused it */
   again: number;
   last: { day: number; passed: boolean; for: number; against: number } | null;
+  /** when the moot next sits, while folk are gathering for it (DEC-0047) */
+  sits?: number | null;
 }
 
 /** Rain into the basin in a day, in tenths of a millimetre. A clear summer day takes some back. */

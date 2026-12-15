@@ -140,6 +140,32 @@ export function installTheft(engine: Engine, space: Space, o: { player: (w: Worl
     if (cheb(p, k) <= 2 && p.map === k.map) reckon(w, k, ctx);
   }
 
+  /**
+   * Onlookers in a brawl (DEC-0047). Before each of the keeper's blows, every grown person within
+   * four tiles may step in: the keeper's own household to seize the thief, anyone else to part
+   * the two. More likely once blood is drawn, and for the merciful and the bold; a friend of the
+   * player is readier to pull them out of it. Nobody is obliged to: most of the time no one moves.
+   */
+  function intervene(w: World, id: string): { text: string; how: FightEnd } | null {
+    const n = w.ents[id] as unknown as Keeper;
+    const p = o.player(w) as any;
+    if (!n || n.kind !== "npc") return null;
+    const day = Math.floor(w.core.now / DAY);
+    const blood = [...(p.body?.wounds ?? []), ...((n.body as any)?.wounds ?? [])].some((x: any) => x.severity >= 2);
+    for (const x of people(w)) {
+      if (x === n || x.sick || x.held || x.map !== p.map || cheb(x, p) > 4) continue;
+      if (x.born !== undefined && day - x.born < 14 * 360) continue; // a child shouts, and stays back
+      const kin = x.hh !== undefined && x.hh === n.hh;
+      const friend = (x.rel?.aff ?? 0) >= 30;
+      const chance = 3 + (blood ? 8 : 0) + Math.trunc((x.traits.mercy ?? 0) / 10) + Math.trunc((x.traits.courage ?? 0) / 15) + (kin ? 6 : 0) + (friend ? 6 : 0);
+      if (chance <= 0 || worldDraw(w, 100, "step-in", x.id, w.core.now) >= chance) continue;
+      deed(w, x, kin ? "seized" : "parted", true);
+      if (kin) return { text: `${x.name} comes at you from the side and pins your arms. "Hold still, thief." ${short(n)} lowers the cudgel.`, how: "seized" };
+      return { text: friend ? `${x.name} gets between you and hauls you back by the collar. "Enough. Walk away, you fool." ${short(n)} is held off, cursing.` : `${x.name} pushes in between you with both arms out. "Not here. Not with children about." The two of you are pulled apart.`, how: "parted" };
+    }
+    return null;
+  }
+
   const holds = (p: Thief, g: Grudge) => (p.inv[g.good] ?? 0) > 0;
   /** What paying costs: the good back and its price, or twice its price if it is gone. */
   const costOf = (p: Thief, g: Grudge) => (holds(p, g) ? g.owed : 2 * g.owed);
@@ -230,8 +256,16 @@ export function installTheft(engine: Engine, space: Space, o: { player: (w: Worl
       n.refuses = w.core.now + 30 * DAY;
       return release(w, n);
     }
+    if (how === "parted") {
+      // Pulled apart is not settled: the keeper will come back to it once tempers cool.
+      n.held = false;
+      delete n.body;
+      p.reckoning = null;
+      if (n.grudge) n.grudge.t = w.core.now + 2 * HOUR;
+      return;
+    }
     const g = n.grudge;
-    if (g && (how === "down" || how === "yielded")) {
+    if (g && (how === "down" || how === "yielded" || how === "seized")) {
       if (holds(p, g)) {
         p.inv[g.good] -= 1;
         region(w).stock[g.good] += 1;
@@ -245,5 +279,5 @@ export function installTheft(engine: Engine, space: Space, o: { player: (w: Worl
     release(w, n);
   }
 
-  return { minute, fightEnded };
+  return { minute, fightEnded, intervene };
 }

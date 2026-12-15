@@ -301,7 +301,7 @@ export function createGame(): Game {
   installEffects(engine);
   const map = (w: World) => w.maps[MAP_ID] as GridMap;
   let theft: ReturnType<typeof installTheft> | null = null;
-  const enc = installEncounters(engine, space, MAP_ID, (w, id, how) => theft?.fightEnded(w, id, how));
+  const enc = installEncounters(engine, space, MAP_ID, (w, id, how) => theft?.fightEnded(w, id, how), (w, id) => theft?.intervene(w, id) ?? null);
   const folk = installPeople(engine, space);
   /** Whoever keeps the forge now, if not the player. */
   const smith = (w: World) => holderOf(w, "smith");
@@ -345,7 +345,10 @@ export function createGame(): Game {
       space.begin(w, a, "idle", hours * HOUR - (w.core.now % HOUR) + jitter(20 * MINUTE));
     };
     if (!sched) return settle();
-    const [tx, ty] = sched[a.sick ? "night" : calendar(w.core.now).slot]; // the sick keep to their beds
+    let [tx, ty] = sched[a.sick ? "night" : calendar(w.core.now).slot]; // the sick keep to their beds
+    // Grown folk go to the green for the moot, from an hour before it sits until it rises (DEC-0047).
+    const sits = region(w).com?.moot?.sits;
+    if (sits && !a.sick && w.core.now >= sits - HOUR && w.core.now < sits + HOUR && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 14 * 360)) [tx, ty] = greenSpot(w, a.id as string);
     a.waiting = false;
     if (near(a, tx, ty, 0)) {
       a.waits = 0;
@@ -802,6 +805,22 @@ export function createGame(): Game {
 
   // ----- the Hollin moot: on the green at midday on market days, when there is a matter (DEC-0043) -----
   const GREEN_AT: [number, number] = [9, 13];
+  /** Where on the green each person stands for the moot: the reeve at the stone, the rest round about. */
+  function greenSpot(w: World, id: string): [number, number] {
+    if (holderOf(w, "reeve")?.id === id) return GREEN_AT;
+    return [GREEN_AT[0] - 3 + worldDraw(w, 7, "green", id), GREEN_AT[1] - 3 + worldDraw(w, 6, "green-y", id)];
+  }
+  /** Everyone idling is made to think again: the moot is gathering, or rising. */
+  const rouse = (w: World) => {
+    for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && !e.dead && (!e.act || e.act.k === "idle")) space.begin(w, e, "idle", 1 + worldDraw(w, 10 * MINUTE, "rouse", e.id, w.core.now));
+  };
+  const onGreen = (w: World) => (Object.values(w.ents) as any[]).filter((e) => e.kind === "npc" && !e.dead && near(e, GREEN_AT[0], GREEN_AT[1], 3)).length;
+  engine.on("moot.gather", (w) => rouse(w));
+  engine.on("moot.rise", (w) => {
+    const com = region(w).com;
+    if (com?.moot) com.moot.sits = null;
+    rouse(w);
+  });
   const announce = (w: World, day: number, res: { passed: boolean; for: number; against: number }, by: string) => {
     const com = region(w).com!;
     const text = res.passed ? `The moot voted ${res.for} to ${res.against} for a levy of ${money(LEVY)} a household to mend the Sevrin Drain, as ${by} asked.` : `The moot heard ${by} on the Sevrin Drain and voted ${res.against} to ${res.for} to do nothing yet.`;
@@ -817,7 +836,7 @@ export function createGame(): Game {
     if (p.pending !== "dead" && !p.pending && !p.fight && near(p, GREEN_AT[0], GREEN_AT[1], 3)) {
       p.pending = "moot";
       p.path = [];
-      say(w, `${holderOf(w, "reeve")!.name} calls the moot to order on the green. ${by} stands up: "The fen is a hand higher every year since the drain broke. Mend it now, while it is a levy, or pay for it later in houses."`);
+      say(w, `${holderOf(w, "reeve")!.name} calls the moot to order on the green, ${onGreen(w)} of the town about the stones and more at the back. ${by} stands up: "The fen is a hand higher every year since the drain broke. Mend it now, while it is a levy, or pay for it later in houses."`);
       return void ctx.halt("moot");
     }
     announce(w, day, decide(w, com, day, []), by);
@@ -897,6 +916,9 @@ export function createGame(): Game {
       if (com?.moot?.matter && holderOf(w, "reeve")) {
         say(w, `The moot sits on the green at midday: ${com.moot.matter.by} has the drain put before it.`);
         schedule(w, day * DAY + 12 * HOUR, "moot.sit", "world");
+        com.moot.sits = day * DAY + 12 * HOUR;
+        schedule(w, day * DAY + 11 * HOUR, "moot.gather", "world");
+        schedule(w, day * DAY + 13 * HOUR, "moot.rise", "world");
       }
     }
   });

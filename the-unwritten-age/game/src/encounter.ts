@@ -129,9 +129,12 @@ export function foeText(e: { name: string; kind: string; foe?: string }): FoeTex
 }
 
 /** How a fight ended, for whoever needs to know beyond the fight itself. */
-export type FightEnd = "foe-dead" | "foe-out" | "fled" | "down" | "yielded" | "player-dead";
+export type FightEnd = "foe-dead" | "foe-out" | "fled" | "down" | "yielded" | "player-dead" | "parted" | "seized";
 
-export function installEncounters(engine: Engine, space: Space, mapId: string, onEnd: (w: World, foe: string, how: FightEnd) => void = () => {}) {
+/** Someone else's part in a fight with a person (DEC-0047): checked before each of the foe's blows. */
+export type Intervene = (w: World, foe: string) => { text: string; how: FightEnd } | null;
+
+export function installEncounters(engine: Engine, space: Space, mapId: string, onEnd: (w: World, foe: string, how: FightEnd) => void = () => {}, intervene: Intervene = () => null) {
   const P = (w: World) => w.ents.player as unknown as Combatant;
   const foeOf = (w: World): Combatant | null => {
     const p = P(w);
@@ -213,6 +216,10 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
     bleed(her, 20);
     if (!canFight(her)) return foeOut(w, ctx, foe);
     if (p.fight.backing >= 0 && w.core.now - p.fight.backing >= 20) return end(w, foeText(foe as any).fled, ctx, "fled");
+    if (foe.kind !== "beast") {
+      const step = intervene(w, id);
+      if (step) return end(w, step.text, ctx, step.how);
+    }
     const r = strike(w, her, me, { poorFooting: muddy(w, p), charging: p.fight.first, attack: p.fight.backing >= 0 ? 8 : 0 });
     // What is worn over the place struck takes the blow too.
     if (r.zone && p.items) {

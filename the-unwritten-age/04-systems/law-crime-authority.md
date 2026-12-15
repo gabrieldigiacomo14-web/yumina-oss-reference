@@ -131,3 +131,7 @@ Authority is legitimacy plus capacity (`institutions.md` §1). People obey becau
 - How much of an NPC court hearing is played out when the player is neither party nor judge (proposal: resolved in the daily event; reported as news).
 - Presenting bias in suspicion without it reading as the game endorsing it (proposal: the journal names it plainly when the character can perceive it).
 - Platform content limits on depicting punishments, to be verified with the content rules before P2 (Q-0036).
+
+## Bystanders (DEC-0047)
+
+In a brawl at the stall anyone grown and near may step in, more readily once blood is drawn and the more merciful or bold they are. The keeper's household seizes the thief; anyone else pulls the two apart, which only postpones the reckoning. Nobody is obliged to, and most of the time nobody does.

@@ -155,3 +155,53 @@ test("in the dark, at a shut stall, with nobody near: no one sees", () => {
   assert.ok(Object.values(w.ents).every((e: any) => e.kind !== "npc" || !e.mem.some((m: any) => m.deed === "stole")));
   assert.equal(p.act?.k, "steal", "forcing a shutter takes time");
 });
+
+test("onlookers step in: a stranger parts the two, the keeper's own kin seize the thief, and parted is not settled", () => {
+  const ends: Record<string, number> = {};
+  for (let seed = 1; seed <= 16; seed++) {
+    const g = createGame();
+    const w = newWorld(seed);
+    if (!keeperOf(w)) continue;
+    run(g, w, 4 * HOUR);
+    const k = keeperOf(w) as any;
+    const p = player(w) as any;
+    [p.x, p.y, k.x, k.y] = [15, 9, 17, 9];
+    // A grown, merciful bystander at the crossroads; in half the worlds, of the keeper's household.
+    const x = Object.values(w.ents).find((e: any) => e.kind === "npc" && e !== k && !e.dead && e.born !== undefined && Math.floor(w.core.now / DAY) - e.born > 20 * 360) as any;
+    if (!x) continue;
+    for (const e of Object.values(w.ents) as any[]) if (e.kind === "npc" && e !== k && e !== x) e.sick = true; // the rest are elsewhere
+    [x.x, x.y, x.path, x.held, x.sick] = [15, 11, [], true, false];
+    x.traits.mercy = 60;
+    x.traits.courage = 60;
+    const kin = seed % 2 === 0;
+    if (kin) x.hh = k.hh;
+    else if (x.hh === k.hh) x.hh = -1;
+    stealBread(g, w);
+    if (p.pending !== "reckoning") continue;
+    x.held = false;
+    g.engine.exec(w, { type: "reckon", choice: "fight" });
+    let n = 0;
+    while (p.fight && n++ < 400) {
+      [x.x, x.y, x.path] = [15, 11, []];
+      g.engine.exec(w, { type: "fight", choice: "guard" });
+      let h = g.engine.advanceTo(w, w.core.now + 400).halt?.reason;
+      while (p.fight && h !== "your-move" && h !== "death" && h !== "fight-ended") h = g.engine.advanceTo(w, w.core.now + 400).halt?.reason;
+    }
+    const parted = x.mem.some((m: any) => m.deed === "parted");
+    const seized = x.mem.some((m: any) => m.deed === "seized");
+    if (parted) {
+      assert.ok(!kin);
+      assert.ok(k.grudge, "the keeper has not forgotten");
+      assert.equal(k.held, false);
+      assert.ok(k.grudge.t > w.core.now, "but waits for tempers to cool");
+    }
+    if (seized) {
+      assert.ok(kin);
+      assert.equal(k.grudge, null);
+      assert.ok((k.refuses ?? 0) > w.core.now, "seized and shamed");
+    }
+    const how = parted ? "parted" : seized ? "seized" : "fought-out";
+    ends[how] = (ends[how] ?? 0) + 1;
+  }
+  assert.ok((ends.parted ?? 0) > 0 && (ends.seized ?? 0) > 0, JSON.stringify(ends));
+});

@@ -76,6 +76,8 @@ export const DEEDS: Record<string, { text: string; weight: number; d: Partial<Re
   "made-good": { text: "you paid for what you took, when you were caught", weight: 5, d: { trust: 6, resp: 4 } },
   shamed: { text: "you were named a thief at the crossroads", weight: 7, d: { trust: -15, resp: -10 } },
   beat: { text: "you beat someone who caught you stealing", weight: 9, d: { trust: -20, aff: -25, resp: -5 } },
+  parted: { text: "they had to pull you out of a brawl at the stall", weight: 5, d: { trust: -6, resp: -4 } },
+  seized: { text: "they caught hold of you for a thief", weight: 7, d: { trust: -12, aff: -8 } },
   "backed-at-moot": { text: "you spoke for mending the drain at the moot", weight: 5, d: { resp: 6, aff: 6 } },
   "spoke-against": { text: "you spoke against mending the drain at the moot", weight: 5, d: { aff: -8, trust: -3 } },
   killed: { text: "you killed someone in a brawl at the crossroads", weight: 10, d: { trust: -60, aff: -40, resp: -20 } },
