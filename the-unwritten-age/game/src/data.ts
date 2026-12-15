@@ -76,6 +76,9 @@ export interface ThingDef {
   y: number;
   glyph: string;
   solid?: boolean;
+  mass?: number;
+  rolls?: boolean;
+  floats?: boolean;
 }
 
 export const THINGS: ThingDef[] = [
@@ -84,6 +87,9 @@ export const THINGS: ThingDef[] = [
   { id: "stone", kind: "threshold", name: "the Leaning Stone", x: 27, y: 6, glyph: "T", solid: true },
   { id: "bed", kind: "bed", name: "your cot", x: 7, y: 18, glyph: "b", solid: false },
   { id: "stall", kind: "stall", name: "the crossroads stall", x: 16, y: 9, glyph: "$", solid: true },
+  // Things that can be moved (DEC-0048): kilograms, wheels, whether water bears them up.
+  { id: "cart", kind: "cart", name: "a handcart", x: 20, y: 10, glyph: "c", solid: true, mass: 80, rolls: true },
+  { id: "log", kind: "log", name: "a drift log across the Withy End boards", x: 27, y: 32, glyph: "=", solid: true, mass: 300, floats: true },
 ];
 
 export interface NpcDef {
@@ -111,7 +117,7 @@ export const NPCS: NpcDef[] = [
   { id: "wynn", age: 11, name: "Wynn, the miller's girl", goal: "To see somebody do a working. A real one. Gran says I ask too much.", x: 5, y: 9, line: "Wynn grins. \"Bet you can't light the old ring without a flint.\"", schedule: { dawn: [3, 3], morning: [9, 9], midday: [18, 8], afternoon: [9, 13], evening: [3, 3], night: [3, 3] } },
 ];
 
-export const SKILL_NAMES: Record<string, string> = { smithing: "Smithing", foraging: "Foraging", heat: "Heat (principle)", blades: "Blades", evasion: "Evasion", persuasion: "Persuasion", flow: "Flow (principle)", light: "Light (principle)" };
+export const SKILL_NAMES: Record<string, string> = { smithing: "Smithing", foraging: "Foraging", heat: "Heat (principle)", blades: "Blades", evasion: "Evasion", persuasion: "Persuasion", flow: "Flow (principle)", light: "Light (principle)", motion: "Motion (principle)" };
 export const RANKS = ["Untrained", "Novice", "Apprentice", "Practitioner", "Expert", "Master", "Grandmaster"];
 export function rankOf(v: number): string {
   return RANKS[v < 10 ? 0 : v < 25 ? 1 : v < 40 ? 2 : v < 55 ? 3 : v < 70 ? 4 : v < 85 ? 5 : 6];

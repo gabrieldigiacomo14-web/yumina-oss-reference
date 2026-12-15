@@ -14,6 +14,8 @@ import type { CheckResult } from "../../uwe/src/resolve.ts";
 import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
+import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
+import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
@@ -219,8 +221,23 @@ function addFolk(w: World): void {
 }
 
 /** Bring a world saved by an earlier build up to this one. Changes nothing in a current save. */
+function addThing(w: World, t: (typeof THINGS)[number]): void {
+  const extra = t.mass ? { mass: t.mass, ...(t.rolls ? { rolls: true } : {}), ...(t.floats ? { floats: true } : {}) } : {};
+  addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false, ...extra }, t.id);
+}
+
+/** What a movable thing would rest on at this tile (DEC-0048). */
+export function underfoot(w: World, x: number, y: number): Underfoot {
+  const m = w.maps[MAP_ID] as GridMap;
+  if (x < 0 || y < 0 || x >= m.w || y >= m.h) return { name: "edge", liquid: false, wall: true, frozen: false };
+  const i = y * m.w + x;
+  const t = TERRAINS[m.tiles[i]];
+  return { name: t.name, liquid: !!t.liquid, wall: t.cost === 0 && !t.liquid, frozen: !!m.env && m.env.st[i] === FROZEN };
+}
+
 export function upgrade(w: World): World {
   const p = w.ents.player as Player | undefined;
+  for (const t of THINGS) if (t.mass && !w.ents[t.id]) addThing(w, t);
   if (p && !p.items) {
     p.items = [makeItem("i1", "hedge-knife", 2, undefined, 80), makeItem("i2", "shirt", 2, undefined, 70), makeItem("i3", "hose", 2, undefined, 70), makeItem("i4", "shoes", 2, undefined, 70)];
     p.worn = ["i2", "i3", "i4"];
@@ -781,6 +798,71 @@ export function createGame(): Game {
   }
   // (succession runs at the end of each daily event: see region.day below)
   // ----- filling a store at a Threshold (items-materials-crafting.md §7): the land pays -----
+  // ----- moving things: by hand, or by Motion (DEC-0048) -----
+  const thingAt = (w: World, x: number, y: number) => movables(w).find((t) => t.map === MAP_ID && t.x === x && t.y === y) ?? null;
+  /** Move a thing up to n tiles in a direction; it stops at a wall, at someone in the way, or where it cannot go. */
+  function slide(w: World, t: Movable, dx: number, dy: number, n: number): number {
+    let moved = 0;
+    while (moved < n) {
+      const x = t.x + dx, y = t.y + dy;
+      if (!canEnter(t, underfoot(w, x, y)) || space.occupant(w, MAP_ID, x, y)) break;
+      t.x = x;
+      t.y = y;
+      moved++;
+    }
+    if (moved && t.id === "log" && TERRAINS[map(w).tiles[t.y * map(w).w + t.x]].name !== "plank floor") (t as any).name = "a drift log";
+    return moved;
+  }
+  const dirTo = (a: { x: number; y: number }, x: number, y: number): [number, number] => [Math.sign(x - a.x), Math.sign(y - a.y)];
+
+  function shove(w: World, a: Player, x: number, y: number, force: number, mishap: boolean): void {
+    if (mishap) {
+      a.fatigue = Math.min(100, a.fatigue + 4);
+      return void say(w, "The push comes back on you, and you sit down hard in the dirt.");
+    }
+    const t = thingAt(w, x, y);
+    if (!t) return void say(w, "The air leans on nothing there, and lets go.");
+    const [dx, dy] = dirTo(a, x, y);
+    if (dx === 0 && dy === 0) return void say(w, `${cap(t.name)} rocks where it stands; a push needs a direction.`);
+    const n = slide(w, t, dx, dy, shoveTiles(force, drag(t, underfoot(w, t.x, t.y))));
+    say(w, n ? `${cap(t.name)} lurches away from you, ${n === 1 ? "a stride" : n + " strides"}.` : `${cap(t.name)} groans and settles back. Not enough, or something is in the way.`);
+  }
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+  engine.command("push", {
+    validate: (w, c) => {
+      const p = player(w);
+      const t = movables(w).find((x) => x.id === c.thing);
+      return free(w) ?? (!t ? "nothing-to-push" : Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) !== 1 ? "not-beside-it" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const t = movables(w).find((x) => x.id === c.thing)!;
+      const [dx, dy] = dirTo(p, t.x, t.y);
+      const need = drag(t, underfoot(w, t.x, t.y));
+      const can = handLimit(p.attrs.str ?? 50);
+      p.path = [];
+      space.begin(w, p, "push", 30 * 10);
+      if (need > can) {
+        p.fatigue = Math.min(100, p.fatigue + 1);
+        say(w, `You set your shoulder to ${t.name} and heave. It does not shift.`);
+        // Someone who already steers one law, straining against a weight too great, can feel how it might be leaned on.
+        const day = Math.floor(w.core.now / DAY);
+        const steers = ["heat", "flow", "light"].some((k) => (p.skills[k] ?? 0) >= 1);
+        if (steers && !p.skills.motion && observe(w, p, "principle.motion", "d" + day, 3, "tested")) {
+          if (stageOf(p, "principle.motion") >= 3) {
+            p.skills.motion = 1;
+            say(w, "Straining against it again, you feel for the third time what you felt before: the weight is not only in the wood. It is in how the thing means to stay. That can be leaned on, as warmth can be gathered. You think you could push without your hands, a little.");
+          }
+        }
+        return;
+      }
+      if (need * 2 > can) p.fatigue = Math.min(100, p.fatigue + 1);
+      const n = slide(w, t, dx, dy, 1);
+      say(w, n ? `You shove ${t.name} a stride along.` : `${cap(t.name)} will go no further that way.`);
+    },
+  });
+
   engine.command("draw-store", {
     validate: (w, c) => {
       const p = player(w);
@@ -1105,6 +1187,11 @@ export function createGame(): Game {
     const s = r.band === 0 ? Math.floor(act.str / 2) : delivered(act.str, r.band);
     for (const [x, y] of cells) {
       if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
+      // Motion moves what is there, away from the caster; it does not touch heat or water.
+      if (verb === "shove") {
+        shove(w, a, x, y, s, r.band === 0);
+        continue;
+      }
       // Light is held in a place for a while; the environment's other laws are not involved.
       if (verb === "light" || verb === "dim") {
         setLight(m, y * m.w + x, verb, w.core.now + s * MINUTE);
@@ -1416,7 +1503,7 @@ export function newWorld(seed: number): World {
   w.maps[MAP_ID] = m;
   const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15, persuasion: 12 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 20, inv: { tinder: 1, bread: 2 }, items: [makeItem("i1", "hedge-knife", 2, undefined, 80), makeItem("i2", "shirt", 2, undefined, 70), makeItem("i3", "hose", 2, undefined, 70), makeItem("i4", "shoes", 2, undefined, 70)], worn: ["i2", "i3", "i4"], wield: "i1", itemSeq: 4, cold: 0, wet: 0, facts: startingFacts(START_TICK) };
   addEnt(w, "player", p as any, "player");
-  for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
+  for (const t of THINGS) addThing(w, t);
   NPCS.forEach((n, i) => {
     addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, born: -(n.age * 360 + worldDraw(w, 360, "born", n.id)), line: n.line, heals: n.id === "mira", goal: n.goal, teaches: n.teaches, teaching: n.teaching, shows: n.shows, lends: n.lends, ...personProps(w, n.id) }, n.id);
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);

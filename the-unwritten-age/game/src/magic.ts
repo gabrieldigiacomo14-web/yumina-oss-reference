@@ -2,7 +2,7 @@
 // cost = base × intensity × reach × unlikelihood × untaught ÷ understanding. Pure rules here;
 // the command and its resolution live in rules.ts.
 
-export type WorkVerb = "heat" | "chill" | "wet" | "dry" | "light" | "dim";
+export type WorkVerb = "heat" | "chill" | "wet" | "dry" | "light" | "dim" | "shove";
 export type WorkForm = "touch" | "bolt" | "field";
 
 export const VERBS: Record<WorkVerb, { principle: string; /** mana in tenths at intensity 1, by touch */ base10: number; /** strength of the grammar verb at intensity 1 on a clean success */ strength: number; name: string; does: string }> = {
@@ -13,6 +13,8 @@ export const VERBS: Record<WorkVerb, { principle: string; /** mana in tenths at 
   // Light's strength is minutes the place stays lit or dimmed at intensity 1 (DEC-0044).
   light: { principle: "light", base10: 15, strength: 60, name: "Hold a light", does: "a soft, steady light gathers" },
   dim: { principle: "light", base10: 20, strength: 60, name: "Gather shadow", does: "the light thins and greys" },
+  // Motion's strength is effective kilograms moved a tile at intensity 1 (DEC-0048).
+  shove: { principle: "motion", base10: 25, strength: 60, name: "Shove", does: "the air thickens and leans" },
 };
 
 export const WORK_FORMS: Record<WorkForm, { name: string; /** percent of cost */ reach: number; /** added percent per tile of distance */ perTile: number; range: number; ticks: number; difficulty: number }> = {
@@ -62,6 +64,8 @@ export function tendency(verb: WorkVerb, g: Ground): { mult: number; why: string
 }
 
 function baseTendency(verb: WorkVerb, g: Ground): { mult: number; why: string } {
+  // A thing at rest keeps to rest unless the place already makes it apt to slide.
+  if (verb === "shove") return g.frozen ? { mult: 1, why: "ice to slide on" } : g.water ? { mult: 1, why: "water to bear it" } : { mult: 2, why: "the ground holds what rests on it" };
   if (verb === "light") return g.dark ? { mult: 2, why: "dark all round" } : { mult: 1, why: "daylight to borrow" };
   if (verb === "dim") return g.dark ? { mult: 1, why: "night already" } : g.dull ? { mult: 2, why: "a grey day" } : { mult: 4, why: "full daylight" };
   if (verb === "heat") return g.frozen ? { mult: 6, why: "frozen" } : g.moist >= 35 ? { mult: 4, why: "soaked" } : g.moist >= 10 ? { mult: 2, why: "damp" } : { mult: 1, why: "dry" };

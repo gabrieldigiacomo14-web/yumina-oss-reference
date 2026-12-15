@@ -18,6 +18,7 @@ import { journalOf, showOdds, stageOf, TOPICS } from "./knowledge.ts";
 import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
 import { holderOf, officeOf } from "./offices.ts";
 import { keeperOf } from "./theft.ts";
+import { movables } from "./motion.ts";
 import { LEVY } from "./moot.ts";
 
 declare const React: any;
@@ -527,6 +528,7 @@ export default function App() {
         const empty = p.items.find((i: any) => i.form === "phial" && (i.mana ?? 0) < 10);
         if (empty) acts.push(btn("Fill the phial here (the ground pays)", () => exec({ type: "draw-store", item: empty.id })));
       }
+      for (const t of movables(w)) if (Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) === 1) acts.push(btn("Push " + t.name.replace(/^a /, "the "), () => exec({ type: "push", thing: t.id }), "push" + t.id));
       acts.push(btn("Compose a working", () => setSpell({ verb: "heat", form: "touch", n: 1 }), "compose"));
       acts.push(btn("Ember Hand", () => setTarget(target === "cast-ember" ? null : "cast-ember"), "ember", target === "cast-ember"));
       if (p.tech && p.tech.quench) acts.push(btn("Quenching Palm", () => setTarget(target === "cast-quench" ? null : "cast-quench"), "quench", target === "cast-quench"));
@@ -640,8 +642,9 @@ function draw(canvas: any, w: World, t: number, target: string | null) {
       continue;
     }
     if (e.kind === "thing") {
-      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : "#6b5a44";
-      g.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);
+      g.fillStyle = e.type === "threshold" ? "#b9b2d6" : e.type === "forge" ? "#c2552d" : e.type === "stall" ? "#c9a24a" : e.type === "cart" ? "#9a7a4e" : e.type === "log" ? "#4e3a26" : "#6b5a44";
+      if (e.type === "log") g.fillRect(sx + T * 0.05, sy + T * 0.35, T * 0.9, T * 0.3);
+      else g.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);
     } else {
       g.fillStyle = id === "player" ? "#f3ead2" : "#e0b64a";
       g.beginPath();

@@ -90,3 +90,7 @@ Combat (workings are timed actions), items (focus objects, stores), knowledge (p
 ## Open questions
 
 - Affinities between individuals and principles (talent): specified with progression.
+
+## Motion in P1 (DEC-0048)
+
+Motion's one P1 verb is *Shove*: it pushes what stands in the target tile away from the caster, by an amount of effective weight per intensity step, against the thing's drag (its mass, its wheels, the ground, and whether water bears it). Its Tendency follows the rule that a thing at rest stays at rest unless the place makes it apt to slide: cheap on ice or by water, double elsewhere. The principle is learned untaught by straining, on three days, against a weight too great to move, by someone who already steers another principle.
