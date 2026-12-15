@@ -39,6 +39,27 @@ These are the director's stated directions. They are recorded as `direction`, no
 | DIR-09 | Inspirations are mechanical references only; all fictional expression is original |
 | DIR-10 | No coding until the design foundation is approved |
 
+## Directions approved in the Continuation Directive (2026-12-15)
+
+Approved in general by the director. Individual recommendations, numbers and metaphysical explanations inside them are **not** finalized by this approval.
+
+| ID | Direction |
+|---|---|
+| DIR-11 | Seven-volume documentation structure and governance system |
+| DIR-12 | Mechanical rules separated from content catalogs |
+| DIR-13 | A simulation grammar will be established |
+| DIR-14 | Explicit resolution and time models will be developed |
+| DIR-15 | AI narration separated from mechanical authority; Act → Resolve → Commit → Narrate; outcomes stay valid if AI fails, is regenerated or interrupted |
+| DIR-16 | Platform-independent TypeScript simulation core, with a platform adapter for Yumina |
+| DIR-17 | Local, regional and global simulation layers |
+| DIR-18 | Decision logs, source references and unresolved-question registers are maintained |
+| DIR-19 | Important mechanics are tested before full-scale implementation |
+| DIR-20 | A reusable RPG simulation framework is a long-term objective; The Unwritten Age is its flagship; it is built incrementally with the game, not in advance |
+| DIR-21 | Routine movement, inventory, training, crafting and combat must not require paid AI calls |
+| DIR-22 | All three exchanges remain optional; full progression without supernatural exchanges stays possible |
+| DIR-23 | Prototype ladder proposed: P0 Technical Sandbox → P1 The First Week → P2 The First Year (names and scopes still proposals) |
+| DIR-24 | Yumina's upstream files are never modified; the four related repositories are not changed without approval |
+
 ## Decisions
 
 None yet. The first entries are expected from Design Session 1.

@@ -1,24 +1,13 @@
 ---
 id: TEC-PORT
 title: Portability and standalone path
-status: idea
-version: 0.0
-depends_on: [TEC-ARCH]
-affects: [GOV-ORIGINALITY]
+status: proposal
+version: 0.1
+depends_on: [TEC-ARCH, TEC-DEPLOY]
 ---
 
 # Portability and standalone path
 
-**Scope:** How the same core moves to a standalone release; licences; what changes.
+The portability strategy is the adapter design in [`architecture.md`](architecture.md) (sections 1, 6) and ADR-0001; the deployment comparison and licences are in [`deployment-and-licensing.md`](deployment-and-licensing.md).
 
-> Not started. Written in a design session; see `07-production/session-log.md`.
-
-## Long-term vision
-
-## First-prototype scope
-
-## Rules
-
-## Interactions
-
-## Open questions
+Summary: the core and the game layer never import Yumina, React or a renderer. Moving to a standalone release replaces only the adapter (saves, AI calls, app shell). Yumina's Apache-licensed engine can provide narration in a standalone build; its AGPL packages cannot ship in a proprietary product.

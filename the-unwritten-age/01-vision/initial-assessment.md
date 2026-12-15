@@ -9,6 +9,15 @@ affects: [all]
 
 # Initial assessment of Master Directive v0.1
 
+> **Corrections after the source audit (2026-12-15).** Section 7 was based on documentation only. Superseded by `06-technical/capability-matrix.md`. Specific corrections:
+> - "No outside libraries (no PixiJS…)" was wrong: npm packages cannot be imported, but libraries pre-built into local card files work (source + runtime test). See `06-technical/rendering-and-libraries.md`.
+> - Outbound network requests: now confirmed **blocked** (source + runtime test).
+> - `persist: "player"` (item 4.5 b) is **unsuitable** for the exchange ledger: shared across runs, survives reverts while run state does not, silently drops values over 64,000 characters. See `06-technical/save-policy-analysis.md`.
+> - New limit found: any save request is capped at 5 MiB.
+> - The "fate once fixed, then broken" premise (sections 1 and 11) is **one candidate only, not canon**, per the director.
+> - Future selves: an authored possible future does not imply destiny; possibility, probability and actuality are to be distinguished; reachability questions stay open (section 4.1–4.3 recommendations are on hold).
+> - Prototype ladder is now P0 Technical Sandbox → P1 The First Week → P2 The First Year (section 8.3).
+
 This is the response to Section 22 of the Master Design Directive. Nothing here is approved yet. Every recommendation is a proposal for the director to accept, change or reject.
 
 Contents:

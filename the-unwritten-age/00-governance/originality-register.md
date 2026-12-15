@@ -38,6 +38,22 @@ Rule: a mechanic gets our own name, our own fiction and our own presentation.
 | Ownership of card content on yumina.io | Read the terms of service | Not checked (Q-0014) |
 | Assets made with Yumina's image, audio and voice tools | Check licence terms for commercial reuse outside Yumina | Not checked |
 
+## 3b. Research sources from the director's other repositories
+
+| Source | Rule |
+|---|---|
+| UGDL records | Many records describe mechanics and content from specific existing fictional works. Mechanics may inform design; names, settings, characters and text from those works must not enter The Unwritten Age |
+| yumina-life-simulator | Director's own work; patterns may be reused (Q-0031) |
+
+## 3c. Bundled third-party code (planned)
+
+| Library | Licence | Notice required |
+|---|---|---|
+| PixiJS 8 | MIT | Yes |
+| ROT.js | BSD-3-Clause | Yes |
+| XState, Yuka, simplex-noise | MIT | Yes (only if adopted) |
+| Yumina engine (standalone build only) | Apache-2.0 | LICENSE + NOTICE |
+
 ## 4. Asset log
 
 Every asset (image, sound, font) gets a row before it is used: source, author, licence, commercial use allowed, attribution needed.

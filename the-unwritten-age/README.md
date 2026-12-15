@@ -2,7 +2,7 @@
 
 An original open-world fantasy sandbox RPG, designed first for Yumina and kept portable to a future standalone release.
 
-**Current state:** Design Foundation v0.1. No game code exists yet, on purpose.
+**Current state:** Design Foundation v0.2 (source audit complete, Session 1 prepared). No game or framework code exists yet, on purpose. The only code here is a throwaway feasibility test in `06-technical/experiments/`.
 
 ## Start here
 
@@ -10,6 +10,10 @@ An original open-world fantasy sandbox RPG, designed first for Yumina and kept p
 2. [`00-governance/conventions.md`](00-governance/conventions.md): how documents, status labels, decisions and versions work.
 3. [`00-governance/open-questions.md`](00-governance/open-questions.md): everything not yet decided.
 4. [`00-governance/decision-log.md`](00-governance/decision-log.md): everything that has been decided, and by whom.
+5. [`06-technical/architecture.md`](06-technical/architecture.md) and [`06-technical/capability-matrix.md`](06-technical/capability-matrix.md): the proposed framework architecture and what Yumina can really do.
+6. [`07-production/session-1-brief.md`](07-production/session-1-brief.md): the decisions prepared for Session 1.
+
+Founding references: [`01-vision/master-directive-v0.1.md`](01-vision/master-directive-v0.1.md) (original wording) and [`01-vision/continuation-directive-2026-12-15.md`](01-vision/continuation-directive-2026-12-15.md).
 
 ## Layout
 
