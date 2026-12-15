@@ -28,7 +28,7 @@ import { canFight, harm, testResolve } from "./combat.ts";
 import { folkOf } from "./folk.ts";
 import { fillOpenOffices, holderOf, newOffices, officeOf, succession } from "./offices.ts";
 import { installTheft, refusal } from "./theft.ts";
-import { householdsDay } from "./households.ts";
+import { formHouseholds, householdsDay } from "./households.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
@@ -668,6 +668,13 @@ export function createGame(): Game {
     const healer = !!wise && !wise.sick;
     householdsDay(w, r, com, day);
     healthDay(w, com, day, scarcity(GOOD.bread, r.stock.bread), healer);
+    // Grown children found households; anyone shown on the map follows themself to the new one.
+    formHouseholds(w, com, day, (from, to) => {
+      for (const id in w.ents) {
+        const f = w.ents[id] as any;
+        if (f.kind === "npc" && f.hh === from[0] && f.serial === from[1]) [f.hh, f.serial] = to;
+      }
+    });
     // The player is as mortal as anyone (DEC-0019 rule 1): the same rates, the same conditions.
     const p = player(w);
     if (p.pending !== "dead") {

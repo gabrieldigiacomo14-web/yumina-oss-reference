@@ -100,6 +100,8 @@ export interface Household {
   /** savings in farthings, and whether it could not pay for its bread today (households.ts) */
   $?: number;
   hu?: boolean;
+  /** members who came from another household: serial → [household, serial] they were born as, which keeps their given name */
+  o?: Record<number, [string, number]>;
   /** next serial */
   n: number;
 }
@@ -186,7 +188,8 @@ export interface Member {
 
 /** A member's name: the same for the same household and serial in every load (SYS-SIM §3). */
 export function memberName(w: World, h: Household, serial: number): string {
-  const given = GIVEN[worldDraw(w, GIVEN.length, "hh.name", h.id, serial)];
+  const [hid, hs] = h.o?.[serial] ?? [h.id, serial];
+  const given = GIVEN[worldDraw(w, GIVEN.length, "hh.name", hid, hs)];
   return h.pl === "withy" && h.pe === "oshen" ? `${given} of Withy End` : `${given} ${SURNAME[h.tr] ?? "Hale"}`;
 }
 
@@ -303,12 +306,20 @@ export function healthDay(w: World, c: Community, day: number, breadScarcity: nu
   // Households that have died out are gone; their name is in the chronicle.
   c.hh = c.hh.filter((h) => h.m.length > 0);
 
-  // The crowd: the same rates, applied to counts (the fidelity rule of SYS-SIM §3).
-  const cond = conditionsFor(2, day, c.wx, breadScarcity, healer);
+  // The crowd: the same rates, applied to counts (the fidelity rule of SYS-SIM §3). Where the
+  // households keep books, the crowd goes hungry in the same share as they did today.
+  const booked = c.hh.filter((h) => h.hu !== undefined);
+  const hungryPm = booked.length ? Math.floor((booked.filter((h) => h.hu).length * 1000) / booked.length) : 0;
+  const fed = conditionsFor(2, day, c.wx, breadScarcity, healer);
+  const cond = hungryPm > 0 ? { ...fed, hungry: false } : fed;
+  const starved = { ...fed, hungry: true };
+  const mix = (a: number, b: number) => Math.floor((a * (1000 - hungryPm) + b * hungryPm) / 1000);
   const R = c.rest;
   for (const b of [0, 1, 2] as const) {
-    const sc = sickCourse(b, cond);
-    const dr = dayRisk(b, cond);
+    const s0 = sickCourse(b, cond), s1 = sickCourse(b, starved);
+    const d0 = dayRisk(b, cond), d1 = dayRisk(b, starved);
+    const sc = hungryPm > 0 ? { die: mix(s0.die, s1.die), recover: mix(s0.recover, s1.recover) } : s0;
+    const dr = hungryPm > 0 ? { die: mix(d0.die, d1.die), sicken: mix(d0.sicken, d1.sicken) } : d0;
     const sickDie = countOf(w, R.sick[b], sc.die, "crowd.sd", b, day);
     const recover = Math.min(R.sick[b] - sickDie, countOf(w, R.sick[b], sc.recover, "crowd.r", b, day));
     const well = R.n[b] - R.sick[b];
@@ -325,7 +336,7 @@ export function healthDay(w: World, c: Community, day: number, breadScarcity: nu
   R.n[1] += grow - age;
   R.n[2] += age;
   // About two adults in three are of an age and a household to have children.
-  const born = countOf(w, Math.floor(R.n[1] / 3), BIRTH_RATE, "crowd.b", day);
+  const born = countOf(w, Math.floor(R.n[1] / 3), Math.floor((BIRTH_RATE * (2000 - hungryPm)) / 2000), "crowd.b", day);
   R.n[0] += born;
   c.births += born;
 }

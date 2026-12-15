@@ -41,7 +41,7 @@ Branch: `claude/unwritten-age-autonomous` (the human-directed branch `claude/gal
      1. ~~Combat beyond the sow~~: done as theft, witnesses and the stall keeper's reckoning (DEC-0039). Still open from it: a second species waits for a map with wood or heath (P2); onlookers do not yet join a brawl; a keeper's wounds vanish after the fight; at night nobody suspects anyone (suspicion is P2).
      2. ~~Sleep as the reset of the learning day~~: done (DEC-0040); fatigue in tenths weighed and not adopted.
      3. ~~Households producing and consuming through the market~~: done as household books at the valley's prices, a weather-made harvest and bread that follows barley (DEC-0041).
-     3a. **Household formation** (balance, found while measuring DEC-0041): grown children marry out and found households, so the modelled households do not dwindle over decades; new households live off the map in the town until a house falls empty. Then a headless 50-year run over several worlds, with population, wealth bands and grain price as measured targets (`world-simulation.md` §6).
+     3a. ~~Household formation~~ and the first fifty-year headless run: done (DEC-0042). Open from it: the valley's consumption should follow the town's population (P2, with regions); new households live off the map (no house falls empty to them yet).
      4. The office holders of `civilizations-and-cultures.md` §10 (the reeve, the moot) as offices in `offices.ts`, with the moot hearing Mira's warning about the rising water as the first institutional decision.
      5. Light as a third principle and one store type (`magic.md` §8).
      6. False beliefs that experience corrects, and teaching as an activity (`knowledge-and-discovery.md`).

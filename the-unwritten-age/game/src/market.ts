@@ -125,9 +125,10 @@ export function marketDay(r: Region, day: number): void {
     // The harvest is the weather's (world-simulation.md §2 step 3); bread is the barley's.
     if (g.id === "grain" && make > 0 && sky) make = Math.floor((make * HARVEST[sky]) / 100);
     if (g.id === "bread") make = Math.floor((make * bake) / 100);
-    // When a good is scarce people use less of it; when it is plentiful, a little more.
+    // When a good is scarce people use less of it; when it is plentiful, more.
     const m = scarcity(g, r.stock[g.id]);
-    const use = m > 2000 ? Math.floor((g.use * 70) / 100) : m > 1300 ? Math.floor((g.use * 85) / 100) : g.use;
+    // Plenty is used freely too: fed to beasts, brewed, wasted, left to spoil.
+    const use = m > 2000 ? Math.floor((g.use * 70) / 100) : m > 1300 ? Math.floor((g.use * 85) / 100) : m < 600 ? Math.floor((g.use * 125) / 100) : m < 800 ? Math.floor((g.use * 110) / 100) : g.use;
     r.stock[g.id] = Math.max(0, r.stock[g.id] + make - use);
   }
   r.day = day;
