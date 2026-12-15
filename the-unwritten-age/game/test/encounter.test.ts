@@ -93,3 +93,32 @@ test("wounds bleed after the fight until they are bound", () => {
   }
   assert.fail("no seed produced a bleeding wound");
 });
+
+test("someone who knows wound-herbs stops a grave wound seeping and shortens its healing", () => {
+  const g = createGame();
+  const w = newWorld(9);
+  const p = player(w) as any;
+  g.engine.advanceTo(w, w.core.now + 10);
+  const mira = w.ents.mira as any;
+  assert.equal(g.engine.exec(w, { type: "treat", npc: "mira" }).ok, false, "nothing to treat yet");
+  // A grave wound, self-bound: it still seeps.
+  g.fightView(w); // no fight
+  p.body = { ...woundedBody(), wounds: [{ zone: "chest", type: "pierce", severity: 4, t: w.core.now }], bleeding: 4, blood: 80 };
+  assert.equal(g.engine.exec(w, { type: "bandage" }).ok, true);
+  assert.equal(p.body.bleeding, 1);
+  g.engine.advanceTo(w, w.core.now + 6 * 600);
+  p.x = mira.x + 1; p.y = mira.y; p.path = [];
+  const coins = p.coins;
+  const r = g.engine.exec(w, { type: "treat", npc: "mira" });
+  assert.equal(r.ok, true, String(r.error));
+  assert.equal(p.body.bleeding, 0);
+  assert.equal(p.coins, coins - 4);
+  assert.equal(p.body.wounds[0].tended, true);
+  const blood = p.body.blood;
+  g.engine.advanceTo(w, w.core.now + 3 * 36000);
+  assert.ok(p.body.blood >= blood, "no more blood is lost");
+});
+
+function woundedBody() {
+  return { id: "player", name: "You", attack: 10, defence: 15, str: 50, agi: 50, wil: 50, vit: 50, size: 100, weapon: { name: "hedge-knife", force: 8, type: "cut", ticks: 12 }, cover: {}, resolve: 55, morale: 0, stamina: 100, pain: 50, defended: 0 };
+}

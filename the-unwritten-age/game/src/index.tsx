@@ -193,7 +193,10 @@ export default function App() {
     }
     for (const id in w.ents) {
       const e = w.ents[id] as any;
-      if (e.kind === "npc" && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) return void exec({ type: "talk", npc: id });
+      if (e.kind === "npc" && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) {
+        const hurt = p.body && (p.body.bleeding > 0 || p.body.wounds.some((x: any) => x.severity >= 3 && !x.tended));
+        return void exec(e.heals && hurt ? { type: "treat", npc: id } : { type: "talk", npc: id });
+      }
     }
     if (p.activity || p.pending) return void setNotice(p.pending ? "decide first" : "you are busy; stop first");
     exec({ type: "go", actor: "player", x, y });

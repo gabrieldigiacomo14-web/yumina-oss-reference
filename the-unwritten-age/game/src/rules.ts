@@ -511,7 +511,7 @@ export function newWorld(seed: number): World {
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {
-    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line }, n.id);
+    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line, heals: n.id === "mira" }, n.id);
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);
   });
   addSow(w, addEnt as any, MAP_ID, 33, 14);

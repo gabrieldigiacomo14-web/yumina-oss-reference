@@ -225,6 +225,30 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     },
   });
 
+  // Someone who knows wound-herbs can do what the character cannot: clean, pack and bind a grave wound.
+  engine.command("treat", {
+    validate: (w, c) => {
+      const p = P(w);
+      const h = w.ents[c.npc] as any;
+      if (p.fight) return "not-now";
+      if (p.pending) return "decide-first";
+      if (!h || !h.heals) return "they-cannot-help";
+      if (!near(p, h, 1)) return "too-far";
+      return !p.body || (p.body.bleeding <= 0 && !p.body.wounds.some((x) => x.severity >= 3 && !(x as any).tended)) ? "nothing-to-treat" : null;
+    },
+    apply: (w, c) => {
+      const p = P(w) as any;
+      const h = w.ents[c.npc] as any;
+      p.path = [];
+      p.body.bleeding = 0;
+      for (const x of p.body.wounds) if (x.severity >= 3) x.tended = true;
+      const fee = Math.min(p.coins, 4);
+      p.coins -= fee;
+      say(w, `${h.name} washes the wounds with boiled water, packs them with woundwort and binds them tight. ` + (fee >= 4 ? "You pay her a copper." : "\"You can cut reeds for me when you can stand,\" she says."));
+      space.begin(w, p, "treated", 20 * MINUTE);
+    },
+  });
+
   /** Wounds close with time: called once a game day. Each severity has its own span of days. */
   function day(w: World): void {
     const p = P(w);
@@ -233,7 +257,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     const kept = [];
     for (const x of p.body.wounds) {
       const age = Math.floor((w.core.now - x.t) / (1440 * MINUTE));
-      if (age < span[x.severity]) kept.push(x);
+      if (age < ((x as any).tended ? Math.floor((span[x.severity] * 2) / 3) : span[x.severity])) kept.push(x);
       else if (x.severity >= 3) kept.push({ ...x, severity: x.severity - 2, t: w.core.now }); // a deep wound closes into a lesser one first
     }
     p.body.wounds = kept;
