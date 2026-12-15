@@ -98,6 +98,14 @@ export function householdOf(com: Community | undefined, hh: string): Household |
   return com?.hh.find((h) => h.id === hh);
 }
 
+/** Someone's day of birth: their own, or, for household folk, their household's record of it. */
+export function bornOf(com: Community | undefined, n: { born?: number; hh?: string; serial?: number }): number | undefined {
+  if (n.born !== undefined) return n.born;
+  const h = n.hh ? householdOf(com, n.hh) : undefined;
+  const i = h && n.serial !== undefined ? h.k.indexOf(n.serial) : -1;
+  return i >= 0 ? h!.m[i] : undefined;
+}
+
 /** What someone hopes for, from how their household stands today. */
 export function hopeOf(w: World, com: Community | undefined, n: { hh: string; serial: number; trade: string }, day: number): string {
   const h = householdOf(com, n.hh);

@@ -15,7 +15,7 @@ import { attrMod, learn } from "./character.ts";
 import { money, region } from "./market.ts";
 import { deed } from "./people.ts";
 import type { Person } from "./people.ts";
-import { householdOf } from "./folk.ts";
+import { bornOf, householdOf } from "./folk.ts";
 import { checkWords, wordsBonus } from "./voice.ts";
 
 /** The player's bed in the east-end lodging. */
@@ -34,7 +34,8 @@ export function nightCandidates(w: World, mapId: string): { n: Thief; per1000: n
   for (const id in w.ents) {
     const n = w.ents[id] as unknown as Thief;
     if (n.kind !== "npc" || n.dead || n.sick || n.held || n.map !== mapId || !n.hh) continue;
-    if (n.born !== undefined && day - n.born < 16 * 360) continue;
+    const born = bornOf(com, n);
+    if (born === undefined || day - born < 16 * 360) continue;
     const h = householdOf(com, n.hh);
     if (!h) continue;
     // Honest and kindly people go hungry rather than steal; it is the want, not the person, that is drawn.

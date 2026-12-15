@@ -24,7 +24,7 @@ import { LEVY } from "./moot.ts";
 import { PORT_MAP, portHolder } from "./port.ts";
 import { HOLLIN_GATE, HOLT_GATE, HOLT_MAP } from "./holt.ts";
 import { checkWords, CHRONICLER, JUDGE, judgeInput } from "./voice.ts";
-import { FIT_COST, FIT_HOURS, LEAVE, SHOP_ANVIL, SHOP_RENT } from "./shop.ts";
+import { BUY_AFTER_KEPT, FIT_COST, FIT_HOURS, fitted, HAND_WAGE, LEAVE, SHOP_ANVIL, SHOP_PRICE, SHOP_RENT } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn } from "./festivals.ts";
 import { CHAPTERS } from "./origins.ts";
 
@@ -527,6 +527,13 @@ export default function App() {
             <div style={S.dim}>{n.rel.trust >= LEAVE.trust || repute(w).score >= LEAVE.repute ? "The reeve knows enough of you to say yes." : "The reeve gives leave to people the town has reason to trust. You are not one yet."}</div>
           </div>
         ) : null}
+        {holderOf(w, "reeve")?.id === talkTo && p.shop && !p.shop.owned ? (
+          <div>
+            <div style={S.bar}>{btn(`Buy the back room outright (${money(SHOP_PRICE)})`, () => exec({ type: "buy-shop" }), "buyshop")}</div>
+            <div style={S.dim}>{p.shop.kept >= BUY_AFTER_KEPT ? "No more rent once it is yours." : "The moot sells to someone who has kept their word to customers a few times first."}</div>
+          </div>
+        ) : null}
+        {n.hh && fitted(p.shop) && !p.shop.hand && !n.hired ? <div style={S.bar}>{btn(`Offer them work at the tollhouse (${money(HAND_WAGE)} a week)`, () => exec({ type: "hire", npc: talkTo }), "hire")}</div> : null}
         {lessonsFor(p as any, n).length ? (
           <div style={S.bar}>
             {lessonsFor(p as any, n).map((f) => btn(`Be taught: ${TOPICS[f].title}${lessonFee(n) ? " (" + money(lessonFee(n)) + ")" : ""}`, () => exec({ type: "lesson", npc: talkTo, fact: f }), "l" + f))}
@@ -698,6 +705,10 @@ export default function App() {
       if (nearTo(14, 3)) acts.push(btn("Work a shift (2 h)", () => exec({ type: "work" })));
       // Your own workshop in the tollhouse back room (DEC-0059).
       if (p.shop && p.map === MAP_ID && Math.abs(p.x - SHOP_ANVIL[0]) <= 2 && Math.abs(p.y - SHOP_ANVIL[1]) <= 2) {
+        // Pieces on the nail by the door, and the hand (DEC-0066).
+        for (const it of p.items.filter((i: any) => i.maker && i.id !== p.wield && !p.worn.includes(i.id)))
+          acts.push(btn(`${(p.shop.forSale ?? []).includes(it.id) ? "Take down" : "Hang on the nail for sale"}: ${QUALITY[it.q]} ${FORMS[it.form].name}`, () => exec({ type: "offer", item: it.id }), "offer" + it.id));
+        if (p.shop.hand && w.ents[p.shop.hand.id]) acts.push(btn(`Let ${(w.ents[p.shop.hand.id] as any).name} go`, () => exec({ type: "dismiss" }), "dismiss"));
         for (const part of ["hearth", "anvil"] as const) if (!p.shop[part]) acts.push(btn(`${part === "hearth" ? "Build a forge hearth" : "Buy and set an anvil"} (${money(FIT_COST[part])}, ${FIT_HOURS[part]} h)`, () => exec({ type: "fit", part }), "fit" + part));
         if (atOwnShop(p as any)) acts.push(btn(forge ? "Leave your anvil" : "Make at your own anvil", () => setForge(forge ? null : "open"), "ownforge", !!forge));
         for (const o of p.shop.orders) acts.push(btn(`Deliver the ${o.form} to ${o.who.replace(/^One of /, "")} (${money(o.price)}, ${Math.max(0, o.due - Math.floor(w.core.now / 864000))} days left)`, () => exec({ type: "deliver", order: o.id }), "ord" + o.id));

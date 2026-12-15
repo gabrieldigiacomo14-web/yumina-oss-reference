@@ -83,6 +83,10 @@ export const DEEDS: Record<string, { text: string; weight: number; d: Partial<Re
   seized: { text: "they caught hold of you for a thief", weight: 7, d: { trust: -12, aff: -8 } },
   "backed-at-moot": { text: "you spoke for mending the drain at the moot", weight: 5, d: { resp: 6, aff: 6 } },
   "spoke-against": { text: "you spoke against mending the drain at the moot", weight: 5, d: { aff: -8, trust: -3 } },
+  // Work at the player's workshop (DEC-0066).
+  hired: { text: "you took them on at the workshop", weight: 5, d: { fam: 5, trust: 4, obl: 3, aff: 2 } },
+  unpaid: { text: "you did not pay them what they had worked for", weight: 8, d: { trust: -25, aff: -12, resp: -5 } },
+  dismissed: { text: "you let them go from the workshop, paid in full", weight: 3, d: { aff: -4 } },
   // A thief at the door in the night (DEC-0063): what the thief remembers of how they were met.
   confided: { text: "you heard them out when you caught them at your door in the night", weight: 6, d: { fam: 6, trust: 4, aff: 4 } },
   spared: { text: "you let them go with what they took", weight: 6, d: { aff: 8, obl: 6, fam: 3 } },

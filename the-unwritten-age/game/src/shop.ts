@@ -17,6 +17,21 @@ export const FIT_COST = { hearth: 150, anvil: 400 };
 export const FIT_HOURS = { hearth: 6, anvil: 1 };
 /** What the reeve asks of someone before giving leave to work a trade in Hollin. */
 export const LEAVE = { trust: 5, repute: 10 };
+/** The back room bought outright from the moot (DEC-0066): about three years' rent, and two orders kept first. */
+export const SHOP_PRICE = 2000;
+export const BUY_AFTER_KEPT = 2;
+/** A hand's wage for a week at the workshop: a labourer's day is about two coppers (SYS-ECON §1). */
+export const HAND_WAGE = 12;
+/** Where a hand stands to work: beside the anvil. */
+export const HAND_SPOT: [number, number] = [7, 17];
+
+export interface Hand {
+  id: string;
+  since: number;
+  /** wages owed and not paid */
+  owed: number;
+  made: number;
+}
 
 export interface Order {
   id: number;
@@ -38,9 +53,14 @@ export interface Shop {
   kept: number;
   missed: number;
   seq: number;
+  /** bought outright: no rent (DEC-0066) */
+  owned?: boolean;
+  hand?: Hand | null;
+  /** made pieces set out for sale at the tollhouse door */
+  forSale?: string[];
 }
 
-export const newShop = (day: number): Shop => ({ since: day, hearth: false, anvil: false, owed: 0, orders: [], kept: 0, missed: 0, seq: 0 });
+export const newShop = (day: number): Shop => ({ since: day, hearth: false, anvil: false, owed: 0, orders: [], kept: 0, missed: 0, seq: 0, hand: null, forSale: [] });
 export const fitted = (s: Shop | null | undefined) => !!s && s.hearth && s.anvil;
 
 /** What a trade would ask a smith for. */
@@ -56,15 +76,30 @@ export function custom(s: Shop): number {
  * one comes. `value` prices a fair piece of a form. Returns lines to tell the player; `lapsed` is
  * true when the lease ended for want of rent.
  */
-export function shopWeek(w: World, s: Shop, com: Community, day: number, coins: number, value: (form: string) => number, name: (h: any) => string): { lines: string[]; paid: number; lapsed: boolean } {
+export function shopWeek(w: World, s: Shop, com: Community, day: number, coins: number, value: (form: string) => number, name: (h: any) => string): { lines: string[]; paid: number; lapsed: boolean; wage: number; quit: string | null } {
   const lines: string[] = [];
-  s.owed += SHOP_RENT;
-  const paid = Math.min(coins, s.owed);
-  s.owed -= paid;
-  if (paid) lines.push(`The reeve's man comes for the workshop rent: you pay ${paid} cp${s.owed ? `, and still owe ${s.owed} cp` : ""}.`);
-  if (s.owed >= 2 * SHOP_RENT) {
-    lines.push("Two weeks' rent is owing. The reeve ends your lease of the tollhouse back room and has the anvil carried off against the debt.");
-    return { lines, paid, lapsed: true };
+  let paid = 0;
+  if (!s.owned) {
+    s.owed += SHOP_RENT;
+    paid = Math.min(coins, s.owed);
+    s.owed -= paid;
+    if (paid) lines.push(`The reeve's man comes for the workshop rent: you pay ${paid} cp${s.owed ? `, and still owe ${s.owed} cp` : ""}.`);
+    if (s.owed >= 2 * SHOP_RENT) {
+      lines.push("Two weeks' rent is owing. The reeve ends your lease of the tollhouse back room and has the anvil carried off against the debt.");
+      return { lines, paid, lapsed: true, wage: 0, quit: null };
+    }
+  }
+  // The hand's wage comes after the rent; a hand left two weeks unpaid walks out.
+  let wage = 0;
+  let quit: string | null = null;
+  if (s.hand) {
+    s.hand.owed += HAND_WAGE;
+    wage = Math.min(coins - paid, s.hand.owed);
+    s.hand.owed -= wage;
+    if (s.hand.owed >= 2 * HAND_WAGE) {
+      quit = s.hand.id;
+      s.hand = null;
+    }
   }
   for (const o of s.orders.filter((x) => x.due < day)) {
     s.missed++;
@@ -81,5 +116,15 @@ export function shopWeek(w: World, s: Shop, com: Community, day: number, coins: 
       lines.push(`${o.who} stops at the tollhouse: they want a ${form} within twelve days, and will pay ${o.price} cp for plain work or better.`);
     }
   }
-  return { lines, paid, lapsed: false };
+  return { lines, paid, lapsed: false, wage, quit };
+}
+
+/** Whether someone would take work at the workshop: grown, not keeping an office, from a household that could use the wage, and not against the player. */
+export function wouldHire(n: { born?: number; office?: string; sick?: boolean; dead?: boolean; hh?: string; rel: { trust: number; aff: number } }, day: number, band: number | undefined): string | null {
+  if (n.dead || n.sick) return "they-cannot";
+  if (!n.hh || n.born === undefined || day - n.born < 16 * 360) return "not-of-age";
+  if (n.office) return "they-have-an-office";
+  if (n.rel.trust < 0 || n.rel.aff < -10) return "they-want-nothing-from-you";
+  if (band !== undefined && band >= 3) return "they-have-no-need-of-a-wage";
+  return null;
 }

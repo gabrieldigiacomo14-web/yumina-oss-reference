@@ -19,6 +19,7 @@ Object.assign(p, { pending: null, act: null, activity: null, path: [], coins: 10
 p.shop = { ...newShop(2), anvil: true, orders: [{ id: 1, hh: "h3", who: "One of the Fielders", form: "sickle", price: 55, due: 14 }] };
 w.ents["shop-anvil"] = { id: "shop-anvil", kind: "thing", map: "hollin-east", x: SHOP_ANVIL[0], y: SHOP_ANVIL[1], name: "your anvil", type: "shop-anvil", glyph: "a", solid: false } as any;
 p.items.push(makeItem("i90", "sickle", 2));
+p.items.push(makeItem("i91", "knife", 2, undefined, 100, "you"));
 const vars = changedVars(w, {});
 const drive = async (host: any) => {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -41,8 +42,12 @@ const drive = async (host: any) => {
   out.deliver = click("Deliver the sickle");
   await wait(500);
   out.paid = host.variables.uw_ents.player.coins - before;
+  // A made piece hung on the nail by the door for market day (DEC-0066).
+  out.hang = click("Hang on the nail for sale: plain knife");
+  await wait(400);
+  out.onNail = (host.variables.uw_ents.player.shop?.forSale ?? []).includes("i91");
   return out;
 };
 const r = await runInSandbox(bundle("index.tsx", cardFiles()), { call: drive.toString(), mount: true, variables: vars, screenshot: "dist/p2-workshop.png", viewport: { width: 390, height: 844 }, timeout: 60000 } as any);
 console.log(JSON.stringify(r));
-process.exit(r.error || !r.build || !r.built || !r.ownAnvil || !r.deliver || r.paid !== 55 ? 1 : 0);
+process.exit(r.error || !r.build || !r.built || !r.ownAnvil || !r.deliver || r.paid !== 55 || !r.hang || !r.onNail ? 1 : 0);

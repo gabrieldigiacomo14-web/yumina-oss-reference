@@ -67,6 +67,8 @@ In the reeds at the south-east corner of the map a boar sow guards her young. Th
 
 New since the last refresh: money is counted in copper, silver and gold (100 cp to the silver, 100 sp to the gold). The moot sits on the green on market days when someone has put the drain before it; stand near and you may speak. A barge from the landing takes you to the river towns. Some people will teach for a fee, and some things you are told are wrong until you see otherwise. Digging at the Sunk Hall where anyone can see it is against the Charter, and the town remembers.
 
+New since the DEC-0062 refresh: a path from the north-west corner of the common leads to the Holt, a wood with a wolf that keeps out of sight by day and comes at dusk and in the lean months; going quietly may get you past it. Someone short of bread may come to your room at night; if you wake, you choose what to do. **Live plainly…** runs days at a time and stops for anything that needs you. With the workshop, you can buy the room, take on a hand, and hang pieces by the door for sale.
+
 ## If something fails
 
 A failure is useful information, not a problem you need to fix. Copy any error text exactly and note at which step it happened.

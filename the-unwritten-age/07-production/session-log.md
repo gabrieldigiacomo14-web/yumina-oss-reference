@@ -75,3 +75,4 @@
 - 2026-12-15: the thief in the night and talking a person down (DEC-0063). 135 game tests pass; sixteen sandbox checks pass (Chromium only). Card 488 KB.
 - 2026-12-15: the leap (live plainly until a date, stopping for anything that matters), a mended bellows that holds, the harvest called on the first of Mast (DEC-0064). 140 game tests pass; seventeen sandbox checks pass (Chromium only). Card 496 KB.
 - 2026-12-15: the card side of the AI: the Hollin judge for the player's own words, bounded to ±15 on a check, and the Chronicler's journal lines; hosted Test 7 (DEC-0065). 146 game tests pass; eighteen sandbox checks pass (Chromium only). Card 506 KB, schema-checked.
+- 2026-12-15: the workshop bought outright, a hired hand, pieces for sale; household folk's ages read from their household (DEC-0066). 149 game tests pass; eighteen sandbox checks pass (Chromium only). Card 517 KB.

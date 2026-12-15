@@ -25,7 +25,8 @@ import { leapSummary, leapUntil } from "./leap.ts";
 import type { LeapTarget, Routine } from "./leap.ts";
 import { addHolt, HOLLIN_GATE, HOLT_GATE, HOLT_MAP, holtDay, WALK_TICKS } from "./holt.ts";
 import type { Holt } from "./holt.ts";
-import { FIT_COST, FIT_HOURS, fitted, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_RENT, shopWeek } from "./shop.ts";
+import { BUY_AFTER_KEPT, custom, FIT_COST, FIT_HOURS, fitted, HAND_SPOT, HAND_WAGE, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_PRICE, SHOP_RENT, shopWeek, wouldHire } from "./shop.ts";
+import { bornOf, householdOf } from "./folk.ts";
 import type { Shop } from "./shop.ts";
 import { FAIR_HOURS, FAIR_PRIZE, festivalOn, judgesPrefer, rivalPiece } from "./festivals.ts";
 import { CHAPTERS, originOf, seededAnswers } from "./origins.ts";
@@ -453,6 +454,9 @@ export function createGame(): Game {
     const fest = festivalOn(Math.floor(w.core.now / DAY));
     const hour = Math.floor((w.core.now % DAY) / HOUR);
     if (fest && a.map === MAP_ID && !a.sick && !(a as any).office && (fest.brings ? hour >= FAIR_HOURS[0] && hour < FAIR_HOURS[1] : hour >= 11 && hour < 13) && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 6 * 360)) [tx, ty] = greenSpot(w, a.id as string);
+    // A hand hired at the workshop works there through the day (DEC-0066).
+    const slotNow = calendar(w.core.now).slot;
+    if ((a as any).hired && a.map === MAP_ID && !a.sick && (slotNow === "morning" || slotNow === "midday" || slotNow === "afternoon")) [tx, ty] = HAND_SPOT;
     if (sits && a.map === MAP_ID && !a.sick && w.core.now >= sits - HOUR && w.core.now < sits + HOUR && (a.born === undefined || Math.floor(w.core.now / DAY) - (a.born as number) >= 14 * 360)) [tx, ty] = greenSpot(w, a.id as string);
     a.waiting = false;
     if (a.x === tx && a.y === ty) {
@@ -763,6 +767,142 @@ export function createGame(): Game {
       p.shop = newShop(Math.floor(w.core.now / DAY));
       region(w).purse += SHOP_RENT;
       say(w, `${r.name} takes the first week's ${money(SHOP_RENT)}. "The back room of the tollhouse is yours to work in, then. Rent on market day. Build your own hearth; the walls will stand it."`);
+    },
+  });
+  // ----- owning, a hand, and pieces for sale (DEC-0066) -----
+  /** The workshop's market day after the rent: the hand's wage and week's work, and what sold from the nail. */
+  function shopMarket(w: World, wage: number, quit: string | null, day: number): void {
+    const p = player(w);
+    const s = p.shop!;
+    const com = region(w).com!;
+    if (wage) {
+      const n = w.ents[s.hand?.id ?? quit ?? ""] as any;
+      p.coins -= wage;
+      const hh = n ? householdOf(com, n.hh) : undefined;
+      if (hh) hh.$ = (hh.$ ?? 0) + wage;
+      say(w, `You pay ${n?.name ?? "your hand"} the week's ${money(wage)}.`);
+    }
+    if (quit) {
+      const n = w.ents[quit] as any;
+      if (n) {
+        n.hired = false;
+        deed(w, n, "unpaid");
+        say(w, `${n.name} has not been paid in two weeks, and does not come to the tollhouse any more.`);
+      }
+    }
+    const n = s.hand ? (w.ents[s.hand.id] as any) : null;
+    if (s.hand && (!n || n.dead)) {
+      say(w, "Your hand is dead. The tollhouse is quiet in the mornings.");
+      s.hand = null;
+    } else if (s.hand && n && !n.sick && fitted(s)) {
+      // A week's work: up to two plain or poor pieces, each from the player's own iron bars.
+      for (let k = 0; k < 2; k++) {
+        const form = s.orders[k]?.form ?? "knife";
+        const bars = Math.max(1, Math.ceil(metalFor(form) / BAR_GRAMS));
+        if ((p.inv.iron ?? 0) < bars) {
+          if (k === 0) say(w, `${n.name} had no iron to work this week.`);
+          break;
+        }
+        p.inv.iron -= bars;
+        const q = worldDraw(w, 100, "hand.q", n.id, day, k) < 40 + Math.trunc((n.traits.discipline ?? 0) / 2) ? 2 : 1;
+        p.itemSeq++;
+        p.items.push(makeItem("i" + p.itemSeq, form, q, undefined, 100, "hand"));
+        s.hand.made++;
+        say(w, `${n.name} has made a ${QUALITY[q]} ${FORMS[form].name} this week.`);
+      }
+    }
+    // Pieces on the nail: a household with the coin and the need may buy one at its worth.
+    for (const id of [...(s.forSale ?? [])]) {
+      const it = p.items.find((i) => i.id === id);
+      if (!it || it.id === p.wield || p.worn.includes(it.id)) {
+        s.forSale = (s.forSale ?? []).filter((x) => x !== id);
+        continue;
+      }
+      const price = valueOf(it);
+      const can = com.hh.filter((h) => h.m.length > 0 && (h.$ ?? 0) >= price * 4);
+      if (!can.length || worldDraw(w, 100, "shop.sell", id, day) >= Math.floor(custom(s) / 2)) continue;
+      const h = can[worldDraw(w, can.length, "shop.buyer", id, day)];
+      h.$ = (h.$ ?? 0) - price;
+      p.coins += price;
+      p.items = p.items.filter((i) => i.id !== id);
+      s.forSale = (s.forSale ?? []).filter((x) => x !== id);
+      say(w, `${familyName(h).replace(/^the /, "One of the ").replace(/^a /, "Someone from a ")} bought the ${QUALITY[it.q]} ${FORMS[it.form].name} off the nail for ${money(price)}.`);
+    }
+  }
+  engine.command("buy-shop", {
+    validate: (w) => {
+      const p = player(w);
+      if (!reeveBeside(w)) return "the-reeve-is-not-here";
+      if (!p.shop) return "no-workshop";
+      if (p.shop.owned) return "it-is-yours";
+      if (p.shop.owed > 0) return "pay-the-rent-first";
+      if (p.shop.kept < BUY_AFTER_KEPT) return "the-moot-wants-to-see-you-keep-your-word-first";
+      return p.coins < SHOP_PRICE ? "cannot-afford" : null;
+    },
+    apply: (w) => {
+      const p = player(w);
+      const r = reeveBeside(w)!;
+      p.coins -= SHOP_PRICE;
+      region(w).purse += SHOP_PRICE;
+      p.shop!.owned = true;
+      say(w, `You count out ${money(SHOP_PRICE)}. ${r.name} writes it in the moot's book and has you make your mark. The back room of the old tollhouse is yours.`);
+      region(w).com?.chron.push({ day: Math.floor(w.core.now / DAY), text: "The newcomer at the east end has bought the old tollhouse back room from the moot." });
+    },
+  });
+  const handOf = (w: World) => {
+    const h = player(w).shop?.hand;
+    return h ? ((w.ents[h.id] as any) ?? null) : null;
+  };
+  engine.command("hire", {
+    validate: (w, c) => {
+      const p = player(w);
+      const n = w.ents[c.npc] as any;
+      if (!n || n.kind !== "npc") return "no-one-there";
+      if (!beside(p, n)) return "too-far";
+      if (!fitted(p.shop)) return "no-workshop-to-work-in";
+      if (p.shop!.hand) return "you-have-a-hand";
+      const h = householdOf(region(w).com, n.hh);
+      return wouldHire({ ...n, born: bornOf(region(w).com, n) }, Math.floor(w.core.now / DAY), h?.w);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const n = w.ents[c.npc] as any;
+      p.shop!.hand = { id: n.id, since: Math.floor(w.core.now / DAY), owed: 0, made: 0 };
+      n.hired = true;
+      deed(w, n, "hired");
+      say(w, `${n.name} thinks it over, then nods. "${money(HAND_WAGE)} a week, paid on market day. I'll be at the tollhouse from first light." They will work plain pieces when there is iron to work.`);
+    },
+  });
+  engine.command("dismiss", {
+    validate: (w) => (handOf(w) ? null : "no-hand"),
+    apply: (w) => {
+      const p = player(w);
+      const n = handOf(w);
+      const owed = p.shop!.hand!.owed;
+      const pay = Math.min(p.coins, owed);
+      p.coins -= pay;
+      p.shop!.hand = null;
+      n.hired = false;
+      if (pay < owed) deed(w, n, "unpaid");
+      else deed(w, n, "dismissed");
+      say(w, `You tell ${n.name} there is no more work for them.${owed ? ` You pay ${money(pay)} of the ${money(owed)} owed.` : ""}`);
+    },
+  });
+  engine.command("offer", {
+    validate: (w, c) => {
+      const p = player(w);
+      const it = p.items.find((i) => i.id === c.item);
+      if (!p.shop) return "no-workshop";
+      if (!it || it.id === p.wield || p.worn.includes(it.id)) return "not-a-spare-piece";
+      if (!it.maker) return "only-made-pieces";
+      return null;
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      const s = p.shop!;
+      s.forSale = (s.forSale ?? []).includes(c.item) ? s.forSale!.filter((x) => x !== c.item) : [...(s.forSale ?? []), c.item];
+      const it = p.items.find((i) => i.id === c.item)!;
+      say(w, s.forSale!.includes(c.item) ? `You hang the ${FORMS[it.form].name} on the nail by the tollhouse door, for whoever comes on market day.` : `You take the ${FORMS[it.form].name} down from the nail.`);
     },
   });
   engine.command("fit", {
@@ -1547,6 +1687,7 @@ export function createGame(): Game {
         p.coins -= res.paid;
         region(w).purse += res.paid;
         for (const l of res.lines) say(w, l);
+        if (!res.lapsed) shopMarket(w, res.wage, res.quit, day);
         if (res.lapsed) {
           p.shop = null;
           delete w.ents["shop-anvil"];
