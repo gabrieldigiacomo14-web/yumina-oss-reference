@@ -46,6 +46,11 @@ export interface Player extends Actor {
   pending?: string | null;
   trialsDone?: number;
   body?: Fighter;
+  /** skills held on loan from a future self: practice in them teaches nothing */
+  borrowed?: Record<string, boolean>;
+  borrowings?: number;
+  /** techniques known beyond the Ember Hand */
+  tech?: Record<string, boolean>;
   tutor?: { skill: string; bonus: number; until: number } | null;
   debts?: { to: string; amount: number; due: number }[];
   journal?: { topic: string; text: string; from: string; t: number }[];
@@ -167,7 +172,7 @@ export function createGame(): Game {
       p.coins += 1;
       p.fatigue = Math.min(100, p.fatigue + 3);
       // Three ten-minute parts set by the master to suit the hand, under his eye (teacher +35).
-      for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: (p.skills.smithing ?? 0) + 5, bonus: 35 });
+      for (let i = 0; i < 3; i++) learn(w, p, "smithing", { difficulty: (p.skills.smithing ?? 0) + 5, bonus: 35, certain: !!p.borrowed?.smithing });
       say(w, `Half an hour at the bellows and the anvil. Dorn drops a farthing in your palm. (${act.done}/${act.parts})`);
       const day = Math.floor(w.core.now / DAY);
       if (act.done === 2 && worldDraw(w, 100, "bellows", day) < 60 && attemptsUsed(w, { actor: p.id, verb: "patch", target: "bellows", window: DAY }) === 0) {
@@ -303,7 +308,7 @@ export function createGame(): Game {
       const p = player(w);
       const r = check(w, p, BELLOWS);
       p.pending = null;
-      learn(w, p, "smithing", { difficulty: BELLOWS.difficulty, band: r.band });
+      learn(w, p, "smithing", { difficulty: BELLOWS.difficulty, band: r.band, certain: !!p.borrowed?.smithing });
       const head = `${BAND_WORDS[r.band]}. `;
       if (r.band === 4) deed(w, dorn(w), "fine-work");
       if (r.band === 0) deed(w, dorn(w), "spoiled-work");
@@ -385,6 +390,23 @@ export function createGame(): Game {
     },
   });
 
+  // Quenching Palm: the Flow principle, by gesture, at touch. Taught, not known from the start.
+  engine.command("cast-quench", {
+    validate: (w, c) => {
+      const p = player(w);
+      const m = map(w);
+      if (!p.tech?.quench) return "you-do-not-know-how";
+      if (c.x < 0 || c.y < 0 || c.x >= m.w || c.y >= m.h) return "out-of-map";
+      return free(w) ?? (!near(p, c.x, c.y) ? "too-far" : p.mana < 5 ? "not-enough-mana" : null);
+    },
+    apply: (w, c) => {
+      const p = player(w);
+      p.path = [];
+      p.mana -= 5;
+      space.begin(w, p, "quench", 2 * SECOND, { cx: c.x, cy: c.y });
+    },
+  });
+
   // Timed actions that resolve when they finish.
   const baseDone = engine.handlers["act.done"];
   engine.on("act.done", (w, id: string, ctx) => {
@@ -411,6 +433,20 @@ export function createGame(): Game {
           env.apply(w, m, a.x, a.y, "heat", 120);
           a.fatigue = Math.min(100, a.fatigue + 10);
           say(w, "Disaster. The heat blooms in your own hand. You snatch it back, scorched.");
+        }
+      } else if (act.k === "quench") {
+        const r = check(w, a, { skill: "flow", difficulty: 15, verb: "quench", target: "c" + (cy * m.w + cx), window: 0 });
+        learn(w, a, "flow", { difficulty: 15, band: r.band });
+        if (r.band >= 2) {
+          const s = r.band === 4 ? 80 : r.band === 3 ? 60 : 35;
+          env.apply(w, m, cx, cy, "wet", s);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (cx + dx >= 0 && cy + dy >= 0 && cx + dx < m.w && cy + dy < m.h) env.apply(w, m, cx + dx, cy + dy, "wet", Math.floor(s / 2));
+          say(w, `${BAND_WORDS[r.band]}. Water beads out of the air and sheets down over the ground${r.band === 2 ? ", thinly" : ""}.`);
+        } else if (r.band === 1) say(w, "Failure. The damp gathers and is gone again. The mana is spent.");
+        else {
+          env.apply(w, m, a.x, a.y, "wet", 40);
+          a.fatigue = Math.min(100, a.fatigue + 5);
+          say(w, "Disaster. The water comes down on your own head, cold as the fen.");
         }
       } else if (act.k === "forage") {
         const r = check(w, a, { skill: "foraging", difficulty: 20, verb: "forage", target: "c" + (cy * m.w + cx), window: HOUR });
@@ -445,6 +481,24 @@ export function createGame(): Game {
       revoke: (w, c) => removeEffectsFrom(w, c.parties[0], c.id),
       describe: (t) => `${t.label}: ${t.pct}% of normal while the trial lasts`,
     })
+    .kind("borrow", {
+      apply: (w, c, t) => {
+        const p = player(w);
+        addEffect(w, p.id, { src: c.id, stat: "skill." + t.skill, add: t.add as number, until: -1, label: "Borrowed" });
+        p.borrowed = { ...(p.borrowed ?? {}), [t.skill as string]: true };
+        p.borrowings = (p.borrowings ?? 0) + 1;
+      },
+      revoke: (w, c, t) => {
+        const p = player(w);
+        removeEffectsFrom(w, p.id, c.id);
+        if (p.borrowed) delete p.borrowed[t.skill as string];
+      },
+      describe: (t) => `${t.skill} +${t.add}, lent by the smith you may yet become. While it is borrowed, practice teaches you nothing`,
+    })
+    .kind("dull", {
+      apply: (w, c, t) => void addEffect(w, player(w).id, { src: c.id + ":price", stat: "skill." + t.skill, add: -(t.add as number), until: w.core.now + (t.days as number) * DAY, label: "Dulled" }),
+      describe: (t) => `${t.skill} −${t.add} for ${t.days} days: the hand remembers a skill it has not earned and fumbles its own`,
+    })
     .kind("manacap", {
       apply: (w, c, t) => {
         const p = player(w);
@@ -462,11 +516,15 @@ export function createGame(): Game {
       if (open) return "already-bound";
       if (c.form === "trial" && (p.trialsDone ?? 0) >= 1) return "the-stone-is-silent";
       if (c.form === "bargain" && p.edge) return "already-holding-an-edge";
-      return c.form === "bargain" || c.form === "trial" ? free(w) : "unknown-form";
+      return c.form === "bargain" || c.form === "trial" || c.form === "borrowing" ? free(w) : "unknown-form";
     },
     apply: (w, c) => {
+      // A second borrowing from the same future costs more: the Law prices repetition (FND-META §5).
+      const again = player(w).borrowings ?? 0;
       const k =
-        c.form === "bargain"
+        c.form === "borrowing"
+          ? contracts.offer(w, { form: "borrowing", parties: ["player"], binding: "the Leaning Stone (a Threshold)", title: "The Smith You May Become", grant: [{ kind: "borrow", skill: "smithing", add: 30 }], price: [{ kind: "dull", skill: "smithing", add: 8 + 4 * again, days: 3 + again }, { kind: "fatigue", add: 20 }], priceAt: "end", duration: DAY })
+          : c.form === "bargain"
           ? contracts.offer(w, { form: "bargain", parties: ["player"], binding: "the Leaning Stone (a Threshold)", title: "The Sure Hand", grant: [{ kind: "edge", skill: "smithing", add: 25 }], price: [{ kind: "fatigue", add: 30 }], priceAt: "accept", duration: 0 })
           : contracts.offer(w, { form: "trial", parties: ["player"], binding: "the Leaning Stone (a Threshold)", title: "The Lean Season", grant: [{ kind: "effect", stat: "cap.mana", pct: 50, label: "Mana capacity" }], price: [], priceAt: "end", reward: [{ kind: "manacap", add: 4 }], duration: 0, need: 3, qualifies: "hard workings" });
       say(w, "You lay your hand on the Leaning Stone. Terms settle in your mind, exact as a ledger.");
@@ -526,7 +584,7 @@ export function newWorld(seed: number): World {
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {
-    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line, heals: n.id === "mira", goal: n.goal, teaches: n.teaches, teaching: n.teaching, lends: n.lends, ...personProps(w, n.id) }, n.id);
+    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line, heals: n.id === "mira", goal: n.goal, teaches: n.teaches, teaching: n.teaching, shows: n.shows, lends: n.lends, ...personProps(w, n.id) }, n.id);
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);
   });
   addSow(w, addEnt as any, MAP_ID, 33, 14);

@@ -357,8 +357,10 @@ export default function App() {
       if (nearTo(27, 6)) {
         acts.push(btn("Stone: ask a bargain", () => exec({ type: "ask-stone", form: "bargain" })));
         acts.push(btn("Stone: ask a trial", () => exec({ type: "ask-stone", form: "trial" })));
+        acts.push(btn("Stone: ask to borrow", () => exec({ type: "ask-stone", form: "borrowing" })));
       }
       acts.push(btn("Ember Hand", () => setTarget(target === "cast-ember" ? null : "cast-ember"), "ember", target === "cast-ember"));
+      if (p.tech && p.tech.quench) acts.push(btn("Quenching Palm", () => setTarget(target === "cast-quench" ? null : "cast-quench"), "quench", target === "cast-quench"));
       if ((p.inv.tinder ?? 0) > 0) acts.push(btn("Lay tinder", () => setTarget(target === "lay-tinder" ? null : "lay-tinder"), "tinder", target === "lay-tinder"));
       acts.push(btn("Gather reeds", () => setTarget(target === "forage" ? null : "forage"), "forage", target === "forage"));
       acts.push(btn("Rest", () => exec({ type: "rest" })));

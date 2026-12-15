@@ -37,6 +37,8 @@ export interface Person extends Actor {
   mem: Memory[];
   teaches?: string;
   teaching?: number;
+  /** a technique this person can show */
+  shows?: string;
   lends?: boolean;
 }
 
@@ -110,6 +112,7 @@ export interface Request {
 
 export const REQUESTS: Record<string, Request> = {
   teach: { id: "teach", label: "Ask to be taught", size: 22, term: (r) => Math.trunc((r.aff + r.resp) / 3) + Math.trunc(r.fam / 5) },
+  show: { id: "show", label: "Ask to be shown the Quenching Palm", size: 34, term: (r) => Math.trunc((r.aff + r.trust) / 2) + Math.trunc(r.resp / 4) + Math.trunc(r.fam / 5) },
   lend: { id: "lend", label: "Ask for the loan of six coppers", size: 42, term: (r) => Math.trunc(r.trust / 2) + Math.trunc(r.resp / 3) + Math.trunc(r.aff / 5) + Math.trunc(r.fam / 8) },
 };
 
@@ -124,6 +127,7 @@ interface Talker extends Actor {
   pending?: string | null;
   fight?: unknown;
   tutor?: { skill: string; bonus: number; until: number } | null;
+  tech?: Record<string, boolean>;
   debts?: { to: string; amount: number; due: number }[];
   journal?: { topic: string; text: string; from: string; t: number }[];
 }
@@ -140,6 +144,7 @@ export function requestOdds(p: Talker, n: Person, id: string): number[] {
 export function requestsFor(p: Talker, n: Person): string[] {
   const out: string[] = [];
   if (n.teaches && !(p.tutor && p.tutor.until > 0 && p.tutor.skill === n.teaches)) out.push("teach");
+  if (n.shows && !(p.tech ?? {})[n.shows]) out.push("show");
   if (n.lends && !(p.debts ?? []).some((d) => d.to === n.id)) out.push("lend");
   return out;
 }
@@ -275,6 +280,12 @@ export function installPeople(engine: Engine, space: Space) {
         p.tutor = { skill: n.teaches!, bonus, until: w.core.now + (r.band === 4 ? 2 : 1) * DAY };
         deed(w, n, "taught");
         say(w, r.band === 2 ? `"Watch, then, while I work. I have no time to stand over you." (${n.teaches}: learning +${bonus}% until this time tomorrow)` : `${n.name} shows you how it is done, slowly, and makes you do it again. (${n.teaches}: learning +${bonus}% ${r.band === 4 ? "for two days" : "until this time tomorrow"})`);
+      } else if (q.id === "show") {
+        if (r.band === 2) return void say(w, `"Not today. Come when the reeds are cut, and bring your patience."`);
+        p.tech = { ...(p.tech ?? {}), [n.shows!]: true };
+        if ((p.skills.flow ?? 0) < 5) p.skills.flow = 5;
+        deed(w, n, "taught");
+        say(w, `${n.name} cups her wet hand and turns it over, and the air above the path darkens and drips. She makes you do it until your fingers ache. You know the Quenching Palm (Flow).`);
       } else if (q.id === "lend") {
         const amount = r.band === 2 ? LOAN / 2 : LOAN;
         p.coins += amount;

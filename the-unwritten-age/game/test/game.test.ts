@@ -8,7 +8,7 @@ import type { GridMap } from "../../uwe/src/space.ts";
 import type { Contract } from "../../uwe/src/contracts.ts";
 import { HOUR, MINUTE, DAY } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
-import { BELLOWS, createGame, emberCost, manaCap, MAP_ID, newWorld, odds, player, START_TICK } from "../src/rules.ts";
+import { BELLOWS, createGame, emberCost, manaCap, MAP_ID, newWorld, odds, player, skillOf, START_TICK } from "../src/rules.ts";
 
 const lines = (w: World) => w.log.filter((e) => e.k === "say").map((e) => e.d as string);
 /** Advance, passing through halts, like a player who keeps pressing "continue". */
@@ -233,4 +233,62 @@ test("the market: prices follow stock, trades move them, and seasons show", asyn
   assert.ok(max[0] <= GOOD.grain.base * 6 && min[0] >= GOOD.grain.base / 4);
   assert.ok(Math.abs(r.stock.grain - GOOD.grain.stock) < GOOD.grain.stock * 0.15, "the year roughly balances: " + r.stock.grain);
   assert.ok(SHILLING === 48);
+});
+
+test("a Borrowing: a skill held for a day, no learning from it, and a price when it ends", () => {
+  const g = createGame();
+  const w = newWorld(31);
+  const p = player(w) as any;
+  p.x = 26; p.y = 6;
+  const r = g.engine.exec(w, { type: "ask-stone", form: "borrowing" });
+  assert.equal(r.ok, true, String(r.error));
+  const c = w.contracts[r.result as string] as any;
+  const d = g.contracts.disclose(c);
+  assert.ok(d.grant.join(" ").includes("lent by the smith you may yet become"));
+  assert.ok(d.price.join(" ").includes("−8 for 3 days"), "the whole price is disclosed before acceptance: " + d.price.join(" | "));
+  const base = skillOf(p, "smithing");
+  assert.equal(g.engine.exec(w, { type: "contract.accept", id: c.id }).ok, true);
+  assert.equal(skillOf(p, "smithing"), base + 30);
+  // Work with the borrowed hand: paid as usual, but nothing is learned.
+  p.x = 14; p.y = 4; w.core.now = Math.max(w.core.now, 9 * 36000);
+  const lu = p.lu.smithing ?? 0, raw = p.skills.smithing;
+  assert.equal(g.engine.exec(w, { type: "work" }).ok, true);
+  for (let i = 0; i < 6 && p.activity; i++) { g.engine.advanceTo(w, w.core.now + 36000); if (p.pending === "bellows") g.engine.exec(w, { type: "leave-it" }); }
+  assert.equal(p.lu.smithing ?? 0, lu);
+  assert.equal(p.skills.smithing, raw);
+  // A day later it ends: the skill is gone and the hand is dulled for three days.
+  const fatigue = p.fatigue;
+  g.engine.advanceTo(w, w.core.now + 864000);
+  assert.equal(c.state, "settled");
+  assert.equal(skillOf(p, "smithing"), raw - 8);
+  assert.ok(p.fatigue >= Math.min(100, fatigue) || p.fatigue >= 20);
+  g.engine.advanceTo(w, w.core.now + 3 * 864000 + 10);
+  assert.equal(skillOf(p, "smithing"), raw);
+  // Borrowing again from the same future is dearer.
+  p.x = 26; p.y = 6; p.path = [];
+  const r2 = g.engine.exec(w, { type: "ask-stone", form: "borrowing" });
+  assert.equal(r2.ok, true, String(r2.error));
+  assert.ok(g.contracts.disclose(w.contracts[r2.result as string] as any).price.join(" ").includes("−12 for 4 days"));
+});
+
+test("the Quenching Palm must be learned, and puts out a fire", () => {
+  const g = createGame();
+  const w = newWorld(32);
+  const p = player(w) as any;
+  p.x = 8; p.y = 13;
+  assert.equal(g.engine.exec(w, { type: "cast-quench", x: 8, y: 12 }).error, "you-do-not-know-how");
+  p.tech = { quench: true };
+  p.skills.flow = 60; // a practised hand, so the outcome is not in doubt
+  p.skills.heat = 70;
+  p.inv.tinder = 3;
+  g.engine.exec(w, { type: "lay-tinder", x: 8, y: 12 });
+  g.engine.exec(w, { type: "cast-ember", x: 8, y: 12 });
+  g.engine.advanceTo(w, w.core.now + 400);
+  const m = w.maps["hollin-east"] as any;
+  const i = 12 * m.w + 8;
+  assert.equal(m.env.st[i], 1, "the tinder is alight");
+  p.mana = 20;
+  assert.equal(g.engine.exec(w, { type: "cast-quench", x: 8, y: 12 }).ok, true);
+  g.engine.advanceTo(w, w.core.now + 600);
+  assert.notEqual(m.env.st[i], 1, "the fire is out");
 });

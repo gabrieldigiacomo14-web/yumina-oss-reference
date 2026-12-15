@@ -22,6 +22,7 @@ export const SKILL_ATTRS: Record<string, [string, string]> = {
   smithing: ["str", "dex"],
   foraging: ["per", "mem"],
   heat: ["ctl", "con"],
+  flow: ["ctl", "con"],
   blades: ["agi", "str"],
   evasion: ["agi", "per"],
   persuasion: ["wil", "int"],
