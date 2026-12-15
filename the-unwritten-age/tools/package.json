@@ -1,0 +1,10 @@
+{
+  "name": "unwritten-age-tools",
+  "private": true,
+  "type": "module",
+  "description": "Build and test tools. Uses Yumina's own card bundler from this checkout (read-only) so local builds match what the platform does.",
+  "devDependencies": {
+    "sucrase": "^3.35.0",
+    "tsx": "^4.19.0"
+  }
+}

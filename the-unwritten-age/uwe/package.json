@@ -1,0 +1,12 @@
+{
+  "name": "uwe",
+  "private": true,
+  "version": "0.1.0",
+  "description": "UWE - Universal World Engine (provisional name). Deterministic, platform-free RPG simulation core. No runtime dependencies.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "engines": { "node": ">=22.18" }
+}

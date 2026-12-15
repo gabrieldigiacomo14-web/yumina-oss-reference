@@ -23,6 +23,9 @@ The smallest set of tests that would confirm or overturn the architecture. Each 
 | **TE-08** | Do save migrations work in the envelope? | Save with schema v1, load with v2 | Migrated without loss | Content growth | Local |
 | **TE-10** | Does world reconstruction preserve everything meaningful? | Build a region from catalog + seeds, apply 500 random commands, save, reload, compare against the live state; then change a generator version and reload | Identical meaningful state (ownership, relationships, discoveries, history, unique entities); generator change handled by migration | Save-state architecture | Local |
 | **TE-11** | Can live movement run on a fixed-step deterministic clock inside the sandbox? | A minimal grid with one walker and 20 NPCs on a fixed-step tick (integer time), interpolated drawing, speeds 0×/1×/10×/1000×; record input, replay it, compare state hashes; measure save traffic with `patchVariables` at 1, 4 and 10 s | Replays identical; tick cost under 2 ms for the scene; no frame-rate dependence; save traffic acceptable on mobile | Group B (B2, B3); DEC-0002 | Local Chromium first; hosted and iPhone separately (never reported as hosted) |
+
+**TE-11 was run on 2026-12-15 (local only): passed.** Results and limits: `experiments/te-11-live-clock/README.md`. The engine uses an event-scheduled clock instead of the fixed step the row describes (DEC-0005).
+
 | **TE-09** | Can a revert-detecting ledger work without breaking consistency? (only if Ironman mode is wanted) | Monotonic commit counter in run state plus a small per-run marker in `persist: "player"`; revert and observe | Revert is *detected*; no benefit/cost split | Optional Ironman | Hosted, later |
 
 **Order:** TE-04 and TE-08 can run now in this container. TE-01, TE-02, TE-03 need the director's hosted Yumina account (or the director playing a test card I prepare). TE-07 needs a physical iPhone.
