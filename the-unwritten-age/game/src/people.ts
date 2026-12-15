@@ -10,6 +10,7 @@ import type { World } from "../../uwe/src/world.ts";
 import { attrMod } from "./character.ts";
 import { GOODS, money, PENNY, price, scarcity, region } from "./market.ts";
 import { recentNews } from "./region.ts";
+import { learnFact } from "./knowledge.ts";
 
 export interface Rel {
   /** familiarity 0–100; the rest −100…100 */
@@ -168,7 +169,7 @@ export function topicsFor(w: World, n: Person): Topic[] {
     { id: "hopes", label: "What they want" },
     { id: "news", label: "News" },
   ];
-  if (n.id === "mira") t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" });
+  if (n.id === "mira") t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" }, { id: "weather", label: "Reading the sky" });
   if (n.id === "wynn") t.push({ id: "stone", label: "The Leaning Stone" });
   if (n.mem.length > 1) t.push({ id: "you", label: "What they make of you" });
   return t;
@@ -177,6 +178,10 @@ export function topicsFor(w: World, n: Person): Topic[] {
 /** The reply to a topic, composed from the world as it is at this moment. */
 export function answer(w: World, n: Person, topic: string): string {
   if (topic === "work") return n.sick ? `${n.name} is grey in the face and wrapped in a blanket. "Not today. Ask me when I can stand."` : n.line;
+  if (topic === "weather")
+    return n.rel.fam < 8
+      ? `${n.name} glances up. "It does what it does. Watch it a few years and you'll know as much as I."`
+      : `"Three things worth knowing," says ${n.name}. "Swifts low and the wind backing west: storm tomorrow. A ring round the moon and iron in the air: snow. A sky that clears hard at dusk, stars sharp: frost by morning. The rest is guessing."`;
   if (topic === "news") {
     const com = region(w).com;
     const news = com ? recentNews(com, Math.floor(w.core.now / DAY)) : [];
@@ -252,6 +257,17 @@ export function installPeople(engine: Engine, space: Space) {
       const text = answer(w, n, c.topic);
       say(w, text);
       note(w, c.topic, text, n.name);
+      // What is told becomes something known, marked as told (SYS-KNOW §3).
+      const told = (id: string, stage: number) => learnFact(w, p as any, id, stage, "told", n.name);
+      if (c.topic === "stone") {
+        told("place.stone", 1);
+        told("law.exchange.price", 1);
+      } else if (c.topic === "sow") {
+        told("sp.fen-boar", 2);
+        told("place.wallow", 2);
+      } else if (c.topic === "prices" && text.includes("arket day")) told("custom.market-day", 2);
+      else if (c.topic === "work" && n.id === "dorn" && n.rel.fam >= 10 && !n.sick) told("method.forging", 2);
+      else if (c.topic === "weather" && n.rel.fam >= 8) for (const k of ["storm", "snow", "frost"]) told("sign." + k, 2);
       p.path = [];
       space.begin(w, p, "talk", 2 * MINUTE);
     },

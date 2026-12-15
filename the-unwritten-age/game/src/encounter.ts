@@ -12,6 +12,7 @@ import { attrMod, learn } from "./character.ts";
 import { worldDraw } from "../../uwe/src/resolve.ts";
 import { burdened, FISTS, FORMS, MATERIALS, weaponOf, zoneCover } from "./items.ts";
 import type { Item } from "./items.ts";
+import { observe } from "./knowledge.ts";
 
 export const HEDGE_KNIFE: Weapon = { name: "hedge-knife", force: 8, type: "cut", ticks: 12 };
 export const WOOL = { cut: 1, pierce: 0, crush: 1 };
@@ -112,6 +113,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
     p.pending = null;
     if (foe) (foe as any).calmUntil = w.core.now + 30 * MINUTE;
     say(w, text);
+    observe(w, p as any, "sp.fen-boar", "fight" + w.core.now, 3, "tested");
     ctx.halt("fight-ended", { reason });
   }
 
@@ -124,6 +126,8 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
       if (!e.warned && near(p, e, 7)) {
         e.warned = true;
         say(w, "The mud here is torn up in long furrows, and a wallow lies wet under the reeds. A sow has young close by. She will not bear anyone nearer.");
+        observe(w, p as any, "sp.fen-boar", "sign", 3);
+        observe(w, p as any, "place.wallow", "sign", 1);
         p.path = [];
         return void ctx.halt("sign", { kind: "boar-rootings" });
       }
@@ -174,6 +178,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
       p.pending = null;
       (foe as any).calmUntil = w.core.now + 30 * MINUTE;
       say(w, "You go down in the mud. The sow stands over you a long moment, then turns back to her young. You lie there until the sky stops turning.");
+      observe(w, p as any, "sp.fen-boar", "fight" + w.core.now, 3, "tested");
       space.begin(w, p, "stunned", 10 * MINUTE);
       return void ctx.halt("fight-ended", { reason: "down" });
     }

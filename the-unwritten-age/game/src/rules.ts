@@ -18,8 +18,10 @@ import { GOOD, isMarketDay, marketDay, money, newRegion, PENNY, quote, region, R
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
 import type { Intent, Item } from "./items.ts";
-import { bandOf, dayRisk, healthDay, newCommunity, sickCourse, weatherFor, weatherLine } from "./region.ts";
+import { bandOf, dayRisk, healthDay, newCommunity, sickCourse, signFor, weatherFor, weatherLine } from "./region.ts";
 import { scarcity } from "./market.ts";
+import { learnFact, observe, stageOf, startingFacts } from "./knowledge.ts";
+import type { Fact } from "./knowledge.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
@@ -55,6 +57,10 @@ export interface Player extends Actor {
   cold?: number;
   wet?: number;
   exposed?: number;
+  /** what the character knows, in stages (SYS-KNOW) */
+  facts?: Record<string, Fact>;
+  /** a sign in the sky last noted, waiting to be borne out */
+  sign?: { kind: string; day: number } | null;
   /** a one-use advantage bought by a bargain */
   edge?: { skill: string; add: number } | null;
   activity?: { kind: string; parts: number; done: number; form?: string; intent?: Intent; worst?: number; serial?: number } | null;
@@ -156,6 +162,7 @@ export function upgrade(w: World): World {
       delete p.inv[k];
     }
   }
+  if (p && !p.facts) p.facts = startingFacts(w.core.now);
   const r = w.regions[REGION_ID_] as any;
   if (r && !r.com) {
     r.com = newCommunity(w, REGION_ID_);
@@ -295,6 +302,8 @@ export function createGame(): Game {
         const it = makeItem("i" + ++p.itemSeq, act.form!, q, undefined, 100, "you");
         p.items.push(it);
         say(w, `It is done: a ${QUALITY[q]} ${form.name}, your own work.`);
+        observe(w, p, "method.forging", "piece" + p.itemSeq, 3, "tested");
+        observe(w, p, "mat." + it.mats[0], "piece" + p.itemSeq, 3, "tested");
         if (q >= 3) deed(w, dorn(w), "good-piece");
         return ctx.halt("activity-ended");
       }
@@ -556,7 +565,13 @@ export function createGame(): Game {
     const r = region(w);
     if (!r.com || player(w).pending === "dead") return;
     const day = Math.floor(w.core.now / DAY);
-    say(w, weatherLine(r.com.wx, weatherFor(w, r.id, day + 1, r.com.wx.kind)));
+    const p = player(w);
+    const tomorrow = weatherFor(w, r.id, day + 1, r.com.wx.kind);
+    say(w, weatherLine(r.com.wx, tomorrow, (k) => stageOf(p, "sign." + k) >= 2));
+    // Yesterday's sky, borne out by today's weather, is evidence. Twice seen, it is known.
+    if (p.sign && p.sign.day === day - 1 && p.sign.kind === r.com.wx.kind) observe(w, p, "sign." + p.sign.kind, "d" + day, 2, "seen");
+    const k = signFor(r.com.wx, tomorrow);
+    p.sign = k ? { kind: k, day } : null;
   });
 
   // The daily regional event, at three in the morning (SYS-SIM §2).
@@ -719,6 +734,9 @@ export function createGame(): Game {
         const mult = act.mult as number;
         const r = check(w, a, { skill: "heat", difficulty: 15 + 5 * (mult - 1), verb: "ember", target: "c" + (cy * m.w + cx), window: 0 });
         learn(w, a, "heat", { difficulty: 15 + 5 * (mult - 1), band: r.band });
+        // An experiment whether meant or not: the same working on different ground (SYS-KNOW §5).
+        const ground = mult >= 6 ? "frozen" : mult >= 4 ? "soaked" : mult >= 2 ? "damp" : "dry";
+        if (ground !== "dry" || a.facts?.["law.tendency.wet"]) observe(w, a, "law.tendency.wet", ground, 3, "tested");
         if (r.band >= 2) {
           env.apply(w, m, cx, cy, "heat", r.band === 4 ? 650 : r.band === 3 ? 520 : 320);
           say(w, `${BAND_WORDS[r.band]}. Heat gathers under your palm${r.band === 2 ? ", thin and wavering" : ""}.`);
@@ -842,12 +860,19 @@ export function createGame(): Game {
           ? contracts.offer(w, { form: "bargain", parties: ["player"], binding: "the Leaning Stone (a Threshold)", title: "The Sure Hand", grant: [{ kind: "edge", skill: "smithing", add: 25 }], price: [{ kind: "fatigue", add: 30 }], priceAt: "accept", duration: 0 })
           : contracts.offer(w, { form: "trial", parties: ["player"], binding: "the Leaning Stone (a Threshold)", title: "The Lean Season", grant: [{ kind: "effect", stat: "cap.mana", pct: 50, label: "Mana capacity" }], price: [], priceAt: "end", reward: [{ kind: "manacap", add: 4 }], duration: 0, need: 3, qualifies: "hard workings" });
       say(w, "You lay your hand on the Leaning Stone. Terms settle in your mind, exact as a ledger.");
+      learnFact(w, player(w), "place.stone", 2, "seen");
+      learnFact(w, player(w), "law.exchange.price", 2, "seen");
+      learnFact(w, player(w), "law.exchange." + c.form, 2, "seen");
       return k.id;
     },
   });
   contracts.onChange = (w, c) => {
     if (c.state === "active") say(w, `Bound: ${c.title}.`);
     else if (c.state === "settled") say(w, `${c.title} is complete.`);
+    if (c.parties[0] === "player" && (c.state === "settled" || (c.state === "active" && c.form === "bargain"))) {
+      learnFact(w, player(w), "law.exchange." + c.form, 3, "tested");
+      learnFact(w, player(w), "law.exchange.price", 3, "tested");
+    }
     else if (c.state === "declined") say(w, "You take your hand away. Nothing is owed.");
   };
 
@@ -894,6 +919,7 @@ export function createGame(): Game {
       if ((p.wet ?? 0) < rain) p.wet = Math.min(rain, (p.wet ?? 0) + 5);
       else if ((p.wet ?? 0) > rain && moist < 50) p.wet = Math.max(rain, p.wet! - (ground >= 30 ? 8 : 2));
       const felt = ground + airOffset(cal.month, cal.slot) + (wx?.temp ?? 0) + warmthOf(wornItems(p), p.wet ?? 0) - Math.floor((p.wet ?? 0) / 10) + (roofed ? 5 : 0) + (forgeLit ? 12 : 0) + (abed ? 8 : 0);
+      if ((p.wet ?? 0) >= 30 && felt < 18 && wornItems(p).some((i) => i.mats[0] === "wool")) learnFact(w, p, "method.wet-wool", 2, "seen");
       const c = coldStep(p, felt);
       if (c === "cold") say(w, "You are cold.");
       if (c === "chilled") say(w, "You are shivering hard. Your fingers are clumsy with it.");
@@ -924,7 +950,7 @@ export function newWorld(seed: number): World {
   for (const row of MAP_ROWS) for (const ch of row) tiles.push(Math.max(0, TERRAINS.findIndex((t) => t.ch === ch)));
   const m: GridMap = { id: MAP_ID, w: W, h: MAP_ROWS.length, tiles, ambient: 12, wind: [1, 0], active: [] };
   w.maps[MAP_ID] = m;
-  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15, persuasion: 12 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 }, items: [makeItem("i1", "hedge-knife", 2, undefined, 80), makeItem("i2", "shirt", 2, undefined, 70), makeItem("i3", "hose", 2, undefined, 70), makeItem("i4", "shoes", 2, undefined, 70)], worn: ["i2", "i3", "i4"], wield: "i1", itemSeq: 4, cold: 0, wet: 0 };
+  const p: Omit<Player, "id" | "kind"> = { map: MAP_ID, x: 8, y: 18, name: "You", attrs: { ...DEFAULT_ATTRS }, skills: { smithing: 12, foraging: 8, heat: 14, blades: 10, evasion: 15, persuasion: 12 }, lu: {}, nourish: 60, spirits: 50, mana: 20, manaCap: 20, fatigue: 10, coins: 5 * PENNY, inv: { tinder: 1, bread: 2 }, items: [makeItem("i1", "hedge-knife", 2, undefined, 80), makeItem("i2", "shirt", 2, undefined, 70), makeItem("i3", "hose", 2, undefined, 70), makeItem("i4", "shoes", 2, undefined, 70)], worn: ["i2", "i3", "i4"], wield: "i1", itemSeq: 4, cold: 0, wet: 0, facts: startingFacts(START_TICK) };
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {

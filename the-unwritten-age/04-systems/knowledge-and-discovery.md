@@ -128,6 +128,7 @@ The player-facing record of what the character knows: facts by topic with their 
 
 - **P0:** implicit only (the odds panel shows exact odds; the sheet shows the wet-ground multiplier once experienced).
 - **P1:** facts with stages for about 60 topics (materials, plants, species, the Heat rules, three people); the stage-dependent item and species displays; teaching as an activity; one experiment template (cost of a working against ground wetness); the journal.
+- **Built so far in P1 (2026-12-15, `game/src/knowledge.ts`):** 26 topics, not yet 60; stages 1–3 in use; told / seen / tested; one experiment (the Ember Hand against ground wetness) and learning by repeated observation (weather signs); the journal. See DEC-0034.
 - **P2:** carriers in world state with loss and copying; the three-routes check in the build; Classical Ivathi as the first gated capability; the first mystery (what lies under the Greyfen) with its carriers.
 
 ## Interactions

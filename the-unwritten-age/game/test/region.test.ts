@@ -34,6 +34,8 @@ test("weather: the same day is the same in every load; it lingers; each season h
   // The sky warns of a turn for the worse.
   const line = weatherLine({ kind: "clear", temp: 0, rain: 0, wind: [1, 0] }, { kind: "storm", temp: 0, rain: 70, wind: [1, 0] });
   assert.ok(line.includes("Foul weather tomorrow"));
+  const unread = weatherLine({ kind: "clear", temp: 0, rain: 0, wind: [1, 0] }, { kind: "storm", temp: 0, rain: 70, wind: [1, 0] }, () => false);
+  assert.ok(unread.includes("swifts are flying low") && !unread.includes("tomorrow"), "the untaught see the sky but not its meaning");
   assert.ok(!weatherLine({ kind: "storm", temp: 0, rain: 70, wind: [1, 0] }, { kind: "storm", temp: 0, rain: 70, wind: [1, 0] }).includes("tomorrow"));
 });
 

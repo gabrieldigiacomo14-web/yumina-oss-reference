@@ -1,0 +1,150 @@
+// What the character knows (04-systems/knowledge-and-discovery.md): facts held in stages,
+// each marked by how it was come by. The interface shows the character's knowledge, not the
+// world's: names, numbers and odds sharpen as the stage rises.
+import { logEvent } from "../../uwe/src/world.ts";
+import type { World } from "../../uwe/src/world.ts";
+import { MATERIALS } from "./items.ts";
+
+export type How = "told" | "read" | "seen" | "tested";
+export const STAGES = ["unknown", "noticed", "familiar", "understood", "mastered"];
+
+export interface Fact {
+  /** stage 1–4 */
+  s: number;
+  how: How;
+  from?: string;
+  t: number;
+  /** distinct observations or trials made so far, for facts learned by evidence */
+  seen?: string[];
+}
+
+export interface Knower {
+  facts?: Record<string, Fact>;
+}
+
+export interface Topic {
+  kind: "material" | "creature" | "law" | "sign" | "place" | "person" | "method" | "custom";
+  title: string;
+  /** what the character can say of it at stages 1, 2 and 3 (4 repeats 3 unless given) */
+  text: string[];
+}
+
+const material = (id: string, familiar: string, exact: string): [string, Topic] => {
+  const m = MATERIALS[id];
+  return ["mat." + id, { kind: "material", title: m.name, text: [`You have heard the name: ${m.name}. You could not pick it out.`, familiar, exact + ` Hardness ${m.hard}, toughness ${m.tough}, edge ${m.edge}.`] }];
+};
+
+export const TOPICS: Record<string, Topic> = Object.fromEntries([
+  material("iron", "Bog iron: tough, takes a fair edge, rusts.", "Bog iron, smelted from fen ore: the valley's working metal."),
+  material("steel", "Bloomery steel: harder than iron and holds a far better edge; only a skilled smith makes it.", "Bloomery steel: iron worked with charcoal until it hardens."),
+  material("bronze", "Bronze: a yellow trade metal, heavy, does not rust.", "Bronze: copper and tin, cast not forged."),
+  material("ash", "Ash: springy and light. The wood for hafts.", "Ash wood: the best haft and shaft wood in the valley."),
+  material("oak", "Blackmast oak: heavy, hard, slow to rot.", "Blackmast oak from the Hangerwood."),
+  material("withy", "Sallow withy: bends without breaking. Baskets, hurdles.", "Sallow withy from the fen edge."),
+  material("reed", "Reed: thatch and tinder. Burns fast when dry.", "Greyfen reed."),
+  material("linen", "Linen: cool and light. No warmth in it once wet.", "Linen: loses all its warmth soaked."),
+  material("wool", "Wool: warm, and still some use wet.", "Wool: keeps half its warmth soaked through."),
+  material("leather", "Leather: tough, turns a little rain.", "Leather: keeps most of its warmth wet; rots if left so."),
+  material("bone", "Bone: hard but brittle.", "Bone, antler and tusk."),
+  material("flint", "Flint: takes a wicked edge and shatters at a knock.", "Flint from the chalk downs."),
+  ["sp.fen-boar", { kind: "creature", title: "The fen boar", text: ["Something big roots in the south reeds. You have seen what it does to the mud.", "A fen boar sow: she charges whoever comes within a few strides of her young, and she is much stronger than a man. Her hide turns a light blade. She does not follow far.", "The fen boar sow: her charge is her worst blow, half as hard again as any after it; in the mud neither of you fights well; she breaks off when badly hurt, and lets go of anyone who gives ground steadily."] }],
+  ["law.tendency.wet", { kind: "law", title: "Heat on wet ground", text: ["The Ember Hand took more out of you on wet ground than on dry.", "Heat is dearer the wetter the ground: clearly more on damp earth, far more where it is soaked.", "The Ember Hand costs twice the mana on damp ground, four times on soaked ground and six times on ice. The world gives up what is likely cheaply and what is unlikely dearly."] }],
+  ["law.exchange.price", { kind: "law", title: "The Stone names its price", text: ["They say the Leaning Stone tells you the whole price before you agree.", "The Leaning Stone sets out everything given and everything owed before you say yes, and holds you to nothing if you take your hand away.", "A Threshold's terms are whole and exact before acceptance, and are kept to the letter by both sides. What is not in the terms is not owed."] }],
+  ["law.exchange.bargain", { kind: "law", title: "A bargain", text: ["A bargain: something given now for something paid now.", "A bargain is paid for at once, and what it gives is used up in the using.", "A bargain's price is taken on acceptance; nothing remains owing afterwards."] }],
+  ["law.exchange.trial", { kind: "law", title: "A trial", text: ["A trial: a hardship taken on for a lasting gain.", "A trial costs you while it lasts and pays only if you finish what it asks.", "A trial's reward is permanent and is given only on completion; the hardship ends with it."] }],
+  ["law.exchange.borrowing", { kind: "law", title: "A borrowing", text: ["A borrowing: a skill lent from what you may become.", "What is borrowed teaches you nothing while you hold it, and the price falls due when the term ends.", "A borrowing is paid at its end, in the same coin it lent, and dearer each time it is asked."] }],
+  ["sign.storm", { kind: "sign", title: "Low swifts and a west wind", text: ["Swifts flew low under a backing wind, and the next day broke in storm.", "Low swifts and a wind backing west mean foul weather tomorrow."] }],
+  ["sign.snow", { kind: "sign", title: "A ring round the moon", text: ["There was a ring round the moon, and snow the day after.", "A ring round the moon and iron in the air mean snow tomorrow."] }],
+  ["sign.frost", { kind: "sign", title: "Sharp stars", text: ["The sky cleared hard at evening, and it froze in the night.", "A sky that clears hard at evening with sharp stars means frost by morning."] }],
+  ["place.stone", { kind: "place", title: "The Leaning Stone", text: ["There is a standing stone east of the crossroads that people ask things of.", "The Leaning Stone, by the fen path east of the crossroads: a Threshold. It will make a bargain, set a trial, or lend."] }],
+  ["place.wallow", { kind: "place", title: "The old wallow", text: ["There is a wallow in the south reeds.", "The old wallow in the south-east reeds, where a sow has farrowed. Best left alone until Seedfall is out."] }],
+  ["custom.market-day", { kind: "custom", title: "Market day", text: ["Every sixth day is market day in Hollin.", "On market day the dealers take a smaller cut: buy and sell then."] }],
+  ["method.forging", { kind: "method", title: "Forging a piece", text: ["A piece is made at the anvil and finished in the quench.", "Two moments decide a forged piece, the forging and the quench, and the worse of the two sets its quality. Hurried work can never be better than poor or plain.", "Quality follows the worse of the forging and the quench, capped by the smith's rank: plain for a novice, good for an apprentice, fine for a practised hand, superb only for an expert taking pains."] }],
+  ["method.wet-wool", { kind: "method", title: "Wet clothes", text: ["Wet clothes are cold clothes.", "Soaked linen is worse than nothing; soaked wool is still worth wearing."] }],
+]);
+
+export function stageOf(p: Knower, id: string): number {
+  return p.facts?.[id]?.s ?? 0;
+}
+
+/** Raise a fact to at least this stage. Returns true if the character now knows more. */
+export function learnFact(w: World, p: Knower, id: string, stage: number, how: How, from?: string): boolean {
+  const facts = (p.facts ??= {});
+  const old = facts[id];
+  if (old && old.s >= stage) return false;
+  const f: Fact = { s: stage, how, t: w.core.now };
+  if (from) f.from = from;
+  if (old?.seen) f.seen = old.seen;
+  facts[id] = f;
+  const topic = TOPICS[id];
+  if (topic) logEvent(w, "say", `You note (${how}): ${topic.text[Math.min(stage, topic.text.length) - 1]}`);
+  return true;
+}
+
+/**
+ * Evidence: record one distinct observation; the stage is the number of distinct ones, up to
+ * `cap`. The same observation twice proves nothing new.
+ */
+export function observe(w: World, p: Knower, id: string, key: string, cap: number, how: How = "seen"): boolean {
+  const facts = (p.facts ??= {});
+  const seen = facts[id]?.seen ?? [];
+  if (seen.includes(key)) return false;
+  const next = [...seen, key];
+  const stage = Math.min(cap, next.length);
+  const rose = learnFact(w, p, id, stage, how);
+  facts[id] = { ...(facts[id] ?? { s: stage, how, t: w.core.now }), seen: next };
+  return rose;
+}
+
+export function factText(id: string, stage: number): string {
+  const t = TOPICS[id];
+  return t && stage > 0 ? t.text[Math.min(stage, t.text.length) - 1] : "";
+}
+
+export interface JournalLine {
+  id: string;
+  kind: string;
+  title: string;
+  stage: string;
+  how: How;
+  from?: string;
+  text: string;
+}
+
+/** Everything known, most lately learned first. */
+export function journalOf(p: Knower): JournalLine[] {
+  const facts = p.facts ?? {};
+  return Object.keys(facts)
+    .filter((id) => TOPICS[id])
+    .sort((a, b) => facts[b].t - facts[a].t || (a < b ? -1 : 1))
+    .map((id) => {
+      const line: JournalLine = { id, kind: TOPICS[id].kind, title: TOPICS[id].title, stage: STAGES[facts[id].s], how: facts[id].how, text: factText(id, facts[id].s) };
+      if (facts[id].from) line.from = facts[id].from;
+      return line;
+    });
+}
+
+/**
+ * Odds as the character can judge them (SYS-KNOW §3): exact when the matter is understood,
+ * to the nearest ten when familiar, and in words when it is not known.
+ */
+export function showOdds(o: number[], stage: number): string {
+  if (stage >= 3) return `great ${o[4]}% · success ${o[3]}% · partial ${o[2]}% · failure ${o[1]}% · disaster ${o[0]}%`;
+  const good = o[3] + o[4];
+  const bad = o[0] + o[1];
+  if (stage >= 2) {
+    const r = (n: number) => Math.round(n / 10) * 10;
+    return `roughly: goes well ${r(good)}% · half-way ${r(o[2])}% · goes badly ${r(bad)}%`;
+  }
+  return good >= 60 ? "You think it should go well." : bad >= 60 ? "You think it will go badly." : good > bad + 15 ? "You think the chances are a little in your favour." : bad > good + 15 ? "You think the chances are against you." : "You cannot tell how it will go.";
+}
+
+/** What a newly made character already knows: a smith's boy from the edge of the fen. */
+export function startingFacts(now: number): Record<string, Fact> {
+  const f = (s: number): Fact => ({ s, how: "seen", t: now });
+  return {
+    "mat.iron": f(2), "mat.ash": f(2), "mat.oak": f(2), "mat.withy": f(2), "mat.reed": f(2), "mat.linen": f(2), "mat.wool": f(2), "mat.leather": f(2), "mat.bone": f(2),
+    "mat.flint": f(1), "mat.steel": f(1),
+    "custom.market-day": f(1), "method.forging": f(1), "method.wet-wool": f(1), "place.stone": f(1),
+  };
+}

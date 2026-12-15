@@ -8,12 +8,13 @@ import type { Contract } from "../../uwe/src/contracts.ts";
 import { fnv1a } from "../../uwe/src/hash.ts";
 import { BAND_WORDS, rankOf, SKILL_NAMES, TERRAINS } from "./data.ts";
 import { BELLOWS, createGame, emberCost, FORGE_FORMS, ITEM_GOODS, makePlan, manaCap, MAP_ID, newWorld, odds, player, sellPrice, skillOf, spareItem, START_YEAR, unlikelihood, upgrade } from "./rules.ts";
-import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmthOf } from "./items.ts";
+import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmthOf, weaponOf } from "./items.ts";
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
 import { woundsText, wornItems } from "./encounter.ts";
 import { REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
 import { GOOD, GOODS, isMarketDay, money, quote, region } from "./market.ts";
+import { journalOf, showOdds, stageOf } from "./knowledge.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -58,6 +59,7 @@ export default function App() {
   const [sheet, setSheet] = React.useState(false);
   const [stall, setStall] = React.useState(false);
   const [forge, setForge] = React.useState(null as string | null);
+  const [journal, setJournal] = React.useState(false);
   const [talkTo, setTalkTo] = React.useState(null as string | null);
   const [notice, setNotice] = React.useState("" as string);
   const refresh = () => setTick((n: number) => n + 1);
@@ -242,8 +244,8 @@ export default function App() {
       <div style={S.card}>
         <div style={S.h}>{fv.foeName} · {fv.foeLooks}</div>
         <div>You: {fv.you}.</div>
-        <div style={S.dim}>If you guard, her strike: {pct(fv.guardOdds)}</div>
-        <div style={S.dim}>If you strike with your knife: {pct(fv.strikeOdds)}</div>
+        <div style={S.dim}>If you guard, her strike: {showOdds(fv.guardOdds, stageOf(p, "sp.fen-boar"))}</div>
+        <div style={S.dim}>If you strike: {showOdds(fv.strikeOdds, stageOf(p, "sp.fen-boar"))}</div>
         <div style={S.dim}>Backing away takes two seconds to get clear of her ground. She will strike as you go.</div>
         {busy ? <div style={S.hint}>…</div> : (
           <div style={S.bar}>
@@ -359,6 +361,22 @@ export default function App() {
         <div style={S.bar}>{btn("Close", () => setForge(null))}</div>
       </div>
     );
+  } else if (journal) {
+    const known = journalOf(p);
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>What you know</div>
+        <div style={S.dim}>Each thing is marked by how you came by it. What you were told may be wrong; what you have tested is yours.</div>
+        {known.map((j) => (
+          <div key={j.id}>
+            <b>{j.title}</b> <span style={S.dim}>({j.stage}; {j.how}{j.from ? " by " + j.from : ""})</span>
+            <div>{j.text}</div>
+          </div>
+        ))}
+        {(p.journal ?? []).length ? <div style={S.h}>Heard lately</div> : null}
+        {(p.journal ?? []).slice(-5).reverse().map((j: any) => <div key={"j" + j.topic + j.from} style={S.dim}>{j.from}: {j.text}</div>)}
+      </div>
+    );
   } else if (sheet) {
     panel = (
       <div style={S.card}>
@@ -379,7 +397,7 @@ export default function App() {
           const held = p.wield === i.id;
           return (
             <div key={i.id} style={S.row}>
-              <span style={S.grow}>{describe(i)}{held ? " · in hand" : on ? " · worn" : ""}{i.maker ? " · your work" : ""}</span>
+              <span style={S.grow}>{describe(i, stageOf(p, "mat." + i.mats[0]) >= 2)}{stageOf(p, "mat." + i.mats[0]) >= 3 && FORMS[i.form].weapon && weaponOf(i) ? ` (force ${weaponOf(i).force})` : ""}{held ? " · in hand" : on ? " · worn" : ""}{i.maker ? " · your work" : ""}</span>
               {f.weapon ? btn(held ? "Put away" : "Take in hand", () => exec(held ? { type: "wield" } : { type: "wield", item: i.id }), "w" + i.id) : null}
               {f.wear ? btn(on ? "Take off" : "Put on", () => exec({ type: "wear", item: i.id }), "p" + i.id) : null}
             </div>
@@ -395,7 +413,7 @@ export default function App() {
             Bound: {c.title} {c.need ? `(${c.done ?? 0}/${c.need} ${c.qualifies})` : ""}
           </div>
         ))}
-        <div style={S.dim}>Ground here: {tempWord(m.env ? m.env.temp[p.y * m.w + p.x] : m.ambient)}, {unlikelihood(m, p.x, p.y).why}. Ember Hand here would cost {emberCost(m, p.x, p.y)} mana.</div>
+        <div style={S.dim}>Ground here: {tempWord(m.env ? m.env.temp[p.y * m.w + p.x] : m.ambient)}, {unlikelihood(m, p.x, p.y).why}. {unlikelihood(m, p.x, p.y).mult === 1 || stageOf(p, "law.tendency.wet") >= 3 ? `Ember Hand here would cost ${emberCost(m, p.x, p.y)} mana.` : stageOf(p, "law.tendency.wet") >= 1 ? "Ember Hand would cost more here than on dry ground; you do not yet know how much." : "You do not know what this ground would ask of the Ember Hand."}</div>
       </div>
     );
   }
@@ -446,7 +464,8 @@ export default function App() {
       </div>
       <div style={S.bar}>
         {btn(mode === "stop" ? "▶ Resume" : "⏸ Pause", () => setModeBoth(mode === "stop" ? "live" : "stop"), "clock", mode === "stop")}
-        {btn(sheet ? "Close sheet" : "Sheet", () => setSheet(!sheet), "sheet", sheet)}
+        {btn(sheet ? "Close sheet" : "Sheet", () => { setJournal(false); setSheet(!sheet); }, "sheet", sheet)}
+        {btn(journal ? "Close journal" : "Journal", () => { setSheet(false); setJournal(!journal); }, "journal", journal)}
         {acts}
       </div>
     </div>

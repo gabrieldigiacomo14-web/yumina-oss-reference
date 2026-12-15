@@ -62,16 +62,22 @@ const DAWN: Record<WeatherKind, string> = {
   snow: "Snow in the night. The valley is white and very quiet.",
   frost: "A hard frost. The ruts ring underfoot and the brook is skinned with ice.",
 };
-const SIGN: Partial<Record<WeatherKind, string>> = {
-  storm: "The swifts are flying low and the wind has backed west. Foul weather tomorrow, by every sign.",
-  snow: "There is a ring round the moon and the air smells of iron. Snow tomorrow, like as not.",
-  frost: "The sky is clearing hard and the stars are very sharp. It will freeze tonight.",
+/** What the sky shows the evening before, and what it means to someone who has learned to read it. */
+export const SIGNS: Partial<Record<WeatherKind, { seen: string; means: string }>> = {
+  storm: { seen: "The swifts are flying low and the wind has backed west.", means: "Foul weather tomorrow, by every sign." },
+  snow: { seen: "There is a ring round the moon and the air smells of iron.", means: "Snow tomorrow, like as not." },
+  frost: { seen: "The sky is clearing hard and the stars are very sharp.", means: "It will freeze tonight." },
 };
 
-/** What the day looks like at dawn, and what the sky says of tomorrow when it says anything. */
-export function weatherLine(today: Weather, tomorrow: Weather): string {
-  const sign = tomorrow.kind !== today.kind ? SIGN[tomorrow.kind] : undefined;
-  return DAWN[today.kind] + (sign ? " " + sign : "");
+/** The kind of weather tomorrow that today's sky gives warning of, if any. */
+export function signFor(today: Weather, tomorrow: Weather): WeatherKind | null {
+  return tomorrow.kind !== today.kind && SIGNS[tomorrow.kind] ? tomorrow.kind : null;
+}
+
+/** What the day looks like at dawn; the sky's sign for tomorrow, read only by those who know it. */
+export function weatherLine(today: Weather, tomorrow: Weather, reads: (k: WeatherKind) => boolean = () => true): string {
+  const k = signFor(today, tomorrow);
+  return DAWN[today.kind] + (k ? " " + SIGNS[k]!.seen + (reads(k) ? " " + SIGNS[k]!.means : "") : "");
 }
 
 // ----- people at household level -----
