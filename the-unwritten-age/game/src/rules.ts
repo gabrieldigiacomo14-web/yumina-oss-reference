@@ -20,6 +20,7 @@ import { eventsDay, makeWith } from "./events.ts";
 import { BOOKS } from "./carriers.ts";
 import { hall, hallYear, newHall, sideWayBar } from "./sunkhall.ts";
 import { addPort, MOORING, PORT_MAP, PORT_TOWN, portDay, portHolder } from "./port.ts";
+import { installNight } from "./night.ts";
 import { addHolt, HOLLIN_GATE, HOLT_GATE, HOLT_MAP, holtDay, WALK_TICKS } from "./holt.ts";
 import type { Holt } from "./holt.ts";
 import { FIT_COST, FIT_HOURS, fitted, LEAVE, newShop, SHOP_ANVIL, SHOP_HEARTH, SHOP_RENT, shopWeek } from "./shop.ts";
@@ -394,7 +395,8 @@ export function createGame(): Game {
   /** The map the player is on. */
   const here = (w: World) => w.maps[player(w).map] as GridMap;
   let theft: ReturnType<typeof installTheft> | null = null;
-  const enc = installEncounters(engine, space, MAP_ID, (w, id, how) => theft?.fightEnded(w, id, how), (w, id) => theft?.intervene(w, id) ?? null);
+  let night: ReturnType<typeof installNight> | null = null;
+  const enc = installEncounters(engine, space, MAP_ID, (w, id, how) => void (night?.fightEnded(w, id, how) || theft?.fightEnded(w, id, how)), (w, id) => ((w.ents[id] as any)?.intruding ? null : theft?.intervene(w, id) ?? null));
   const folk = installPeople(engine, space);
   /** Whoever keeps the forge now, if not the player. */
   const smith = (w: World) => holderOf(w, "smith");
@@ -581,6 +583,7 @@ export function createGame(): Game {
     return p.pending ? "decide-first" : p.act && p.act.k !== "move" ? "busy" : null;
   };
   theft = installTheft(engine, space, { player: (w) => player(w) as any, free, begin: enc.begin });
+  night = installNight(engine, space, { player: (w) => player(w) as any, mapId: MAP_ID, begin: enc.begin });
 
   engine.command("work", {
     validate: (w) => free(w) ?? (!near(player(w), 14, 3, 1) ? "not-at-forge" : ownForge(w) ? "you-are-the-master-here" : forgeShut(w) ?? (calendar(w.core.now).slot === "night" ? "forge-is-cold" : player(w).fatigue >= 90 ? "too-tired" : null)),
@@ -1373,6 +1376,7 @@ export function createGame(): Game {
     if (!r.com || player(w).pending === "dead") return;
     const day = Math.floor(w.core.now / DAY);
     const p = player(w);
+    night?.morning(w);
     const tomorrow = weatherFor(w, r.id, day + 1, r.com.wx.kind);
     say(w, weatherLine(r.com.wx, tomorrow, (k) => stageOf(p, "sign." + k) >= 2));
     const fest = festivalOn(day);
@@ -1425,6 +1429,8 @@ export function createGame(): Game {
       if (news) region(w).com?.chron.push({ day, text: news });
     }
     enc.day(w);
+    // In the small hours, someone in want may come to the door of a sleeper with coin (DEC-0063).
+    night?.night(w, ctx);
     folk.day(w);
     regionDay(w, day);
     if (region(w).com && day % 360 === 0) refreshFolk(w, day);

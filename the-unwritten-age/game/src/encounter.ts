@@ -52,6 +52,15 @@ const say = (w: World, t: string) => logEvent(w, "say", t.charAt(0).toUpperCase(
 const near = (a: Actor, b: Actor, r: number) => a.map === b.map && Math.abs(a.x - b.x) <= r && Math.abs(a.y - b.y) <= r;
 const WOUND = ["", "a graze", "a light wound", "a serious wound", "a grave wound", "a mortal wound"];
 
+/**
+ * How hard a person is to talk down in a fight (DEC-0063): the character's persuasion against the
+ * other's nerve; easier once they are hurt or wavering, or if they like the character; easier with the composed, harder with the bold.
+ */
+export function talkDownBase(p: { skills: Record<string, number>; attrs: Record<string, number> }, foe: { body: Fighter; rel?: { aff: number }; traits?: Record<string, number> }): number {
+  const hurt = foe.body.wounds.some((x) => x.severity >= 2) ? 10 : 0;
+  return (p.skills.persuasion ?? 0) + attrMod(p as any, "persuasion") - 35 + hurt + 10 * foe.body.morale + Math.trunc((foe.rel?.aff ?? 0) / 5) + Math.trunc((foe.traits?.composure ?? 0) / 10) - Math.trunc((foe.traits?.courage ?? 0) / 10);
+}
+
 /** The player's body for fighting, rebuilt from current skills each time it is used. */
 export function playerBody(p: Combatant): Fighter {
   if (!p.body) p.body = fighter({ id: p.id, name: "You", attack: 0, defence: 0, weapon: HEDGE_KNIFE, cover: WOOL, resolve: 55 });
@@ -186,6 +195,15 @@ export function foeText(e: { name: string; kind: string; foe?: string }): FoeTex
     return { ...sp.text, fact: sp.fact };
   }
   const n = e.name.split(" ")[0];
+  if ((e as any).intruding)
+    return {
+      charge: `${e.name} comes at you in the dark.`,
+      provoked: `${e.name} comes at you.`,
+      dead: `${n} goes down and does not get up. Somewhere a door opens and someone calls out.`,
+      broke: `${n} tears free, drops what they took, and is gone through the door into the dark.`,
+      fled: `You back off. ${n} is out of the door and away with what they came for.`,
+      down: `You go down against the bedframe. By the time you are up, ${n} is gone, and what they took with them.`,
+    };
   return {
     charge: `${e.name} comes at you.`,
     provoked: `${e.name} comes at you, shouting.`,
@@ -197,7 +215,7 @@ export function foeText(e: { name: string; kind: string; foe?: string }): FoeTex
 }
 
 /** How a fight ended, for whoever needs to know beyond the fight itself. */
-export type FightEnd = "foe-dead" | "foe-out" | "fled" | "down" | "yielded" | "player-dead" | "parted" | "seized";
+export type FightEnd = "foe-dead" | "foe-out" | "fled" | "down" | "yielded" | "player-dead" | "parted" | "seized" | "talked";
 
 /** Someone else's part in a fight with a person (DEC-0047): checked before each of the foe's blows. */
 export type Intervene = (w: World, foe: string) => { text: string; how: FightEnd } | null;
@@ -344,7 +362,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       const p = P(w);
       if (!p.fight || p.pending !== "fight") return "no-fight";
       if (p.act) return "busy";
-      if (c.choice === "yield") return foeOf(w)?.kind === "beast" ? "a-beast-takes-no-surrender" : null;
+      if (c.choice === "yield" || c.choice === "talk") return foeOf(w)?.kind === "beast" ? (c.choice === "talk" ? "a-beast-does-not-listen" : "a-beast-takes-no-surrender") : null;
       return ["guard", "strike", "back"].includes(c.choice) ? null : "unknown-choice";
     },
     apply: (w, c, ctx) => {
@@ -352,7 +370,12 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       const me = playerBody(p);
       if (c.choice === "yield") {
         const foe = foeOf(w)!;
-        return end(w, `You drop your hands and give it up. ${foe.name.split(" ")[0]} stops, chest heaving, and takes what is owed.`, ctx, "yielded");
+        return end(w, (foe as any).intruding ? `You drop your hands. ${foe.name.split(" ")[0]} backs to the door and is gone, with what they took.` : `You drop your hands and give it up. ${foe.name.split(" ")[0]} stops, chest heaving, and takes what is owed.`, ctx, "yielded");
+      }
+      // Talking a person down (DEC-0063): words take longer than a blow, and the other side keeps swinging meanwhile.
+      if (c.choice === "talk") {
+        me.defended = 0;
+        return space.begin(w, p, "fight", 25, { choice: "talk" });
       }
       if (c.choice === "guard") {
         me.guarding = true;
@@ -387,6 +410,13 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
       say(w, r.text.replace("You hits", "You hit").replace("You misses", "You miss").replace("You overreaches and stumbles", "You overreach and stumble"));
       if (r.severity >= 2 && !her.dead && !her.down) testResolve(w, her, 10 * r.severity + (her.blood < 70 ? 15 : 0), "wound" + her.wounds.length);
       if (!canFight(her)) return foeOut(w, ctx, foe);
+    } else if (act.choice === "talk") {
+      const r = resolveCheck(w, { stream: "talk", actor: p.id, verb: "talk-down", target: foe.id, base: talkDownBase(p, foe as any), window: 0 });
+      learn(w, p as any, "persuasion", { difficulty: 30, parts100: 40, band: r.band });
+      const n = foe.name.split(" ")[0];
+      if (r.band >= 3) return end(w, `"Enough," you say, low and steady, and keep saying it. ${n} hears it at last. The hands come down.`, ctx, "talked");
+      say(w, r.band === 0 ? `You try to talk. ${n} takes it for fear, and comes on harder.` : `You try to talk. ${n} is not listening yet.`);
+      if (r.band === 0) her.morale = Math.max(0, her.morale - 1);
     } else if (act.choice === "back" && w.core.now - p.fight.backing >= 20) {
       return end(w, foeText(foe as any).fled, ctx, "fled");
     }
@@ -483,7 +513,7 @@ export function installEncounters(engine: Engine, space: Space, mapId: string, o
     me.guarding = true;
     const guardOdds = strikeOdds(foe.body, me, { poorFooting: foot });
     me.guarding = wasGuarding;
-    return { foeName: foe.name, foeLooks: foeLooks(foe.body), you: woundsText(me) + (me.morale >= 1 ? "; your hands are shaking" : ""), guardOdds, strikeOdds: strikeOdds(me, foe.body, { poorFooting: foot }), options: foe.kind === "beast" ? ["guard", "strike", "back"] : ["guard", "strike", "back", "yield"] };
+    return { foeName: foe.name, foeLooks: foeLooks(foe.body), you: woundsText(me) + (me.morale >= 1 ? "; your hands are shaking" : ""), guardOdds, strikeOdds: strikeOdds(me, foe.body, { poorFooting: foot }), options: foe.kind === "beast" ? ["guard", "strike", "back"] : ["guard", "strike", "back", "talk", "yield"] };
   }
 
   return { begin, provoke, onPlayerMoved, onActDone, minute, day, view };

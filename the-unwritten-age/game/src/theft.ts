@@ -256,8 +256,9 @@ export function installTheft(engine: Engine, space: Space, o: { player: (w: Worl
       n.refuses = w.core.now + 30 * DAY;
       return release(w, n);
     }
-    if (how === "parted") {
-      // Pulled apart is not settled: the keeper will come back to it once tempers cool.
+    if (how === "parted" || how === "talked") {
+      // Pulled apart, or talked down, is not settled: the keeper will come back to it once tempers cool.
+      if (how === "talked") deed(w, n, "talked-down");
       n.held = false;
       delete n.body;
       p.reckoning = null;

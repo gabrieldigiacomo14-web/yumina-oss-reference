@@ -278,12 +278,13 @@ export default function App() {
         <div>You: {fv.you}.</div>
         <div style={S.dim}>If you guard, {beast ? her : "their"} strike: {showOdds(fv.guardOdds, foeStage)}</div>
         <div style={S.dim}>If you strike: {showOdds(fv.strikeOdds, foeStage)}</div>
-        <div style={S.dim}>{beast ? (fe?.foe === "wolf" ? "Backing away, face to it, takes two seconds. It will snap at you as you go." : "Backing away takes two seconds to get clear of her ground. She will strike as you go.") : "Backing away takes two seconds to get out of reach; they will strike as you go. Yielding ends it at once: they take what is owed, and say so to everyone."}</div>
+        <div style={S.dim}>{beast ? (fe?.foe === "wolf" ? "Backing away, face to it, takes two seconds. It will snap at you as you go." : "Backing away takes two seconds to get clear of her ground. She will strike as you go.") : (fe?.intruding ? "Backing away or yielding lets them go with what they took. Talking takes longer than a blow, and they keep swinging meanwhile." : "Backing away takes two seconds to get out of reach; they will strike as you go. Talking takes longer than a blow. Yielding ends it at once: they take what is owed, and say so to everyone.")}</div>
         {busy ? <div style={S.hint}>…</div> : (
           <div style={S.bar}>
             {btn("Guard", () => exec({ type: "fight", choice: "guard" }))}
             {btn("Strike", () => exec({ type: "fight", choice: "strike" }))}
             {btn("Back away", () => exec({ type: "fight", choice: "back" }))}
+            {fv.options.includes("talk") ? btn("Talk them down", () => exec({ type: "fight", choice: "talk" })) : null}
             {fv.options.includes("yield") ? btn("Yield", () => exec({ type: "fight", choice: "yield" })) : null}
           </div>
         )}
@@ -302,6 +303,21 @@ export default function App() {
         <div style={S.bar}>
           {btn("Accept", () => exec({ type: "contract.accept", id: offered.id }))}
           {btn("Decline", () => exec({ type: "contract.decline", id: offered.id }))}
+        </div>
+      </div>
+    );
+  } else if (p.pending === "intruder" && p.intruder && w.ents[p.intruder.id]) {
+    const n = w.ents[p.intruder.id] as any;
+    panel = (
+      <div style={S.card}>
+        <div style={S.h}>{n.name}, in your room in the night</div>
+        <div>{`They have ${p.intruder.coins ? money(p.intruder.coins) + " of yours" : "nothing yet"}${p.intruder.bread ? " and your bread" : ""}.`}</div>
+        <div style={S.dim}>Talk, and they may put it back and say why they came. Take hold of them, and it is a fight with someone who only wants to get away. Let them go, and they go with it. Shout, and the lane wakes: they may drop it, and everyone will know who.</div>
+        <div style={S.bar}>
+          {btn("Talk", () => exec({ type: "intruder", choice: "talk" }))}
+          {btn("Take hold of them", () => exec({ type: "intruder", choice: "seize" }))}
+          {btn("Let them go", () => exec({ type: "intruder", choice: "let-go" }))}
+          {btn("Shout", () => exec({ type: "intruder", choice: "shout" }))}
         </div>
       </div>
     );

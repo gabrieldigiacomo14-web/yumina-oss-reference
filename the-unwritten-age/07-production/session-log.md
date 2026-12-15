@@ -72,3 +72,4 @@
 - 2026-12-15: Hollin's six festivals, with fairs, the green and the smiths' table (DEC-0060). 122 game tests pass; thirteen sandbox checks pass (Chromium only).
 - 2026-12-15: the quick start, eight questions about the childhood before Hollin (DEC-0061). 125 game tests pass; fourteen sandbox checks pass (Chromium only). Card 455 KB.
 - 2026-12-15: the Holt, a wood with a grey wolf; beasts as species; slipping past (DEC-0062). 130 game tests pass; fifteen sandbox checks pass (Chromium only). Card 470 KB.
+- 2026-12-15: the thief in the night and talking a person down (DEC-0063). 135 game tests pass; sixteen sandbox checks pass (Chromium only). Card 488 KB.
