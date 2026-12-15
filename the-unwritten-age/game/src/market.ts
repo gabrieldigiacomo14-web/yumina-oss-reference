@@ -72,6 +72,9 @@ export interface Region {
   purse: number;
   /** weather, households, the rest of the town and the chronicle (region.ts) */
   com?: import("./region.ts").Community;
+  /** for a neighbouring region (trade.ts): what it makes and uses, in percent of the vale's, by good */
+  mk?: Record<string, number>;
+  us?: Record<string, number>;
 }
 
 export const REGION_ID = "sallow-mid";
@@ -92,8 +95,8 @@ function isqrt(n: number): number {
 }
 
 /** Price multiplier in thousandths, from days of cover against the target: 250 … 6000. */
-export function scarcity(g: Good, stock: number): number {
-  const coverDays1000 = Math.floor((Math.max(0, stock) * 1000) / Math.max(1, g.use));
+export function scarcity(g: Good, stock: number, usePct: number = 100): number {
+  const coverDays1000 = Math.floor((Math.max(0, stock) * 1000) / Math.max(1, Math.floor((g.use * usePct) / 100)));
   const r = Math.min(40000, Math.floor((g.cover * 1000000) / Math.max(1, coverDays1000))); // target / cover, in thousandths
   const m = g.steep === 2 ? r : g.steep === 4 ? Math.floor((r * r) / 1000) : isqrt(r * 1000);
   return Math.max(250, Math.min(6000, m));
@@ -101,8 +104,13 @@ export function scarcity(g: Good, stock: number): number {
 
 /** The regional price of one unit, in coppers. */
 export function price(w: World, id: string): number {
+  return priceIn(region(w), id);
+}
+
+/** The price of one unit in any region's market, in coppers. */
+export function priceIn(r: Region, id: string): number {
   const g = GOOD[id];
-  return Math.max(1, Math.round((g.base * scarcity(g, region(w).stock[id])) / 1000));
+  return Math.max(1, Math.round((g.base * scarcity(g, r.stock[id], r.us?.[id] ?? 100)) / 1000));
 }
 
 /** The sixth day is market day: more dealers, a narrower spread. */
@@ -131,14 +139,15 @@ export function marketDay(r: Region, day: number): void {
   const sky = r.com?.wx.kind;
   const bake = bakingPct(scarcity(GOOD.grain, r.stock.grain));
   for (const g of GOODS) {
-    let make = g.make[month];
+    let make = Math.floor((g.make[month] * (r.mk?.[g.id] ?? 100)) / 100);
+    const base = Math.floor((g.use * (r.us?.[g.id] ?? 100)) / 100);
     // The harvest is the weather's (world-simulation.md §2 step 3); bread is the barley's.
     if (g.id === "grain" && make > 0 && sky) make = Math.floor((make * HARVEST[sky]) / 100);
     if (g.id === "bread") make = Math.floor((make * bake) / 100);
     // When a good is scarce people use less of it; when it is plentiful, more.
-    const m = scarcity(g, r.stock[g.id]);
+    const m = scarcity(g, r.stock[g.id], r.us?.[g.id] ?? 100);
     // Plenty is used freely too: fed to beasts, brewed, wasted, left to spoil.
-    const use = m > 2000 ? Math.floor((g.use * 70) / 100) : m > 1300 ? Math.floor((g.use * 85) / 100) : m < 600 ? Math.floor((g.use * 125) / 100) : m < 800 ? Math.floor((g.use * 110) / 100) : g.use;
+    const use = m > 2000 ? Math.floor((base * 70) / 100) : m > 1300 ? Math.floor((base * 85) / 100) : m < 600 ? Math.floor((base * 125) / 100) : m < 800 ? Math.floor((base * 110) / 100) : base;
     r.stock[g.id] = Math.max(0, r.stock[g.id] + make - use);
   }
   r.day = day;

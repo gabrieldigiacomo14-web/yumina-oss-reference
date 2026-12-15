@@ -90,6 +90,7 @@ test("fifty years with nobody playing: the town neither dies out nor runs away, 
   const { formHouseholds, householdsDay } = await import("../src/households.ts");
   const { healthDay, weatherFor } = await import("../src/region.ts");
   const { price, scarcity } = await import("../src/market.ts");
+  const { tradeDay } = await import("../src/trade.ts");
   for (const seed of [1, 2]) {
     const w = newWorld(seed);
     const r = region(w);
@@ -99,6 +100,7 @@ test("fifty years with nobody playing: the town neither dies out nor runs away, 
     for (let day = 1; day <= 50 * 360; day++) {
       c.wx = weatherFor(w, r.id, day, c.wx.kind);
       marketDay(r, day);
+      tradeDay(w, day, () => {}); // the barges take the vale's surplus barley down to Sallowmouth (DEC-0049)
       householdsDay(w, r, c, day);
       healthDay(w, c, day, scarcity(GOOD.bread, r.stock.bread), true);
       formHouseholds(w, c, day);

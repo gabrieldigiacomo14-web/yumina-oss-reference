@@ -15,6 +15,7 @@ import { addEnt, calendar, createWorld, DAY, HOUR, logEvent, MINUTE, SECOND } fr
 import type { World } from "../../uwe/src/world.ts";
 import { BAND_WORDS, FUELS, MAP_ROWS, NPCS, TERRAINS, THINGS } from "./data.ts";
 import { canEnter, drag, handLimit, movables, shoveTiles } from "./motion.ts";
+import { installTrade, tradeDay } from "./trade.ts";
 import type { Movable, Underfoot } from "./motion.ts";
 import { GOOD, isMarketDay, marketDay, money, newRegion, quote, region, REGION_ID as REGION_ID_ } from "./market.ts";
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
@@ -267,6 +268,7 @@ export function upgrade(w: World): World {
     schedule(w, (Math.floor(w.core.now / DAY) + 1) * DAY + 6 * HOUR, "dawn", "world");
     for (const n of NPCS) if (w.ents[n.id] && (w.ents[n.id] as any).born === undefined) (w.ents[n.id] as any).born = -(n.age * 360 + worldDraw(w, 360, "born", n.id));
   }
+  if (r) installTrade(w, Math.floor(w.core.now / DAY));
   return w;
 }
 
@@ -973,6 +975,8 @@ export function createGame(): Game {
   recurring(engine, "region.day", DAY, (w, _id, _index, ctx) => {
     const day = Math.floor(w.core.now / DAY);
     marketDay(region(w), day);
+    // The neighbours, the barges and the news they bring (DEC-0049).
+    tradeDay(w, day, (text) => region(w).com?.chron.push({ day, text }));
     enc.day(w);
     folk.day(w);
     regionDay(w, day);
@@ -1518,6 +1522,7 @@ export function newWorld(seed: number): World {
   schedule(w, DAY + 6 * HOUR, "dawn", "world");
   addFolk(w);
   fillOpenOffices(w, 0);
+  installTrade(w, 0);
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
   say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have twenty coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;
