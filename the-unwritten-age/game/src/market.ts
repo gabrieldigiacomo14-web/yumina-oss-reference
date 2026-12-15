@@ -60,6 +60,8 @@ export interface Region {
   stock: Record<string, number>;
   /** coin the market's dealers can pay out, in farthings */
   purse: number;
+  /** weather, households, the rest of the town and the chronicle (region.ts) */
+  com?: import("./region.ts").Community;
 }
 
 export const REGION_ID = "sallow-mid";

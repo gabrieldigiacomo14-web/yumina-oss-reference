@@ -90,6 +90,9 @@ test("cold: thin clothes make for a cold night, a cloak keeps it out, and no clo
   const night = (prep: (g: ReturnType<typeof createGame>, w: World) => void) => {
     const g = createGame();
     const w = newWorld(5);
+    // Out in the open, on the green: the cot's roof would keep the worst off.
+    player(w).x = 12;
+    player(w).y = 11;
     prep(g, w);
     run(g, w, DAY + 5 * HOUR);
     return { w, p: player(w) };
@@ -102,7 +105,7 @@ test("cold: thin clothes make for a cold night, a cloak keeps it out, and no clo
     player(w).items.push(makeItem("c", "cloak"));
     assert.equal(g.engine.exec(w, { type: "wear", item: "c" }).ok, true);
   });
-  assert.equal(cloaked.p.cold, 0);
+  assert.ok(cloaked.p.cold! < 40, "a cloak keeps the night out: " + cloaked.p.cold);
   const bare = night((_g, w) => {
     player(w).worn = [];
   });

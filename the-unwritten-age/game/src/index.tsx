@@ -13,7 +13,7 @@ import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
 import { woundsText, wornItems } from "./encounter.ts";
 import { REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
-import { GOOD, GOODS, isMarketDay, money, quote } from "./market.ts";
+import { GOOD, GOODS, isMarketDay, money, quote, region } from "./market.ts";
 
 declare const React: any;
 declare const useYumina: any;
@@ -98,7 +98,7 @@ export default function App() {
     s.sent.add(s.w.core.done);
     const p = player(s.w);
     const c = calendar(s.w.core.now, START_YEAR);
-    vars[AI_VIEW_VAR] = `It is ${hhmm(s.w.core.now)} on day ${c.day} of ${MONTHS[c.month - 1]}, ${c.year} UA, at the east edge of Hollin by the Greyfen. The player character wears ${wornItems(p).map((i: any) => FORMS[i.form].name).join(", ") || "nothing"} and holds ${p.wield ? FORMS[p.items.find((i: any) => i.id === p.wield).form].name : "nothing"}${(p.cold ?? 0) >= 40 ? "; they are cold" : ""}${(p.wet ?? 0) >= 20 ? "; they are wet" : ""}. Recent events: ` + s.w.log.filter((e: any) => e.k === "say").slice(-4).map((e: any) => e.d).join(" ");
+    vars[AI_VIEW_VAR] = `It is ${hhmm(s.w.core.now)} on day ${c.day} of ${MONTHS[c.month - 1]}, ${c.year} UA, at the east edge of Hollin by the Greyfen. Weather: ${region(s.w).com ? region(s.w).com.wx.kind : "fog"}. The player character wears ${wornItems(p).map((i: any) => FORMS[i.form].name).join(", ") || "nothing"} and holds ${p.wield ? FORMS[p.items.find((i: any) => i.id === p.wield).form].name : "nothing"}${(p.cold ?? 0) >= 40 ? "; they are cold" : ""}${(p.wet ?? 0) >= 20 ? "; they are wet" : ""}. Recent events: ` + s.w.log.filter((e: any) => e.k === "say").slice(-4).map((e: any) => e.d).join(" ");
     Promise.resolve(s.api.patchVariables(vars)).catch(() => {
       s.last = {}; // send everything again next time
     });
@@ -202,7 +202,7 @@ export default function App() {
     }
     for (const id in w.ents) {
       const e = w.ents[id] as any;
-      if (e.kind === "npc" && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) {
+      if (e.kind === "npc" && !e.dead && e.x === x && e.y === y && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) {
         const hurt = p.body && (p.body.bleeding > 0 || p.body.wounds.some((x: any) => x.severity >= 3 && !x.tended));
         if (e.heals && hurt) return void exec({ type: "treat", npc: id });
         setStall(false);
@@ -371,6 +371,7 @@ export default function App() {
         <div>Mana {p.mana}/{manaCap(p)} · Fatigue {p.fatigue} · Fed {p.nourish} · Spirits {p.spirits}</div>
         <div>Body: {p.body ? woundsText(p.body) : "unhurt"}{p.body && p.body.blood < 100 ? ` · blood ${p.body.blood}` : ""}</div>
         <div>Purse {money(p.coins)}</div>
+        {region(w).com ? <div>Weather: {region(w).com.wx.kind}{(p.wet ?? 0) >= 20 ? " · you are wet through" : ""}</div> : null}
         <div>Warmth of your clothes {warmthOf(wornItems(p), p.wet ?? 0)}°{(p.wet ?? 0) >= 20 ? " (wet)" : ""} · cold {p.cold ?? 0} · load {Math.floor(loadOf(p) / 100) / 10} of {capacityOf(p) / 1000} kg</div>
         {p.items.map((i: any) => {
           const f = FORMS[i.form];
@@ -510,6 +511,7 @@ function draw(canvas: any, w: World, t: number, target: string | null) {
     const sx = (ex - ox) * T;
     const sy = (ey - oy) * T;
     if (sx < -T || sy < -T || sx > canvas.width || sy > canvas.height) continue;
+    if (e.dead) continue;
     if (e.kind === "beast") {
       // Seen only once its signs have been read and it is close.
       const pl = w.ents.player as any;

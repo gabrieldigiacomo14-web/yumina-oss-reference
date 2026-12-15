@@ -8,6 +8,9 @@ function setup(seed: number) {
   const g = createGame();
   const w = newWorld(seed);
   const p = player(w) as any;
+  // These tests leave the character standing out of doors for days: a cloak keeps the spring rain from ending them early.
+  p.items.push({ id: "tc", form: "cloak", mats: ["wool"], q: 2, cond: 100, max: 100 });
+  p.worn.push("tc");
   g.engine.advanceTo(w, w.core.now + 10);
   const stand = (id: string) => {
     const n = w.ents[id] as any;

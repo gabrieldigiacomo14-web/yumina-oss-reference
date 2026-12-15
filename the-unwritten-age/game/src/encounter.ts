@@ -268,7 +268,8 @@ export function installEncounters(engine: Engine, space: Space, mapId: string) {
       const h = w.ents[c.npc] as any;
       if (p.fight) return "not-now";
       if (p.pending) return "decide-first";
-      if (!h || !h.heals) return "they-cannot-help";
+      if (!h || !h.heals || h.dead) return "they-cannot-help";
+      if (h.sick) return "they-are-ill";
       if (!near(p, h, 1)) return "too-far";
       return !p.body || (p.body.bleeding <= 0 && !p.body.wounds.some((x) => x.severity >= 3 && !(x as any).tended)) ? "nothing-to-treat" : null;
     },

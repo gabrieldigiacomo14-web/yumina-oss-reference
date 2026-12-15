@@ -163,6 +163,7 @@ Largest single request: a daily save of `people` + `regions` ≈ 0.7 MB, well un
 ## Prototype scope
 
 - **P0 (done):** one local map, three scheduled NPCs, environment rules, activities, contracts.
+- **Built so far in P1 (2026-12-15, `game/src/region.ts`):** weather; 48 households at L2 with deterministic expansion; the rest of the town at L3; one health rate table across L1, L2 and L3 with a ten-year fidelity test; a bounded chronicle; news from it. See DEC-0033.
 - **P1:** local tier with needs and schedules for about 20 people; a daily event for one region with weather, a simple market of ten goods, and health; the L0/L1 split with deterministic household expansion; warnings for two events; a small chronicle.
 - **P2:** three to five regions; offices and one succession; news travel; event rules (about 30); the first run of the stability targets at small scale.
 - **Later:** the full Sundrel model, global tier, 200-year headless runs as a regular test.

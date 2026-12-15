@@ -9,6 +9,7 @@ import { DAY, logEvent, MINUTE } from "../../uwe/src/world.ts";
 import type { World } from "../../uwe/src/world.ts";
 import { attrMod } from "./character.ts";
 import { GOODS, money, PENNY, price, scarcity, region } from "./market.ts";
+import { recentNews } from "./region.ts";
 
 export interface Rel {
   /** familiarity 0–100; the rest −100…100 */
@@ -31,6 +32,10 @@ export interface Person extends Actor {
   name: string;
   line: string;
   heals?: boolean;
+  /** day of birth */
+  born?: number;
+  sick?: boolean;
+  dead?: boolean;
   traits: Record<string, number>;
   goal: string;
   rel: Rel;
@@ -161,6 +166,7 @@ export function topicsFor(w: World, n: Person): Topic[] {
     { id: "work", label: "Their work" },
     { id: "prices", label: "Prices" },
     { id: "hopes", label: "What they want" },
+    { id: "news", label: "News" },
   ];
   if (n.id === "mira") t.push({ id: "sow", label: "The fen" }, { id: "stone", label: "The Leaning Stone" });
   if (n.id === "wynn") t.push({ id: "stone", label: "The Leaning Stone" });
@@ -170,7 +176,12 @@ export function topicsFor(w: World, n: Person): Topic[] {
 
 /** The reply to a topic, composed from the world as it is at this moment. */
 export function answer(w: World, n: Person, topic: string): string {
-  if (topic === "work") return n.line;
+  if (topic === "work") return n.sick ? `${n.name} is grey in the face and wrapped in a blanket. "Not today. Ask me when I can stand."` : n.line;
+  if (topic === "news") {
+    const com = region(w).com;
+    const news = com ? recentNews(com, Math.floor(w.core.now / DAY)) : [];
+    return news.length ? `${n.name} tells you what is being said. ${news.join(" ")}` : `"Nothing worth the telling," says ${n.name}. "And long may it stay so."`;
+  }
   if (topic === "hopes") return n.rel.fam < 8 ? `${n.name} looks you over. "That's my own affair, till I know you better."` : `${n.name} thinks. "${n.goal}"`;
   if (topic === "prices") {
     const day = Math.floor(w.core.now / DAY);
@@ -214,7 +225,7 @@ export function installPeople(engine: Engine, space: Space) {
   const say = (w: World, t: string) => logEvent(w, "say", t);
   const who = (w: World, id: string): Person | null => {
     const n = w.ents[id] as unknown as Person | undefined;
-    return n && n.kind === "npc" ? n : null;
+    return n && n.kind === "npc" && !n.dead ? n : null;
   };
   const can = (w: World, c: any): string | null => {
     const p = P(w);
@@ -261,7 +272,7 @@ export function installPeople(engine: Engine, space: Space) {
 
   // Requests: an opposed check with the relationship on the player's side and the size of the ask against (SYS-SOCIAL §6).
   engine.command("request", {
-    validate: (w, c) => can(w, c) ?? (requestsFor(P(w), who(w, c.npc)!).includes(c.what) ? null : "they-cannot-grant-that"),
+    validate: (w, c) => can(w, c) ?? (who(w, c.npc)!.sick ? "they-are-ill" : requestsFor(P(w), who(w, c.npc)!).includes(c.what) ? null : "they-cannot-grant-that"),
     apply: (w, c) => {
       const p = P(w);
       const n = who(w, c.npc)!;

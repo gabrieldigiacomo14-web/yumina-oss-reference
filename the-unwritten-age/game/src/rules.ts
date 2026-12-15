@@ -18,6 +18,8 @@ import { GOOD, isMarketDay, marketDay, money, newRegion, PENNY, quote, region, R
 import { addSow, installEncounters, wielded, wornItems } from "./encounter.ts";
 import { capacityOf, describe, FORMS, INTENTS, loadOf, makeItem, makeParts, MATERIALS, metalFor, QUALITY, qualityCap, qualityFrom, valueOf, warmthOf, weightOf, GOOD_WEIGHT } from "./items.ts";
 import type { Intent, Item } from "./items.ts";
+import { bandOf, dayRisk, healthDay, newCommunity, sickCourse, weatherFor, weatherLine } from "./region.ts";
+import { scarcity } from "./market.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
 import { deed, installPeople, personProps, tutorBonus } from "./people.ts";
@@ -154,6 +156,12 @@ export function upgrade(w: World): World {
       delete p.inv[k];
     }
   }
+  const r = w.regions[REGION_ID_] as any;
+  if (r && !r.com) {
+    r.com = newCommunity(w, REGION_ID_);
+    schedule(w, (Math.floor(w.core.now / DAY) + 1) * DAY + 6 * HOUR, "dawn", "world");
+    for (const n of NPCS) if (w.ents[n.id] && (w.ents[n.id] as any).born === undefined) (w.ents[n.id] as any).born = -(n.age * 360 + worldDraw(w, 360, "born", n.id));
+  }
   return w;
 }
 
@@ -212,11 +220,12 @@ export function createGame(): Game {
   space.onReady = (w, a, ctx) => {
     if (a.kind === "player") return playerReady(w, a as Player, ctx);
     if (a.kind !== "npc") return;
+    if (a.dead) return; // the dead keep no schedule
     const def = NPCS.find((n) => n.id === a.id);
     const n = ((a.n as number) ?? 0) + 1;
     a.n = n;
     if (def) {
-      const [tx, ty] = def.schedule[calendar(w.core.now).slot];
+      const [tx, ty] = def.schedule[a.sick ? "night" : calendar(w.core.now).slot]; // the sick keep to their beds
       if (!near(a, tx, ty, 0)) {
         const path = space.findPath(w, a.map, a.x, a.y, tx, ty);
         if (path && path.length) {
@@ -321,7 +330,7 @@ export function createGame(): Game {
   };
 
   engine.command("work", {
-    validate: (w) => free(w) ?? (!near(player(w), 14, 3, 1) ? "not-at-forge" : calendar(w.core.now).slot === "night" ? "forge-is-cold" : player(w).fatigue >= 90 ? "too-tired" : null),
+    validate: (w) => free(w) ?? (!near(player(w), 14, 3, 1) ? "not-at-forge" : dorn(w).dead ? "the-forge-is-shut" : dorn(w).sick ? "dorn-is-ill-and-the-forge-is-cold" : calendar(w.core.now).slot === "night" ? "forge-is-cold" : player(w).fatigue >= 90 ? "too-tired" : null),
     apply: (w) => {
       const p = player(w);
       p.path = [];
@@ -375,7 +384,7 @@ export function createGame(): Game {
 
   // ----- making at the forge (SYS-ITEMS §5): a plan, certain preconditions, two uncertain operations -----
   const atForge = (w: World): string | null =>
-    !near(player(w), 14, 3, 1) ? "not-at-forge" : calendar(w.core.now).slot === "night" ? "forge-is-cold" : dorn(w).rel.fam < 3 ? "dorn-does-not-know-you" : player(w).fatigue >= 90 ? "too-tired" : null;
+    !near(player(w), 14, 3, 1) ? "not-at-forge" : dorn(w).dead ? "the-forge-is-shut" : dorn(w).sick ? "dorn-is-ill-and-the-forge-is-cold" : calendar(w.core.now).slot === "night" ? "forge-is-cold" : dorn(w).rel.fam < 3 ? "dorn-does-not-know-you" : player(w).fatigue >= 90 ? "too-tired" : null;
   engine.command("make", {
     validate: (w, c) => {
       if (!FORGE_FORMS.includes(c.form) || !INTENTS[c.intent as Intent]) return "no-such-recipe";
@@ -486,12 +495,77 @@ export function createGame(): Game {
       say(w, `You sell a ${GOOD[c.good].name} for ${money(q)}.`);
     },
   });
+  // Weather, the ground, and the health of everyone in the community (SYS-SIM §2, steps 1 and 6).
+  function regionDay(w: World, day: number): void {
+    const r = region(w);
+    const com = r.com;
+    if (!com) return;
+    com.wx = weatherFor(w, r.id, day, com.wx.kind);
+    const m = map(w);
+    m.wind = com.wx.wind;
+    // Rain damps open ground and beats down fires; dry days let the ground dry out.
+    const e = env.env(m);
+    const live = new Set(m.active);
+    for (let i = 0; i < e.moist.length; i++) {
+      const t = space.terrains[m.tiles[i]];
+      if (t.liquid || t.name === "plank floor" || t.cost === 0) continue; // water, floors under a roof, walls
+      if (live.has(i)) {
+        if (com.wx.rain > 0) env.apply(w, m, i % m.w, Math.floor(i / m.w), "wet", Math.floor(com.wx.rain / 2));
+      } else if (com.wx.rain > 0) e.moist[i] = Math.max(e.moist[i], Math.min(45, com.wx.rain));
+      else if (e.moist[i] > 0) e.moist[i] = Math.max(0, e.moist[i] - 15);
+    }
+    const mira = w.ents.mira as unknown as Person | undefined;
+    const healer = !!mira && !mira.dead && !mira.sick;
+    healthDay(w, com, day, scarcity(GOOD.bread, r.stock.bread), healer);
+    // The named are exactly as mortal as the unnamed (DEC-0019 rule 1): the same rates, the same kind of draw.
+    for (const def of NPCS) {
+      const n = w.ents[def.id] as unknown as Person | undefined;
+      if (!n || n.dead) continue;
+      const band = bandOf("human", day - (n.born ?? -40 * 360));
+      const cond = { fever: day % 360 >= 120 && day % 360 < 270, healer: healer && def.id !== "mira" };
+      const roll = worldDraw(w, 100000, "npc.day", def.id, day);
+      let dead: string | null = null;
+      if (n.sick) {
+        const sc = sickCourse(band, cond);
+        if (roll < sc.die) dead = cond.fever ? "of the fen fever" : "of a sickness";
+        else if (roll < sc.die + sc.recover) {
+          n.sick = false;
+          com.chron.push({ day, text: `${n.name} is up and about again.` });
+        }
+      } else {
+        const dr = dayRisk(band, cond);
+        if (roll < dr.die) dead = band === 2 ? "of old age, in the night" : "by mischance";
+        else if (roll < dr.die + dr.sicken) {
+          n.sick = true;
+          com.chron.push({ day, text: `${n.name} has taken to bed with a fever.` });
+        }
+      }
+      if (dead) {
+        n.dead = true;
+        n.sick = false;
+        n.solid = false;
+        n.path = [];
+        com.deaths++;
+        com.chron.push({ day, text: `${n.name} died ${dead}.` });
+        say(w, `Word goes round at first light: ${n.name} died ${dead}.`);
+      }
+    }
+  }
+  // First light: what the day is like, and what the sky says of tomorrow (DEC-0019 rule 7).
+  recurring(engine, "dawn", DAY, (w) => {
+    const r = region(w);
+    if (!r.com || player(w).pending === "dead") return;
+    const day = Math.floor(w.core.now / DAY);
+    say(w, weatherLine(r.com.wx, weatherFor(w, r.id, day + 1, r.com.wx.kind)));
+  });
+
   // The daily regional event, at three in the morning (SYS-SIM §2).
   recurring(engine, "region.day", DAY, (w, _id, _index, ctx) => {
     const day = Math.floor(w.core.now / DAY);
     marketDay(region(w), day);
     enc.day(w);
     folk.day(w);
+    regionDay(w, day);
     // Wasting: weeks without food end a life (SYS-PROG §7). Signs come long before the end.
     const p = player(w);
     if (p.pending !== "dead") {
@@ -808,11 +882,18 @@ export function createGame(): Game {
       const i = p.y * m.w + p.x;
       const ground = m.env ? m.env.temp[i] : m.ambient;
       const moist = m.env ? m.env.moist[i] : 0;
-      if (moist >= 20) p.wet = Math.max(p.wet ?? 0, Math.min(100, moist * 2));
-      else if ((p.wet ?? 0) > 0) p.wet = Math.max(0, p.wet! - (ground >= 30 ? 8 : 2));
       const cal = calendar(w.core.now);
       const abed = !!p.activity && p.activity.kind === "rest" && near(p, 7, 18, 1);
-      const felt = ground + airOffset(cal.month, cal.slot) + warmthOf(wornItems(p), p.wet ?? 0) - Math.floor((p.wet ?? 0) / 10) + (abed ? 8 : 0);
+      const wx = region(w).com?.wx;
+      // Rain soaks whoever is out in it; a cloak sheds half. Standing water soaks through at once.
+      // A roof keeps the rain off and the wind out; a working forge warms its whole shop.
+      const roofed = space.terrains[m.tiles[i]].name === "plank floor";
+      const forgeLit = roofed && near(p, 14, 3, 3) && cal.slot !== "night" && !dorn(w).dead && !dorn(w).sick;
+      const rain = !wx || roofed ? 0 : wornItems(p).some((i) => i.form === "cloak") ? Math.floor(wx.rain / 2) : wx.rain;
+      if (moist >= 50) p.wet = Math.max(p.wet ?? 0, moist - 20);
+      if ((p.wet ?? 0) < rain) p.wet = Math.min(rain, (p.wet ?? 0) + 5);
+      else if ((p.wet ?? 0) > rain && moist < 50) p.wet = Math.max(rain, p.wet! - (ground >= 30 ? 8 : 2));
+      const felt = ground + airOffset(cal.month, cal.slot) + (wx?.temp ?? 0) + warmthOf(wornItems(p), p.wet ?? 0) - Math.floor((p.wet ?? 0) / 10) + (roofed ? 5 : 0) + (forgeLit ? 12 : 0) + (abed ? 8 : 0);
       const c = coldStep(p, felt);
       if (c === "cold") say(w, "You are cold.");
       if (c === "chilled") say(w, "You are shivering hard. Your fingers are clumsy with it.");
@@ -847,12 +928,14 @@ export function newWorld(seed: number): World {
   addEnt(w, "player", p as any, "player");
   for (const t of THINGS) addEnt(w, "thing", { map: MAP_ID, x: t.x, y: t.y, name: t.name, type: t.kind, glyph: t.glyph, solid: t.solid ?? false }, t.id);
   NPCS.forEach((n, i) => {
-    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, line: n.line, heals: n.id === "mira", goal: n.goal, teaches: n.teaches, teaching: n.teaching, shows: n.shows, lends: n.lends, ...personProps(w, n.id) }, n.id);
+    addEnt(w, "npc", { map: MAP_ID, x: n.x, y: n.y, name: n.name, born: -(n.age * 360 + worldDraw(w, 360, "born", n.id)), line: n.line, heals: n.id === "mira", goal: n.goal, teaches: n.teaches, teaching: n.teaching, shows: n.shows, lends: n.lends, ...personProps(w, n.id) }, n.id);
     schedule(w, START_TICK + 1 + i, "npc.start", n.id);
   });
   addSow(w, addEnt as any, MAP_ID, 33, 14);
   schedule(w, START_TICK + MINUTE, "regen", "world");
   w.regions[REGION_ID_] = newRegion(0);
+  (w.regions[REGION_ID_] as any).com = newCommunity(w, REGION_ID_);
+  schedule(w, DAY + 6 * HOUR, "dawn", "world");
   schedule(w, 3 * HOUR + DAY, "region.day", "world");
   say(w, "Dawn over Hollin, the 1st of Icebreak, 812 UA. Mist stands on the Greyfen. You have five coppers, two small loaves, a hedge-knife, a pinch of tinder, and a little skill with warmth.");
   return w;

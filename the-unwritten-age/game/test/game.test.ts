@@ -240,6 +240,9 @@ test("a Borrowing: a skill held for a day, no learning from it, and a price when
   const w = newWorld(31);
   const p = player(w) as any;
   p.x = 26; p.y = 6;
+  // A day and more is spent out of doors here: dressed for it.
+  p.items.push({ id: "tc", form: "cloak", mats: ["wool"], q: 2, cond: 100, max: 100 });
+  p.worn.push("tc");
   const r = g.engine.exec(w, { type: "ask-stone", form: "borrowing" });
   assert.equal(r.ok, true, String(r.error));
   const c = w.contracts[r.result as string] as any;
