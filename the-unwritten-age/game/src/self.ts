@@ -225,8 +225,9 @@ const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).j
  * Who the player has become, in a few sentences: the account given at the year's turn and kept
  * on the sheet. Every clause is counted from the sheet; nothing is invented.
  */
-export function becoming(p: Sheet, skillNames: Record<string, string>, rank: (v: number) => string, said: string | null): string[] {
+export function becoming(p: Sheet, skillNames: Record<string, string>, rank: (v: number) => string, said: string | null, known: string | null = null): string[] {
   const lines: string[] = [];
+  if (known) lines.push(`Hollin knows you as ${known}.`);
   const t = titlesOf(p);
   if (t.length) lines.push(`They call you ${list(t.map((x) => x.name.toLowerCase()))}: ${list(t.map((x) => x.why))}.`);
   const tw = traitWords(p);

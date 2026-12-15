@@ -110,3 +110,21 @@ test("strangers greet the player by title, and a named steadfast player is likel
   assert.ok(g.engine.exec(w, { type: "ask", npc: "dorn", topic: "news" }).ok);
   assert.ok(w.log.some((e: any) => typeof e.d === "string" && e.d.includes("they call wolf-killer")));
 });
+
+test("a recognised title needs a name of thirty and a remembered deed of the same colour (DEC-0075)", async () => {
+  const { recognised, repute } = await import("../src/people.ts");
+  createGame();
+  const w = newWorld(8);
+  const npcs = Object.values(w.ents).filter((e: any) => e.kind === "npc" && e.mem) as any[];
+  assert.equal(recognised(w), null, "a newcomer is nobody yet");
+  // Fine work remembered by many, and old enough to have been told.
+  for (const n of npcs.slice(0, 8)) deed(w, n, "fine-work");
+  w.core.now += 3 * DAY;
+  assert.ok(repute(w).score >= 30);
+  assert.equal(recognised(w), "the east-end smith");
+  // A killing outweighs it all.
+  for (const n of npcs) deed(w, n, "killed");
+  w.core.now += 3 * DAY;
+  assert.ok(repute(w).score <= -30);
+  assert.equal(recognised(w), "the killer at the crossroads");
+});

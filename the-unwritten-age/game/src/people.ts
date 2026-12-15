@@ -108,7 +108,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
  * What is said of the player in the valley: the weighty deeds people remember, once they are
  * two days old and have had time to be told. No hidden number is kept: it is counted from memories.
  */
-export function repute(w: World): { score: number; said: string | null } {
+export function repute(w: World): { score: number; said: string | null; kind: string | null } {
   let score = 0;
   let best: Memory | null = null;
   for (const id in w.ents) {
@@ -121,7 +121,42 @@ export function repute(w: World): { score: number; said: string | null } {
       if (!best || m.weight > best.weight || (m.weight === best.weight && m.t > best.t)) best = m;
     }
   }
-  return { score: clamp(score, -60, 60), said: best ? DEEDS[best.deed].text : null };
+  return { score: clamp(score, -60, 60), said: best ? DEEDS[best.deed].text : null, kind: best ? best.deed : null };
+}
+
+/** What a name of thirty or more is a name for, by the deed most remembered (DEC-0075). */
+export const KNOWN_FOR: Record<string, string> = {
+  "fine-work": "the east-end smith",
+  "good-piece": "the east-end smith",
+  repaid: "an honest hand",
+  "made-good": "an honest hand",
+  "backed-at-moot": "a voice on the green",
+  hired: "the master at the tollhouse",
+  confided: "a friend to those in want",
+  spared: "a friend to those in want",
+  stole: "the east-end thief",
+  shamed: "the east-end thief",
+  seized: "the east-end thief",
+  defaulted: "a bad payer",
+  unpaid: "a bad payer",
+  beat: "the brawler at the crossroads",
+  killed: "the killer at the crossroads",
+  "dug-hall": "the one who dug at the drowned hall",
+  "accused-wrongly": "a false accuser",
+  "spoke-against": "the one who spoke against the drain",
+};
+export const RECOGNISED_AT = 30;
+
+/**
+ * A recognised title (SYS-PROG, titles): given by the town, not derived from the sheet. It needs a
+ * name of thirty or more, for good or ill, and a remembered deed of the same colour to hang it on.
+ */
+export function recognised(w: World): string | null {
+  const r = repute(w);
+  if (Math.abs(r.score) < RECOGNISED_AT || !r.kind || !KNOWN_FOR[r.kind]) return null;
+  const d = DEEDS[r.kind].d;
+  const colour = Math.sign((d.trust ?? 0) + (d.resp ?? 0) + (d.aff ?? 0));
+  return colour === Math.sign(r.score) ? KNOWN_FOR[r.kind] : null;
 }
 
 /** Record a deed: the relationship moves now and the memory stays. Returns false if it did not count. */
@@ -376,8 +411,10 @@ export function installPeople(engine: Engine, space: Space) {
           say(w, `${n.name} has heard of you: that ${rep.said}.`);
         }
         // A title goes before the one who earned it (DEC-0072).
+        const known = recognised(w);
         const t = titlesOf(p as any)[0];
-        if (t) say(w, `"You'll be the one they call ${t.name.toLowerCase()}," says ${n.name}.`);
+        if (known) say(w, `"You'll be ${known}," says ${n.name}.`);
+        else if (t) say(w, `"You'll be the one they call ${t.name.toLowerCase()}," says ${n.name}.`);
       }
       deed(w, n, n.mem.length === 0 ? "met" : "talked", n.mem.length > 0);
       const text = answer(w, n, c.topic);

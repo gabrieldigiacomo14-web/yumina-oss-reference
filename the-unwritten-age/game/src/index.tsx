@@ -14,7 +14,7 @@ import { capacityOf, describe, FORMS, INTENTS, loadOf, MATERIALS, QUALITY, warmt
 import { AI_VIEW_VAR, changedVars, loadWorld } from "./store.ts";
 import { costOfNext } from "./character.ts";
 import { speciesOf, woundsText, wornItems } from "./encounter.ts";
-import { lessonFee, lessonsFor, repute, REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
+import { lessonFee, lessonsFor, recognised, repute, REQUESTS, requestOdds, requestsFor, standing, topicsFor } from "./people.ts";
 import { GOOD, GOODS, isMarketDay, money, priceIn, purse, quote, region } from "./market.ts";
 import { journalOf, showOdds, stageOf, TOPICS } from "./knowledge.ts";
 import { INTENSITY_NAMES, strainWord, VERBS, WORK_FORMS } from "./magic.ts";
@@ -685,6 +685,7 @@ export default function App() {
     panel = (
       <div style={S.card}>
         <div style={S.h}>What you have become so far</div>
+        {recognised(w) ? <div>Known in Hollin as {recognised(w)}</div> : null}
         {titlesOf(p).length ? <div>Called: {titlesOf(p).map((t) => t.name).join(" · ")}</div> : null}
         {traitWords(p).length ? <div>{traitWords(p).slice(0, 4).map((t) => (t.named ? t.word : "a little " + t.word)).join(", ")}</div> : <div style={S.dim}>Nothing you have done has settled what kind of person you are.</div>}
         {(p.years ?? []).length ? <div style={S.dim}>At the year's turn: {p.years[p.years.length - 1].lines.join(" ")}</div> : null}

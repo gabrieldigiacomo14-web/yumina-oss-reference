@@ -56,7 +56,7 @@ import { decide, fenDay, LEVY, MARKS, newFen, newMoot, raiseMatter } from "./moo
 import type { Speech } from "./moot.ts";
 import type { FightState, FightView } from "./encounter.ts";
 import type { Fighter } from "./combat.ts";
-import { deed, installPeople, personProps, repute, tutorBonus } from "./people.ts";
+import { deed, installPeople, personProps, recognised, repute, tutorBonus } from "./people.ts";
 import type { Person } from "./people.ts";
 import type { LearnDay } from "./character.ts";
 import { airOffset, attrMod, bodyPenalty, coldStep, DEFAULT_ATTRS, eat, learn, needsMinute, sleepOwed, slept } from "./character.ts";
@@ -1704,7 +1704,7 @@ export function createGame(): Game {
     if (day > 0 && day % 90 === 0) fade(p as any, (t) => say(w, t));
     if (day > 0 && day % 360 === 0) {
       const years = day / 360;
-      const lines = becoming(p as any, SKILL_NAMES, rankOf, repute(w).said);
+      const lines = becoming(p as any, SKILL_NAMES, rankOf, repute(w).said, recognised(w));
       p.years = [...(p.years ?? []), { day, lines }];
       say(w, `${years === 1 ? "A year" : years + " years"} in the vale. ` + lines.join(" "));
       ctx.halt("year-turned", { years, lines });
