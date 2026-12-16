@@ -25,7 +25,9 @@ for (const nv of newVars) { world.variables = world.variables.filter(v => v.id !
 world.name = "Eldoria: From F-Rank to Legend — 3D";
 world.version = "22.0.0-3d";
 if (!world.description.includes("3D edition")) world.description = "3D edition: walk the whole continent in real time — streaming terrain built from the canonical atlas, every settlement and district, persistent monster populations, real-time 3d6 combat, fog-of-war world map and a rotating minimap — while the AI Game Master narrates everything social. " + world.description;
-world.rootComponent = { ...world.rootComponent, name: "Eldoria 3D Interface", entryFile: "index.tsx", files, updatedAt: new Date().toISOString(), compiled: { code: res.code, filesHash: B.hashRootFiles("index.tsx", files), compilerVersion: B.COMPILED_FORMAT_VERSION } };
+// assetLoading "on-demand": Yumina's server does not scan the interface for @asset: references to preload at session start
+// (packages/server/src/lib/asset-scanner.ts); src/assets.tsx fetches what the player's location needs, when it needs it.
+world.rootComponent = { ...world.rootComponent, name: "Eldoria 3D Interface", entryFile: "index.tsx", files, assetLoading: "on-demand", updatedAt: new Date().toISOString(), compiled: { code: res.code, filesHash: B.hashRootFiles("index.tsx", files), compilerVersion: B.COMPILED_FORMAT_VERSION } };
 
 // Yumina exports carry explicit nulls for unset optional fields (depth, folderId, ...);
 // the import path treats them as absent, so validate a copy with top-level-field nulls dropped.
@@ -53,5 +55,9 @@ const SAVE_LIMIT = 10 * 1024 * 1024, BUDGET = 9 * 1024 * 1024, worldBytes = fs.s
 const dataUris = Object.entries(files).filter(([, src]) => /data:[a-z]+\//i.test(src)).map(([f]) => f);
 console.log("size budget:", (worldBytes / 1048576).toFixed(2), "MiB of", (BUDGET / 1048576).toFixed(0), "MiB budget (save limit", (SAVE_LIMIT / 1048576).toFixed(0) + " MiB)");
 if (dataUris.length) { console.error("ERROR: data: text in " + dataUris.join(", ") + " stops Yumina from precompiling the world (build such strings by concatenation)"); process.exitCode = 1; }
+// binary content and its references stay out of everything the AI reads: lore entries, variables (defaults), first messages
+const aiText = JSON.stringify({ entries: world.entries, variables: world.variables, greeting: world.firstMessages || world.greeting || null, worldbooks: world.worldbooks || null });
+if (/@(asset|rig):[0-9a-f]{8}-|base64,|"b64"/.test(aiText)) { console.error("ERROR: an asset reference or base64 data is in AI-visible world content (entries, variables or first messages)"); process.exitCode = 1; }
+else console.log("AI-visible content: no asset references or binary data");
 if (worldBytes > SAVE_LIMIT) { console.error("ERROR: the world is over Yumina's 10 MiB save limit"); process.exitCode = 1; }
 else if (worldBytes > BUDGET) console.warn("warning: the world is within 1 MiB of Yumina's save limit");

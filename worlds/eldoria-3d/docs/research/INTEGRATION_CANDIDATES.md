@@ -19,7 +19,7 @@ tooling could not run the game and the CDN was an unsupported dependency. That b
 | 0.0 | Run on Yumina's built-in three.js instead of jsDelivr r149 | **done** | `src/three.tsx` `loadEngine()`; lights `LI()` (×π, r149 legacy scale), `colorSpace`, point-light `decay: 0`; three-mesh-bvh 0.9.15 (`tools/gen_bvh.mjs`, tree-shaken to 56 KB) |
 | 0.1 | GLB textures under the fetch block | **done** | `src/rig.tsx` uses the kit's `parseGLB`; vendored `gltf-loader.tsx` and `meshopt-decoder.tsx` removed. Verified in Yumina's real player: 57/57 textures decoded |
 | 0.2 | HUD state in string-only `api.storage` | **done** | `src/hud.tsx` stores JSON text and ignores the old `"[object Object]"` |
-| 0.3 | Under the 10 MiB save limit, no `data:` text | **done** | GLBs moved to the creator's Yumina library (`assets/models/yumina-assets.json`); world 10.41 → 2.61 MiB; `tools/build.mjs` enforces budget and `data:` check |
+| 0.3 | Under the 10 MiB save limit, no `data:` text | **done** | GLBs moved to the creator's Yumina library (now listed in `assets/manifest.json`, milestone A2); world 10.41 → 2.61 MiB; `tools/build.mjs` enforces budget and `data:` check |
 | 0.4 | Save when the app is backgrounded | **done** | `Game.saveNow()` on `pagehide` and hidden `visibilitychange` |
 | 0.5 | WebGL context loss | **done** | lost: stop rendering, lower render scale; restored: rebuild environment lighting and shadows |
 | 0.6 | Harness fidelity | **partly done** | harness provides r180 `loadThree`, the fetch block, string storage, `fetchAsset`; real CSP, opaque iframe and devices still missing. `screenshot_ui` on a draft card is the acceptance check |
@@ -27,6 +27,35 @@ tooling could not run the game and the CDN was an unsupported dependency. That b
 
 Browser suite after Y1: see README "Status". Not verified: a physical iPhone, an iPad, Android, Safari's WebGL, and the
 full game inside Yumina's player (only the runtime probe ran there; the game needs the JSON imported first).
+
+## Status, December 2026 (milestones A1 and A2: asset architecture)
+
+Full write-up: [ASSET_ARCHITECTURE.md](ASSET_ARCHITECTURE.md).
+
+| # | Item | Status | Where |
+|---|---|---|---|
+| A1 | Research: `assetLoading`, `fetchAsset` internals, quotas, r180 re-evaluation | **done** | ASSET_ARCHITECTURE.md §1. `"on-demand"` suits Eldoria. recast-navigation (WASM) and KTX2 (blob workers now allowed) move from rejected to feasible, each pending a prototype |
+| A2.1 | Central, versioned manifest | **done** | `assets/manifest.json` → `tools/gen_asset_manifest.mjs` → `src/asset-manifest.tsx` (about 1 KB in the world JSON) |
+| A2.2 | Asset store | **done** | `src/assets.tsx`: dedup, priority queue, 2/3/4 concurrent requests, transient retry, integrity, reference counts, LRU eviction under 96/160/256 MB, disposal, progress events |
+| A2.3 | Location streaming | **done** | `Game.streamAssets`: core at start, crowd near settlements, `realm:<Realm>` collections, released after 90 s |
+| A2.4 | Distance detail | **done** for characters | crowd full model under 8 m, crowd model past 14 m, tier cap. Texture-only detail levels wait for texture content |
+| A2.5 | `assetLoading: "on-demand"` | **done** | `tools/build.mjs` |
+| A2.6 | AI separation | **done** | build fails on asset references or binary in entries, variables or greetings |
+
+Tested in the headless harness (the `assets` scenario, 21 checks). Not yet run inside Yumina's player or on a phone.
+
+## Status, December 2026 (milestone Y2: characters)
+
+| # | Item | Status | Where |
+|---|---|---|---|
+| Y2.1 | Face variety | **done** | 12 signed face axes + asymmetry from MakeHuman CC0 targets; `RIG.identityOf` seeds them per character |
+| Y2.2 | Age | **done** | `age_old(_f)` morphs and `head-age-incr`; ages by ancestry lifespan (`RIG.ageFromYears`); townsfolk ages and greying |
+| Y2.3 | Regional diversity | **done** | MakeHuman's regional macro targets, mixed in small seeded amounts |
+| Y2.4 | Eyes and eyelashes | **done** | lash cards from hm08 helper strips; eye emissive lift and stronger reflections; eyes and hair now follow the head's morphs (fixes eyes and hair floating above every female head since the first GLB) |
+| Y2.5 | Wrinkles, age spots, skin detail by age | not started | would need age-blended skin textures (a texture asset per age band through the asset store) |
+| Y2.6 | Per-joint body proportions (skeleton follows morphs) | not started | joints stay on the base skeleton; morphs move skin only |
+
+Model v2 is 3.8 MB (v1 2.0 MB) and the crowd model 1.0 MB (v1 0.8 MB). Both are uploaded and fetched on demand, so the world JSON stays at 2.66 MiB.
 
 ## P0 — production correctness inside Yumina (found by reading the Yumina source)
 

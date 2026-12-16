@@ -1,9 +1,10 @@
 // @ts-nocheck
 // Rigged glTF/GLB character support, with the procedural bodies kept as the fallback.
 //
-//   assets       GLB bytes arrive from a world asset (api.fetchAsset, the only way binary data enters the
-//                sandbox), from the optional `world3d-models` manifest variable, or from base64. They are
-//                parsed with Yumina's built-in GLTFLoader (loadThree().parseGLB) and cached as templates.
+//   assets       GLB bytes come through the asset store (src/assets.tsx: api.fetchAsset on the ids in the generated
+//                manifest, deduplicated, queued, budgeted), or from the optional `world3d-models` variable. They are
+//                parsed with Yumina's built-in GLTFLoader (loadThree().parseGLB) and kept as templates; every character
+//                built from a template holds a reference to it, released when the character leaves the scene (sweep).
 //   rigs         bones are matched to the 15 joints the game animates by name (Mixamo, Blender "Rigify"/Unreal
 //                style, glTF-standard and this game's own export), so any humanoid skeleton works.
 //   animation    an AnimationMixer plays the asset's clips: speed-driven idle/walk/run blends, one-shot actions
@@ -27,7 +28,7 @@ function cloneSkinned(THREE, source) {
   });
   return copy;
 }
-import { BUILTIN_MODELS } from "./builtin-models";
+import * as ASSETS from "./assets";
 
 var CLIP_TABLE = {};
 export function bindClipTable(t) { CLIP_TABLE = t || {}; }
@@ -111,33 +112,43 @@ export function register(key, bytes, opts) {
     } catch (e) { STATUS[key] = { ok: false, error: String(e && e.message || e) }; reject(e); }
   });
 }
-function b64ToBuf(b64) { var bin = atob(b64); var u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
-// manifest: { "humanoid": { "asset": "@asset:uuid" }, "humanoid-female": {...}, "creature:canine": {...}, "humanoid-test": { "b64": "..." } }
-// Optional slots (the crowd LOD) load after the essential ones and never hold up the start: until they arrive, pick()
-// falls back to the full humanoid.
-export function loadManifest(api, manifest) {
-  if (manifest && typeof manifest === "object") { var ess = {}, opt = {}; Object.keys(manifest).forEach(function (k) { (/-lod$/.test(k) ? opt : ess)[k] = manifest[k]; });
-    if (Object.keys(opt).length && Object.keys(ess).length) return loadSlots(api, ess).then(function (st) { loadSlots(api, opt); return st; }); }
-  return loadSlots(api, manifest);
-}
-function loadSlots(api, manifest) {
-  var keys0 = manifest && typeof manifest === "object" ? Object.keys(manifest) : []; if (!keys0.length) return Promise.resolve({});
-  var jobs = keys0.map(function (k) {
-    var e = manifest[k] || {}; var sig = JSON.stringify([e.asset || null, e.b64 ? e.b64.length : 0]); if (TEMPLATES[k] && TEMPLATES[k].sig === sig) return Promise.resolve(STATUS[k]); /* already loaded */ var get = e.b64 ? Promise.resolve(b64ToBuf(e.b64)) : e.asset && api && api.fetchAsset ? api.fetchAsset(e.asset).then(function (r) { if (!r || !r.ok) throw new Error("asset " + e.asset + ": " + (r && r.error || "unavailable")); return r.bytes; }) : Promise.reject(new Error("no asset or b64"));
-    return get.then(function (bytes) { return register(k, bytes, { meta: e.meta, allowPartial: !!e.allowPartial, scale: e.scale, tint: e.tint }).then(function (r) { if (TEMPLATES[k]) TEMPLATES[k].sig = sig; return r; }); }).catch(function (err) { STATUS[k] = { ok: false, error: String(err && err.message || err) }; return null; });
+// The asset store decodes "character" and "creature" entries into templates. A template reports its GPU bytes, so the store
+// can keep the total under the tier's budget, and disposes everything it owns (and the dressed materials made from it).
+function decodeTemplate(bytes, e) {
+  return register(e.id, bytes, { meta: e.meta, allowPartial: !!e.allowPartial, scale: e.scale, tint: e.tint }).then(function () {
+    var tpl = TEMPLATES[e.id]; return { value: tpl, gpuBytes: ASSETS.measure(tpl.scene), dispose: function () { disposeTemplate(e.id); } };
   });
-  return Promise.all(jobs).then(function () { return STATUS; });
 }
-// The models to load: the built-in ones shipped with the world (unless the player chose the classic look), then the
-// world3d-models variable, whose entries replace a slot (null or {disabled:true} removes it).
+ASSETS.decoder("character", decodeTemplate); ASSETS.decoder("creature", decodeTemplate);
+function disposeTemplate(key) {
+  var tpl = TEMPLATES[key]; if (!tpl) return;
+  Object.keys(SHARED).forEach(function (k) { if (SHARED_OWNER[k] === key) { SHARED[k].dispose(); delete SHARED[k]; delete SHARED_OWNER[k]; } });
+  ASSETS.disposeTree(tpl.scene); delete TEMPLATES[key]; STATUS[key] = { ok: false, evicted: true };
+}
+var CLASSIC = false;
+export function classic() { return CLASSIC; }
+// world3d-models entries ({ asset | b64, meta, scale, group }) become store entries; the built-in ones are in the manifest already
+function entriesFrom(manifest) { var add = {}; Object.keys(manifest).forEach(function (k) { var e = manifest[k] || {}; if (e.builtin) return; add[k] = { kind: /^creature:/.test(k) ? "creature" : "character", group: e.group || "core", ref: e.asset || e.ref, b64: e.b64, meta: e.meta, scale: e.scale, allowPartial: e.allowPartial, tint: e.tint, v: e.v || 1 }; }); ASSETS.addEntries(add); }
+// Loads the start-up ("core") models of the manifest and resolves with their status. Everything else (the crowd model, realm
+// collections) is left to the game to request when the player's location needs it.
+export function loadManifest(api, manifest) {
+  ASSETS.configure({ api: api }); if (!manifest || typeof manifest !== "object") return Promise.resolve({});
+  entriesFrom(manifest);
+  var core = Object.keys(manifest).filter(function (k) { var e = ASSETS.entry(k); return e && e.group === "core"; });
+  return Promise.all(core.map(function (k) { return ASSETS.load(k, { priority: 0 }).then(function () { return STATUS[k]; }, function (err) { STATUS[k] = { ok: false, error: String(err && err.message || err) }; return null; }); })).then(function () { return STATUS; });
+}
+// The models to use: the manifest's characters (unless the player chose the classic look), then the world3d-models variable,
+// whose entries replace a slot (null or {disabled:true} removes it).
 export function manifestFor(variables, prefs) {
-  var m = {}; if (!(prefs && prefs.classic)) Object.keys(BUILTIN_MODELS).forEach(function (k) { var b = BUILTIN_MODELS[k]; m[k] = typeof b === "string" ? { b64: b, builtin: true } : Object.assign({ builtin: true }, b); });
+  CLASSIC = !!(prefs && prefs.classic); var m = {}; if (!CLASSIC) ASSETS.list(function (e) { return e.kind === "character" || e.kind === "creature"; }).forEach(function (e) { m[e.id] = { builtin: true, group: e.group }; });
   var v = variables && variables["world3d-models"]; if (v && typeof v === "object") Object.keys(v).forEach(function (k) { if (v[k] === null || (v[k] && v[k].disabled)) delete m[k]; else m[k] = v[k]; });
   return m;
 }
+// Loads a model the game needs now (a crowd near the player): deduplicated by the store, so asking every frame costs nothing.
+export function want(key, priority) { if (CLASSIC || TEMPLATES[key] || !ASSETS.entry(key)) return; var st = ASSETS.state(key); if (st === "idle" || st === "unknown") ASSETS.load(key, { priority: priority == null ? 20 : priority }).catch(function () { }); }
 // which template should dress this look? gender-specific first, then the generic humanoid
 // crowd characters (look.lod) use the simplified humanoid when it is loaded: about a third of the triangles, 256 px textures
-export function pick(look) { if (look && look.procedural) return null; var g = String(look && look.gender || "").toLowerCase(); var order = [look && look.lod ? "humanoid-lod" : null, g ? "humanoid-" + g : null, "humanoid"].filter(Boolean); for (var i = 0; i < order.length; i++) if (TEMPLATES[order[i]]) return order[i]; return null; }
+export function pick(look) { if (look && look.procedural) return null; if (look && look.lod && TEMPLATES.humanoid && !TEMPLATES["humanoid-lod"]) want("humanoid-lod"); var g = String(look && look.gender || "").toLowerCase(); var order = [look && look.lod ? "humanoid-lod" : null, g ? "humanoid-" + g : null, "humanoid"].filter(Boolean); for (var i = 0; i < order.length; i++) if (TEMPLATES[order[i]]) return order[i]; return null; }
 export function pickCreature(mon, arch) { var o = ["creature:" + mon.id, "creature:" + mon.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), "creature:" + arch]; for (var i = 0; i < o.length; i++) if (TEMPLATES[o[i]]) return o[i]; return null; }
 
 // ------------------------------------------------------------------ materials
@@ -148,19 +159,20 @@ var ROLE_RE = [["eye", /eye|iris|cornea/], ["hair", /hair|beard|brow|lash|mousta
 export function roleOf(name) { var n = String(name || "").toLowerCase(); for (var i = 0; i < ROLE_RE.length; i++) if (ROLE_RE[i][1].test(n)) return ROLE_RE[i][0]; return "other"; }
 // Upgrade and tint the (cloned) materials of one character. Each clone gets its own material so tints do not leak.
 // Dressed materials are shared between characters that end up with the same tint (one shader setup, far less memory).
-var SHARED = {};
-export function dressMaterials(obj, look, quality) {
+var SHARED = {}, SHARED_OWNER = {};
+export function dressMaterials(obj, look, quality, owner) {
   var THREE = T(); look = look || {}; var done = {}; var hi = quality !== "low";
   obj.traverse(function (o) {
     if (!o.isMesh) return; var arr = Array.isArray(o.material) ? o.material : [o.material]; var next = arr.map(function (m) {
       if (!m) return m; if (done[m.uuid]) return done[m.uuid]; var role = roleOf(m.name + " " + o.name);
       var skey = m.uuid + "|" + (look.__noTint ? "" : tintFor(look, role, m.name) || "") + "|" + hi + "|" + !!look.__exactTint; if (SHARED[skey]) { done[m.uuid] = SHARED[skey]; return SHARED[skey]; }
       var c = m.clone(); c.name = m.name;
-      if (c.isMeshStandardMaterial && hi && (role === "skin" || role === "cloth" || role === "eye") && THREE.MeshPhysicalMaterial) { var p = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(p, c); if (role === "skin") { p.sheen = 0.35; p.sheenRoughness = 0.5; p.sheenColor = new THREE.Color(0xffd8c0); p.roughness = Math.max(0.45, Math.min(0.7, c.roughness)); } else if (role === "cloth") { p.sheen = 0.5; p.sheenRoughness = 0.8; p.sheenColor = new THREE.Color(0xffffff); } else if (role === "eye") { p.clearcoat = 1; p.clearcoatRoughness = 0.05; p.roughness = 0.15; } c = p; c.name = m.name; }
-      if (c.isMeshStandardMaterial) { c.envMapIntensity = role === "metal" ? 1.4 : 0.9; if (role === "metal") { c.metalness = Math.max(c.metalness, 0.7); c.roughness = Math.min(c.roughness, 0.5); } }
+      if (c.isMeshStandardMaterial && hi && (role === "skin" || role === "cloth" || role === "eye") && THREE.MeshPhysicalMaterial) { var p = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(p, c); if (role === "skin") { p.sheen = 0.35; p.sheenRoughness = 0.5; p.sheenColor = new THREE.Color(0xffd8c0); p.roughness = Math.max(0.45, Math.min(0.7, c.roughness)); } else if (role === "cloth") { p.sheen = 0.5; p.sheenRoughness = 0.8; p.sheenColor = new THREE.Color(0xffffff); } else if (role === "eye") { p.clearcoat = 1; p.clearcoatRoughness = 0.04; p.roughness = 0.12; } c = p; c.name = m.name; }
+      if (role === "eye" && c.map && c.emissive) { /* the iris reads in shade: a small lift from its own picture, as MakeHuman's lit-sphere eye material does */ c.emissiveMap = c.map; c.emissive.setRGB(0.16, 0.16, 0.16); }
+      if (c.isMeshStandardMaterial) { c.envMapIntensity = role === "metal" ? 1.4 : role === "eye" ? 1.8 : 0.9; if (role === "metal") { c.metalness = Math.max(c.metalness, 0.7); c.roughness = Math.min(c.roughness, 0.5); } }
       var tint = look.__noTint ? null : tintFor(look, role, m.name); if (tint && c.color) { var base = new THREE.Color(tint); if (c.map && !look.__exactTint) { /* multiply onto the albedo, keeping its detail: normalise so mid-tones stay readable */ base.lerp(new THREE.Color(0xffffff), 0.35); } else if (role === "skin") { /* the painted skin carries its own redness: take some saturation out of the flat creator swatch */ var lum = base.r * 0.3 + base.g * 0.59 + base.b * 0.11; base.lerp(new THREE.Color(lum, lum, lum), 0.22).multiplyScalar(1.08); } c.color.copy(base); }
       if (c.alphaMap || (c.map && role === "hair")) { c.alphaTest = c.alphaTest || 0.5; c.side = THREE.DoubleSide; }
-      done[m.uuid] = c; SHARED[skey] = c; return c;
+      done[m.uuid] = c; SHARED[skey] = c; if (owner) SHARED_OWNER[skey] = owner; return c;
     }); o.material = Array.isArray(o.material) ? next : next[0]; o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
   });
 }
@@ -213,7 +225,7 @@ export function build(look, key, deps) {
   var scene = cloneSkinned(THREE, tpl.scene); var found = findBones(scene); var B = found.map; if (!B.hips || !B.head) return null;
   var root = new THREE.Group(); var rig = new THREE.Group(); root.add(rig); rig.add(scene);
   var meta = tpl.meta || {}; var species = look.species; var scale = (look.scale || 1) * (SPECIES_SCALE[species] || 1) * (tpl.opts.scale || meta.scale || 1); var bulk = SPECIES_BULK[species] || [1, 1]; rig.scale.set(scale * bulk[0], scale * bulk[1], scale * bulk[0]); /* stockier species: a little wider than tall */
-  dressMaterials(scene, Object.assign({}, look, { __noTint: !!(tpl.meta && tpl.meta.noTint), __exactTint: !!(tpl.meta && tpl.meta.tinted) }), deps.quality); var variants = applyVariants(scene, look); prune(scene);
+  dressMaterials(scene, Object.assign({}, look, { __noTint: !!(tpl.meta && tpl.meta.noTint), __exactTint: !!(tpl.meta && tpl.meta.tinted) }), deps.quality, key); var variants = applyVariants(scene, look); prune(scene);
   // measure the standing height from the bind pose
   scene.updateMatrixWorld(true); var box = new THREE.Box3().setFromObject(scene); var height = (meta.height || (box.max.y - box.min.y)) * scale * bulk[1]; var hipY = B.hips.getWorldPosition(new THREE.Vector3()).y - box.min.y;
   var hs = meta.headSize || [0.205 * 1, 0.25, 0.232];
@@ -235,8 +247,40 @@ export function build(look, key, deps) {
   var fem = String(look.gender || "").toLowerCase() === "female" ? 1 : 0; var elf = look.species === "Elf" ? 1 : look.species === "Half-Elf" ? 0.55 : 0;
   h.face.meshes.forEach(function (o) { var d = o.morphTargetDictionary; if (d.female !== undefined) o.morphTargetInfluences[d.female] = fem; if (d.ears_pointed !== undefined) o.morphTargetInfluences[d.ears_pointed] = elf; });
   var bn = "build" + String(look.build || "").toLowerCase().replace(/[^a-z]/g, ""); h.face.meshes.forEach(function (o) { Object.keys(o.morphTargetDictionary).forEach(function (n) { var nn = n.toLowerCase().replace(/[^a-z]/g, ""); if (nn.indexOf("build") === 0) o.morphTargetInfluences[o.morphTargetDictionary[n]] = nn === bn ? 1 : 0; }); });
+  // identity (Y2): face shape, age and regional mix, from the look's seed; models without these morphs ignore them
+  // Each non-zero influence costs a texture read per vertex in every pass, so values too small to see are left at zero and
+  // the crowd model (only used beyond 14 m) gets just the silhouette: age and regional build, not the face shape.
+  var idn = identityOf(look, fem), far = /-lod$/.test(key); h.identity = idn;
+  h.face.meshes.forEach(function (o) { var d = o.morphTargetDictionary; for (var k in idn) { if (d[k] === undefined) continue; var val = idn[k]; if (Math.abs(val) < 0.12 || (far && FACE_AXES.indexOf(k) >= 0) || (far && k === "face_asym")) val = 0; o.morphTargetInfluences[d[k]] = val; } });
   // animation set
-  setupMixer(h, tpl); return h;
+  setupMixer(h, tpl); track(h, key); return h;
+}
+
+// ------------------------------------------------------------------ identity (Y2)
+// The GLB carries signed face-shape axes (+1 / -1 are the two ends of each MakeHuman target pair), age and MakeHuman's
+// regional macro targets. A character's values come from look.faceSeed (townsfolk) or from the face, species and gender the
+// player chose, so the same look always gets the same face. Values stay well inside the targets' range: these are people,
+// not caricatures.
+var FACE_AXES = ["face_round", "face_square", "face_long", "nose_broad", "nose_long", "nose_hump", "mouth_wide", "lips_full", "chin_strong", "cheekbones", "eyes_large", "brow_heavy"];
+function hashS(str) { var h = 2166136261; for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function stream(seed) { var x = (seed >>> 0) || 1; return function () { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
+// A character's age in years -> 0 (young adult) .. 1 (elderly), by the ancestry's lifespan (prime, old age)
+var LIFESPAN = { Human: [28, 80], "Half-Elf": [35, 150], Elf: [110, 650], Dwarf: [55, 320], Halfling: [33, 130], "Orc-Blooded": [24, 62] };
+export function ageFromYears(years, species) { var y = Number(years); if (!isFinite(y) || y <= 0) return 0; var L = LIFESPAN[species] || LIFESPAN.Human; return Math.max(0, Math.min(1, (y - L[0]) / (L[1] - L[0]))); }
+export function identityOf(look, fem) {
+  look = look || {}; var seed = look.faceSeed != null ? look.faceSeed : hashS([look.face || 0, look.species || "", look.gender || "", look.skin || ""].join("|"));
+  var r = stream(seed); r(); var out = {};
+  FACE_AXES.forEach(function (k) { var g = (r() + r() + r() - 1.5) / 1.5; out[k] = Math.max(-0.8, Math.min(0.8, g * 0.7)); });
+  if (fem) { out.brow_heavy = Math.min(out.brow_heavy, 0.2); out.chin_strong *= 0.6; }
+  out.face_asym = r() * 0.45;
+  // age 0 (young adult) .. 1 (elderly); elves keep a young face far longer
+  var age = Math.max(0, Math.min(1, +look.age || 0)); if (look.species === "Elf") age *= 0.35; else if (look.species === "Half-Elf") age *= 0.7;
+  out.age_old = age * 0.75 * (1 - fem); out.age_old_f = age * 0.75 * fem;
+  // regional mix: small amounts for everyone, a little more of the African set with darker skin tones (the palette's order)
+  var tone = Math.max(0, SKIN_ORDER.indexOf(String(look.skin || "").toLowerCase())) / 4; var af = Math.min(0.55, r() * 0.2 + tone * tone * 0.4), as = r() < 0.3 ? r() * 0.45 : r() * 0.12;
+  if (look.heritage && typeof look.heritage === "object") { if (look.heritage.african != null) af = +look.heritage.african || 0; if (look.heritage.asian != null) as = +look.heritage.asian || 0; }
+  out.mh_african = af * (1 - fem); out.mh_african_f = af * fem; out.mh_asian = as * (1 - fem); out.mh_asian_f = as * fem;
+  return out;
 }
 
 // ------------------------------------------------------------------ animation
@@ -299,8 +343,31 @@ export function dispose(h) { if (h.mix) { h.mix.mixer.stopAllAction(); h.mix.mix
 // ------------------------------------------------------------------ creatures
 export function buildCreature(key, mon, opts) {
   var tpl = TEMPLATES[key]; if (!tpl) return null; var THREE = T(); var scene = cloneSkinned(THREE, tpl.scene); var root = new THREE.Group(); var rig = new THREE.Group(); root.add(rig); rig.add(scene); rig.scale.setScalar(tpl.opts.scale || (tpl.meta && tpl.meta.scale) || 1);
-  dressMaterials(scene, { skin: null }, opts && opts.quality); scene.updateMatrixWorld(true); var box = new THREE.Box3().setFromObject(scene); var h = { glb: true, creature: true, key: key, root: root, rig: rig, scene: scene, height: box.max.y - box.min.y, t: Math.random() * 10, action: null, actionT: 0, pose: {}, ph: 0, bones: {}, face: { meshes: [] }, look: {}, hips: null };
+  dressMaterials(scene, { skin: null }, opts && opts.quality, key); scene.updateMatrixWorld(true); var box = new THREE.Box3().setFromObject(scene); var h = { glb: true, creature: true, key: key, root: root, rig: rig, scene: scene, height: box.max.y - box.min.y, t: Math.random() * 10, action: null, actionT: 0, pose: {}, ph: 0, bones: {}, face: { meshes: [] }, look: {}, hips: null };
   var mixer = new THREE.AnimationMixer(scene); h.mix = { mixer: mixer, base: {}, acts: {}, active: null, wt: {}, upper: {}, dead: false, tpl: tpl };
   ["idle", "combat", "walk", "run"].forEach(function (k) { var c = tpl.clips[k] || (k === "combat" ? tpl.clips.idle : null); if (!c) return; var a = mixer.clipAction(c); a.play(); a.setEffectiveWeight(k === "idle" ? 1 : 0); h.mix.base[k] = { clip: c, up: a, lo: null, w: k === "idle" ? 1 : 0 }; });
   return h;
 }
+
+// ------------------------------------------------------------------ instances and their templates
+// Every character built from a template holds a reference to it (the store never evicts a template in use). Characters
+// leave the scene from many places (settlements unloading, re-dressing, monsters dying, allies leaving, the creator closing),
+// so instead of hooking each one, sweep() looks for characters no longer attached to a scene: once one has been detached for
+// 1.5 s, its reference is released and its skeleton texture freed. three re-creates that texture if the character is ever
+// drawn again, and the reference is taken back, so a released character that returns still works. The game sweeps every
+// 0.7 s; outside the game (the creator's portraits) track() sweeps when the list grows.
+var LIVE = [], lastSweep = 0;
+function nowMs() { return typeof performance !== "undefined" ? performance.now() : Date.now(); }
+function track(h, key) { LIVE.push({ h: h, key: key, held: true, awayAt: 0 }); ASSETS.acquire(key); if (LIVE.length > 120 && nowMs() - lastSweep > 1000) sweep(); }
+function inScene(o) { while (o.parent) o = o.parent; return !!o.isScene; }
+export function sweep() {
+  var released = 0, t = nowMs(); lastSweep = t;
+  LIVE = LIVE.filter(function (it) {
+    if (inScene(it.h.root)) { it.awayAt = 0; if (!it.held) { it.held = true; ASSETS.acquire(it.key); } return true; }
+    if (!it.awayAt) it.awayAt = t; var away = t - it.awayAt; if (away < 1500) return true;
+    if (it.held) { it.held = false; ASSETS.release(it.key); released++; it.h.scene.traverse(function (o) { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); }
+    return away < 120000; /* forgotten after two minutes away (nothing in the game keeps a detached character that long) */
+  });
+  return released;
+}
+export function liveCount(key) { return LIVE.filter(function (it) { return it.held && (!key || it.key === key); }).length; }

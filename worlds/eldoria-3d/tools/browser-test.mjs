@@ -87,6 +87,96 @@ export const SCENARIOS = {
     if (ext) { ext.loseContext(); await T.sleep(500); const lost = g.contextLost; ext.restoreContext(); await T.sleep(1500);
       T.check("a lost WebGL context is caught and the game keeps running", lost === true && g.contextLost === false && !window.__renderError, lost + " " + g.contextLost); }
   ` },
+  // the asset store (src/assets.tsx, milestone A2): only what the start needs is fetched, each asset once however many ask,
+  // never more requests at once than the tier allows, transient failures retried and permanent ones not, unreferenced assets
+  // evicted under the memory budget with their GPU resources disposed, realm collections streamed by location, characters
+  // giving their template back when they leave the scene, and the crowd near the player wearing the full model
+  assets: { fx: () => fixture(), fn: `
+    const g = T.g(); const X = T.X(); const A = X.ASSETS, RIG = X.RIG; T.clear(); g.inCombat = false; g.spawnMonsters = function () {}; await T.sleep(1500);
+    const log0 = JSON.parse(JSON.stringify(window.__assetLog || { calls: {} })); const ids = Object.keys(log0.calls);
+    T.check("the start fetched only manifest models, each once", ids.length >= 1 && ids.length <= 2 && ids.every((k) => log0.calls[k] === 1), JSON.stringify(log0.calls));
+    T.check("nothing in the AI-visible variables mentions an asset or carries binary data", !/@asset:[0-9a-f]{8}-|base64,|"b64"/.test(JSON.stringify(window.__state.vars)));
+    // deduplication
+    window.__assetLog = null; window.__assetDelay = 120;
+    A.addEntries({ "t:dup": { kind: "texture", group: "test", ref: "@asset:harness-test-png-dup" } });
+    const many = await Promise.all([1, 2, 3, 4, 5].map(() => A.load("t:dup")));
+    T.check("five simultaneous requests for one asset make one fetch and share one texture", window.__assetLog.calls["harness-test-png-dup"] === 1 && many.every((t) => t === many[0] && t.isTexture), JSON.stringify(window.__assetLog.calls));
+    T.check("the texture decoded through <img> (fetch(blob:) is refused)", many[0].image && many[0].image.width === 4);
+    // bounded concurrency
+    window.__assetLog = null; A.configure({ maxActive: 2 }); const add = {}; for (let i = 0; i < 8; i++) add["t:c" + i] = { kind: "texture", group: "test", ref: "@asset:harness-test-png-c" + i }; A.addEntries(add);
+    await Promise.all(Object.keys(add).map((k, i) => A.load(k, { priority: i })));
+    T.check("eight assets never ran more than two requests at once", window.__assetLog.peak === 2 && window.__assetLog.total === 8, "peak " + window.__assetLog.peak + " of " + window.__assetLog.total);
+    // transient failures retry, permanent ones do not, integrity is checked
+    window.__assetLog = null; window.__assetDelay = 0; window.__assetFaults = { "harness-test-png-r": { error: "http-503", times: 1 }, "harness-test-png-404": "http-404" };
+    A.addEntries({ "t:retry": { kind: "texture", group: "test", ref: "@asset:harness-test-png-r" }, "t:gone": { kind: "texture", group: "test", ref: "@asset:harness-test-png-404" }, "t:bad": { kind: "texture", group: "test", ref: "@asset:harness-test-png-bad", bytes: 12345 } });
+    const r1 = await A.load("t:retry").then(() => "ok", (e) => e.message); const r2 = await A.load("t:gone").then(() => "ok", (e) => e.message); const r3 = await A.load("t:bad").then(() => "ok", (e) => e.message);
+    T.check("a 503 is retried and the asset arrives", r1 === "ok" && window.__assetLog.calls["harness-test-png-r"] === 2, r1 + " " + window.__assetLog.calls["harness-test-png-r"]);
+    T.check("a 404 fails at once, without retries", /http-404/.test(r2) && window.__assetLog.calls["harness-test-png-404"] === 1, r2);
+    T.check("bytes that do not match the manifest are refused", /integrity/.test(r3), r3);
+    const again = await A.load("t:gone").then(() => "ok", (e) => e.message); T.check("a failed asset is not fetched again within a minute", window.__assetLog.calls["harness-test-png-404"] === 1, again);
+    window.__assetFaults = {};
+    // memory budget: unreferenced, unpinned assets go first, oldest first, and their GPU resources are disposed
+    let disposed = 0; many[0].addEventListener("dispose", () => disposed++);
+    A.acquire("t:c7"); const before = A.stats(); A.configure({ budgetMB: 0.0002 }); A.trim(0);
+    const kept = A.state("t:c7"), gone = A.state("t:dup"), core = A.state("humanoid");
+    T.check("over the budget, unreferenced assets are evicted and disposed", gone === "idle" && disposed === 1 && A.stats().evictions > before.evictions, gone + " disposed " + disposed);
+    T.check("referenced and core assets survive eviction", kept === "ready" && core === "ready", kept + " " + core);
+    A.release("t:c7"); A.configure({ budgetMB: 256 });
+    T.check("an evicted asset can be loaded again", (await A.load("t:dup")).isTexture && A.state("t:dup") === "ready");
+    // realm collections follow the player
+    const realm = X.WG.realmAt(g.pos.x / X.WG.MILE, -g.pos.z / X.WG.MILE);
+    A.addEntries({ "t:here": { kind: "texture", group: "realm:" + realm, ref: "@asset:harness-test-png-here" }, "t:far": { kind: "texture", group: "realm:Nowhere", ref: "@asset:harness-test-png-far" } });
+    g.streamAssets(1000); await T.until(() => A.state("t:here") === "ready", 5000, "realm asset");
+    T.check("the collection of the realm the player is in streams in, others do not", A.state("t:here") === "ready" && A.state("t:far") === "idle", realm + ": " + A.state("t:here") + " / " + A.state("t:far"));
+    const ww = g.wantedGroups; g.wantedGroups = () => ({ crowd: 1 }); g.streamAssets(1010); g.streamAssets(1200); g.wantedGroups = ww;
+    T.check("a realm left behind is released after its grace period", A.state("t:here") === "idle", A.state("t:here"));
+    // characters hold their template while in the scene and give it back when they leave
+    RIG.sweep(); const n0 = RIG.liveCount("humanoid"); const h = X.M.makeHumanoid({ calling: "Fighter" }); g.scene.add(h.root); RIG.sweep();
+    T.check("a character in the scene holds a reference to its model", h.glb && RIG.liveCount("humanoid") === n0 + 1, n0 + " -> " + RIG.liveCount("humanoid"));
+    g.renderer.render(g.scene, g.camera); let skel = null; h.scene.traverse((o) => { if (o.isSkinnedMesh && !skel) skel = o.skeleton; });
+    g.scene.remove(h.root); RIG.sweep(); const early = RIG.liveCount("humanoid"); await T.sleep(1800); RIG.sweep();
+    T.check("a character that left the scene releases its model and its skeleton texture (after 1.5 s away, not at once)", early === n0 + 1 && RIG.liveCount("humanoid") === n0 && skel && skel.boneTexture === null, RIG.liveCount("humanoid") + " " + (skel && skel.boneTexture));
+    // crowd detail by distance
+    window.__assetDelay = 0; await T.until(() => RIG.has("humanoid-lod"), 20000, "crowd model");
+    const crowd = g.npcs.filter((n) => n.crowd); await T.sleep(3000);
+    const far = crowd.filter((n) => Math.hypot(n.x - g.pos.x, n.z - g.pos.z) > 14);
+    const full = crowd.filter((n) => n.h.key === "humanoid").length;
+    T.check("distant townsfolk wear the crowd model", far.length > 0 && far.every((n) => n.h.key === "humanoid-lod"), far.filter((n) => n.h.key !== "humanoid-lod").length + " of " + far.length + " not");
+    T.check("no more townsfolk in full detail than the tier allows", full <= (g.q.nearFull == null ? 4 : g.q.nearFull), full + " full");
+    const pick = far[0]; pick.wander = false; pick.x = g.pos.x + 3; pick.z = g.pos.z + 2; await T.sleep(1500);
+    T.check("a townsperson who comes close is re-dressed in the full model", pick.h.key === "humanoid", pick.h.key);
+    pick.x = g.pos.x + 30; pick.z = g.pos.z + 30; await T.sleep(1500);
+    T.check("and back in the crowd model when they walk away", pick.h.key === "humanoid-lod", pick.h.key);
+    const s = A.stats(); T.check("the store's accounts add up (GPU bytes within budget, nothing stuck in flight)", s.gpuBytes <= s.budget && s.loading === 0 && s.queued === 0, JSON.stringify({ gpuMB: (s.gpuBytes / 1048576).toFixed(1), ready: s.ready, failed: s.failed, evictions: s.evictions }));
+  ` },
+  // Y2 identity: the v2 model's face, age and regional morphs and eyelashes; eyes and hair follow the head on every body
+  // (before Y2 a female character's eyes and hair floated above her head); the same seed gives the same face
+  identity: { fx: () => { const v = fixture(); if (process.env.HUMAN_GLB) v["world3d-models"] = { humanoid: { b64: fs.readFileSync(process.env.HUMAN_GLB).toString("base64") } }; return v; }, fn: `
+    const g = T.g(); const X = T.X(); const RIG = X.RIG; const THREE = window.THREE; T.clear(); g.spawnMonsters = function () {}; await T.sleep(1200);
+    const base = { calling: "Bard", armor: "light", weapon: "none", hairStyle: "Short Crop", hair: "#4a2e1d", build: "Athletic", species: "Human", skin: "#c98e64" };
+    const mk = (l) => { const h = X.M.makeHumanoid(Object.assign({}, base, l)); h.root.position.set(g.pos.x, g.pos.y, g.pos.z - 20); g.scene.add(h.root); h.root.updateMatrixWorld(true); return h; };
+    const m = mk({ gender: "Male", faceSeed: 11 }); const names = new Set(); m.scene.traverse((o) => { if (o.morphTargetDictionary) Object.keys(o.morphTargetDictionary).forEach((k) => names.add(k)); });
+    T.check("the model carries face, age and regional morphs", ["face_round", "nose_broad", "chin_strong", "age_old", "age_old_f", "mh_african", "mh_asian_f"].every((k) => names.has(k)), [...names].length + " morph names");
+    const byMat = (h, re) => { let r = null; h.scene.traverse((o) => { if (o.isMesh && !r && [].concat(o.material).some((mm) => mm && re.test(mm.name))) r = o; }); return r; }; /* gltfpack renames plain meshes; materials keep their names */ const lash = byMat(m, /^lash/); T.check("eyelashes are part of the model and follow the blink", !!(lash && lash.morphTargetDictionary && lash.morphTargetDictionary.eyeBlinkLeft !== undefined), lash && lash.name + " " + Object.keys(lash.morphTargetDictionary || {}).length);
+    // where do the eyes end up after morphs and skinning, relative to the head bone?
+    // eyes in their sockets: after morphs and skinning, the nearest skin vertex to each eye's centre stays as close on every body
+    function socketGap(h) { const eyes = byMat(h, /^eye$/); if (!eyes) return null; h.root.updateMatrixWorld(true); h.scene.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); }); /* bone matrices are otherwise refreshed only when drawn */ const v = new THREE.Vector3(); const n = eyes.geometry.attributes.position.count;
+      const side = [new THREE.Vector3(), new THREE.Vector3()], cnt = [0, 0]; for (let i = 0; i < n; i++) { eyes.getVertexPosition(i, v); v.applyMatrix4(eyes.matrixWorld); const k = v.x > h.root.position.x ? 0 : 1; side[k].add(v); cnt[k]++; }
+      side.forEach((c, k) => c.multiplyScalar(1 / Math.max(1, cnt[k])));
+      const skins = []; h.scene.traverse((o) => { if (o.isSkinnedMesh && [].concat(o.material).some((mm) => mm && /^skin/.test(mm.name))) skins.push(o); });
+      const best = [Infinity, Infinity]; skins.forEach((o) => { const pc = o.geometry.attributes.position.count; for (let i = 0; i < pc; i++) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld); for (let k = 0; k < 2; k++) best[k] = Math.min(best[k], v.distanceTo(side[k])); } });
+      return cnt[0] && cnt[1] ? Math.max(best[0], best[1]) : null; }
+    const f = mk({ gender: "Female", faceSeed: 11 }), old = mk({ gender: "Female", faceSeed: 11, age: 1 }), far = mk({ gender: "Male", faceSeed: 99, age: 0.7, heritage: { african: 0.5, asian: 0.4 } });
+    const gaps = [m, f, old, far].map(socketGap);
+    T.check("the eyes stay in their sockets for a man, a woman, an elderly woman and a mixed-heritage older man", gaps.every((x) => x != null && x < 0.03), gaps.map((x) => x && x.toFixed(3)).join(" "));
+    const a = RIG.identityOf({ faceSeed: 5 }, 0), b = RIG.identityOf({ faceSeed: 5 }, 0), c = RIG.identityOf({ faceSeed: 6 }, 0);
+    T.check("the same seed gives the same face and another seed a different one", JSON.stringify(a) === JSON.stringify(b) && JSON.stringify(a) !== JSON.stringify(c));
+    T.check("face values stay inside the targets' range", Object.values(c).every((x) => Math.abs(x) <= 0.8));
+    T.check("age follows each ancestry's lifespan", RIG.ageFromYears(80, "Human") === 1 && RIG.ageFromYears(20, "Human") === 0 && RIG.ageFromYears(120, "Elf") < 0.05 && RIG.ageFromYears(60, "Orc-Blooded") > 0.9);
+    const town = g.npcs.filter((n) => n.crowd || n.named); const seeds = new Set(town.map((n) => n.look.faceSeed)); const ages = town.map((n) => n.look.age);
+    T.check("every townsperson has their own face and an age", town.length > 5 && seeds.size === town.length && ages.every((x) => x >= 0 && x <= 1) && ages.some((x) => x > 0.5), seeds.size + "/" + town.length + " seeds, " + ages.filter((x) => x > 0.5).length + " older");
+    [m, f, old, far].forEach((h) => g.scene.remove(h.root));
+  ` },
   // camera collision: the third-person camera never ends up behind a wall (BVH over each settlement's building shell)
   camera: { fx: () => fixture(), fn: `
     const g = T.g(); const THREE = window.THREE; T.noRender(); T.clear(); g.inCombat = false; g.spawnMonsters = function () {};
@@ -241,6 +331,23 @@ export const SCENARIOS = {
     await shot("1-front", [0, 1.0, 3.2, 0.95, 38]); await shot("2-face", [0.05, 1.68, 0.62, 1.66, 30]); await shot("3-side", [2.6, 1.0, 0.4, 0.95, 40]); await shot("4-back", [0.6, 1.3, -2.6, 1.0, 40]);
     await shot("5-walk", [2.4, 1.0, 1.2, 0.95, 40], "T.g().keys.w = true"); await page.evaluate(() => { T.g().keys.w = false; });
     await shot("6-slash", [1.8, 1.1, 2.0, 1.0, 40], "T.X().A.playAction(T.g().player, 'slash', null)");
+  } },
+  // Y2 identity: two rows of heads. Row "variety": ancestry, sex and age; row "crowd": one look with eight seeds. HUMAN_GLB
+  // overrides the built-in model (an unuploaded build). SHOT_TAG names the files.
+  "shot-faces": { manual: true, fx: () => { const v = fixture(); if (process.env.HUMAN_GLB) v["world3d-models"] = { humanoid: { b64: fs.readFileSync(process.env.HUMAN_GLB).toString("base64") } }; return v; }, viewport: { width: 1280, height: 420 }, run: async (ctx) => {
+    const { page } = ctx; await page.waitForTimeout(1500); const dir = ctx.shots || "/tmp"; const tag = process.env.SHOT_TAG || "faces"; if (process.env.FACE_FOV) await page.evaluate(([f, g]) => { window.__faceFov = f; window.__faceGap = g; }, [process.env.FACE_FOV, +(process.env.FACE_GAP || 0.62)]);
+    const rows = { variety: [
+      { species: "Human", gender: "Male", skin: "#e3b48f", age: 0.05 }, { species: "Human", gender: "Male", skin: "#c98e64", age: 0.9 }, { species: "Human", gender: "Female", skin: "#f1d2b6", age: 0.05 }, { species: "Human", gender: "Female", skin: "#9a6a45", age: 0.85, hair: "#c9c5bc" },
+      { species: "Elf", gender: "Female", skin: "#f1d2b6", age: 0.4 }, { species: "Dwarf", gender: "Male", skin: "#e3b48f", age: 0.6, beard: true }, { species: "Human", gender: "Male", skin: "#5e3d2a", age: 0.3 }, { species: "Orc-Blooded", gender: "Male", skin: "#c98e64", age: 0.2 } ],
+      crowd: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ species: "Human", gender: i % 2 ? "Female" : "Male", skin: "#c98e64", faceSeed: 1000 + i * 7919, age: 0.1 })) };
+    for (const [name, looks] of Object.entries(rows)) {
+      const info = await page.evaluate((looks) => { const g = T.g(); T.clear(); g.spawnMonsters = function () {}; (window.__faceRow || []).forEach((h) => g.scene.remove(h.root)); const THREE = window.THREE;
+        const base = { calling: "Bard", armor: "light", weapon: "none", hairStyle: "Short Crop", hair: "#4a2e1d", build: "Athletic", main: "#5a4a3a", cloth: "#6b5a44", cape: null, hood: false };
+        const cx = g.pos.x, cz = g.pos.z - 30, y = g.terrain.groundAt(cx, cz); window.__faceRow = looks.map((l, i) => { const h = T.X().M.makeHumanoid(Object.assign({}, base, l)); h.root.position.set(cx + (i - 3.5) * (window.__faceGap || 0.62), y, cz); h.root.rotation.y = 0; g.scene.add(h.root); T.X().A.animateHumanoid(h, 0.016, { speed: 0, calm: true }); return h; });
+        const orig = g.__origRender || (g.__origRender = g.renderer.render); g.renderer.render = function (sc, cam) { const k = 1.62; cam.position.set(cx, y + k, cz + 2.9); cam.lookAt(cx, y + k - 0.02, cz); cam.fov = +(window.__faceFov || 21); cam.aspect = 1280 / 420; cam.updateProjectionMatrix(); return orig.call(this, sc, cam); };
+        return window.__faceRow.map((h) => h.glb ? h.key + ":" + Object.entries(h.identity || {}).filter(([k, v]) => Math.abs(v) > 0.3).map(([k, v]) => k + "=" + v.toFixed(2)).join(",") : "procedural"); }, looks);
+      console.log(name, JSON.stringify(info)); await page.waitForTimeout(1200); await page.screenshot({ path: path.join(dir, tag + "-" + name + ".png") });
+    }
   } },
   // Gameplay screenshots in Aurelia City with the real game camera: exploring, at the plaza, in combat. SHOT_TAG names files.
   "shot-city": { manual: true, fx: () => fixture({ companions: COMPANIONS, party: ["mira"] }), viewport: { width: 1280, height: 720 }, run: async (ctx) => {
@@ -545,6 +652,13 @@ SCENARIOS.glb = { fx: () => fixture(), fn: `
     let bad = null; try { await RIG.register("humanoid-bad", new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]).buffer); } catch (e) { bad = String(e.message); } T.check("garbage bytes are rejected with a clear error", !!bad && /not a glTF/.test(bad) && RIG.status()["humanoid-bad"].ok === false, bad);
     const gen = X.M.makeHumanoid(Object.assign({}, look, { gender: "bad" })); T.check("a failed slot falls back to the generic glTF humanoid", gen.glb === true); RIG.unregister("humanoid"); RIG.unregister("humanoid-tintable"); const fb = X.M.makeHumanoid(Object.assign({}, look, { gender: "bad" })); T.check("with no model left it falls back to the procedural character", fb.glb !== true && !!fb.hips);
     const lite = X.M.makeHumanoid(Object.assign({}, look, { procedural: true })); T.check("look.procedural forces the procedural body", !lite.glb);
+  ` };
+SCENARIOS["debug-assets"] = { manual: true, fx: () => fixture(), fn: `
+    const g = T.g(); const X = T.X(); const A = X.ASSETS; await T.sleep(4000); const out = {};
+    ["humanoid", "humanoid-lod"].forEach((k) => { const v = A.get(k); if (!v) { out[k] = A.state(k); return; } const tx = []; const seen = new Set(); v.scene.traverse((o) => [].concat(o.material || []).forEach((m) => { for (const key in m) { const t = m[key]; if (t && t.isTexture && !seen.has(t)) { seen.add(t); tx.push(key + ":" + (t.image && t.image.width) + "x" + (t.image && t.image.height)); } } })); const src = new Map(); v.scene.traverse((o) => [].concat(o.material || []).forEach((m) => { for (const key in m) { const t = m[key]; if (t && t.isTexture) src.set(t.source.uuid, (t.image && t.image.width) + "x" + (t.image && t.image.height)); } })); let px = 0; src.forEach((d) => { const [w, h] = d.split("x").map(Number); px += w * h; }); out[k] = { mb: (A.measure(v.scene) / 1048576).toFixed(1), textures: tx.length, sources: src.size, srcMB: (px * 4 * 1.33 / 1048576).toFixed(1) }; });
+    const h = g.player; const used = new Map(); h.root.traverse((o) => { if (o.isMesh && o.visible) [].concat(o.material).forEach((m) => { for (const key in m) { const t = m[key]; if (t && t.isTexture) used.set(t.source.uuid, t.image && t.image.width * t.image.height); } }); }); let upx = 0; used.forEach((v) => upx += v); out.player = { sources: used.size, mb: (upx * 4 * 1.33 / 1048576).toFixed(1) }; out.info = g.renderer.info.memory;
+    const names = []; A.get("humanoid").scene.traverse((o) => { if (o.isMesh) names.push(o.name + "/" + [].concat(o.material).map((m) => m.name).join("+") + (o.morphTargetDictionary ? "#" + Object.keys(o.morphTargetDictionary).length : "")); }); out.meshes = names.filter((n) => /eye|lash|hair_cap|hair_short/i.test(n));
+    T.check("report", true, JSON.stringify(out) + " " + JSON.stringify(window.__assetLog.calls) + " q=" + g.q.name);
   ` };
 SCENARIOS["debug-glb"] = { fx: () => fixture(), fn: `
     const g = T.g(); T.noRender(); const X = T.X(); const RIG = X.RIG; const THREE = window.THREE; const A = X.A; const bytes = await (await window.__realFetch("models/eldoria-humanoid.glb")).arrayBuffer(); await RIG.register("humanoid", bytes);

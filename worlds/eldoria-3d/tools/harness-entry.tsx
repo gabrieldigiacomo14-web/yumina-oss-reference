@@ -50,10 +50,17 @@ async function main() {
       playAudio(id: string) { state.audio.push(["play", id]); }, stopAudio(id: string) { state.audio.push(["stop", id]); }, setAudioVolume() {}, getAudioVolume() { return 1; },
       // Yumina: the parent tab's localStorage, so values are stored with setItem (strings) and read back as strings
       storage: { async get(k: string) { return k in store ? store[k] : null; }, async set(k: string, v: unknown) { store[k] = String(v); }, async remove(k: string) { delete store[k]; } },
-      // Yumina: "@asset:<uuid>" or a bare uuid -> { ok, bytes, contentType } | { ok: false, error }; here served from the harness's models/
-      async fetchAsset(ref: string) { const id = String(ref).replace(/^@asset:/, ""); const file = assets[id]; if (!file) return { ok: false, error: "http-404" };
-        const r = await realFetch("./models/" + file); if (!r.ok) return { ok: false, error: "http-" + r.status }; return { ok: true, bytes: await r.arrayBuffer(), contentType: "model/gltf-binary" }; },
-      resolveAssetUrl(ref: string) { const id = String(ref).replace(/^@asset:/, ""); return assets[id] ? "./models/" + assets[id] : ref; },
+      // Yumina: "@asset:<uuid>" or a bare uuid -> { ok, bytes, contentType } | { ok: false, error }; here served from the harness's
+      // folder. Tests can add latency (__assetDelay ms) and failures (__assetFaults[id] = "http-503" | "timeout" | "http-404",
+      // or { error, times } to fail only the first times calls), and read __assetLog (calls per id, peak concurrent requests).
+      async fetchAsset(ref: string) { const id = String(ref).replace(/^@(asset|rig):/, ""); const log = window.__assetLog = window.__assetLog || { calls: {}, active: 0, peak: 0, total: 0 };
+        log.calls[id] = (log.calls[id] || 0) + 1; log.total++; log.active++; log.peak = Math.max(log.peak, log.active);
+        try { await new Promise((r) => setTimeout(r, window.__assetDelay || 0));
+          const f = (window.__assetFaults || {})[id]; if (f) { const fe = typeof f === "string" ? { error: f, times: Infinity } : f; if ((fe.times || Infinity) >= log.calls[id]) { if (fe.error === "timeout") throw new Error("Asset fetch timed out"); return { ok: false, error: fe.error }; } }
+          const file = assets[id] || (/^harness-test-png/.test(id) ? assets["harness-test-png"] : undefined); if (!file) return { ok: false, error: "http-404" };
+          const r = await realFetch("./" + file); if (!r.ok) return { ok: false, error: "http-" + r.status }; return { ok: true, bytes: await r.arrayBuffer(), contentType: /\.png$/.test(file) ? "image/png" : "model/gltf-binary" }; }
+        finally { log.active--; } },
+      resolveAssetUrl(ref: string) { const id = String(ref).replace(/^@asset:/, ""); return assets[id] ? "./" + assets[id] : ref; },
       renderMarkdown(t: string) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*([^*]+)\*/g, "<em>$1</em>").split(/\n\n+/).map((p) => "<p>" + p + "</p>").join(""); },
     };
   }

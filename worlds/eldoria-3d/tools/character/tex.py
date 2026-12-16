@@ -112,7 +112,7 @@ class Materials:
         nose = np.exp(-((x) ** 2 + (y - (head_y + 0.35)) ** 2 + (z - 1.35) ** 2) / 0.05)[:, None]; col = col * (1 - nose * 0.2) + nose * 0.2 * srgb([1.0, 0.8, 0.78])
         knuckle = (np.abs(x) > 5.2)[:, None] * 0.12; col = col * (1 - knuckle) + knuckle * srgb([1.0, 0.82, 0.8])
         alb = ras.paint(col)
-        brow = self.brow_strokes(); alb *= (1 - 0.62 * brow[..., None] * np.array([1.0, 1.04, 1.08]))
+        brow = self.brow_strokes(); alb *= (1 - 0.5 * brow[..., None] * np.array([1.0, 1.04, 1.08]))
         # mottling, freckles and pores
         n1 = fbm(S, 5, 8, 11); n2 = fbm(S, 3, 64, 12); fr = np.clip(fbm(S, 2, 96, 13) - 1.6, 0, 1)
         alb *= (1 + 0.02 * n1[..., None] + 0.012 * n2[..., None])[..., :]
@@ -154,8 +154,8 @@ class Materials:
 
     def brow_strokes(self):
         """Short angled hair strokes inside the brow mask, painted in UV space (returns coverage 0..1)."""
-        S = self.size; ras = self.raster(); M = ras.paint(self.mask["brow"] ** 1.5); r = np.random.default_rng(71); a = np.zeros((S, S))
-        ys, xs = np.nonzero(M > 0.3); n = int(len(ys) * 0.35)
+        S = self.size; ras = self.raster(); M = ras.paint(self.mask["brow"] ** 2.5); r = np.random.default_rng(71); a = np.zeros((S, S))
+        ys, xs = np.nonzero(M > 0.45); n = int(len(ys) * 0.28)  # Y2: a narrower, sparser band (the old one read as a smudge)
         for i in (r.choice(len(ys), n, replace=False) if n else []):
             y0, x0 = ys[i], xs[i]; L = S / 150 * (0.6 + 0.8 * r.random()); ang = 0.15 + r.normal(0, 0.2)
             for t in np.linspace(0, 1, int(L) + 2):
@@ -248,6 +248,18 @@ class Materials:
         lum = 0.55 + 0.1 * fbm(S, 2, 64, 61)
         rgba = np.stack([lum, lum, lum, a], -1); save(self.p(name + ".png"), rgba, "RGBA")
         m = principled(name, base_img=self.p(name + ".png"), rough=0.6, alpha_img=True); return m
+
+    def lashes(self):
+        """Eyelash card (Y2): dark curved strokes from the root (v = 0) to the tip (v = 1), denser and longer mid-lid."""
+        W, H = 256, 64; r = np.random.default_rng(83); a = np.zeros((H, W))
+        for i in range(150):
+            u = r.random(); dens = math.sin(math.pi * min(1, max(0, u))) ** 0.6; L = H * (0.55 + 0.4 * dens) * (0.75 + 0.25 * r.random()); curl = r.normal(0.35, 0.1) * (1 if u > 0.5 else -1) * 0.4
+            for t in np.linspace(0, 1, int(L) + 2):
+                yy = int(H - 1 - t * L * 0.98); xx = int(u * (W - 1) + curl * (t ** 2) * L)
+                if 0 <= yy < H and 0 <= xx < W: a[yy, xx] = max(a[yy, xx], (1 - 0.55 * t) * (0.6 + 0.4 * dens))
+        a = np.clip(ndimage.gaussian_filter(a, 0.5) * 2.2, 0, 1)
+        lum = np.full((H, W), 0.16); rgba = np.stack([lum, lum, lum * 0.95, a], -1); save(self.p("lashes.png"), rgba, "RGBA")
+        return principled("lash_hair", base_img=self.p("lashes.png"), rough=0.55, alpha_img=True)
 
     def brows(self): return self.strokes("brow_hair", self.mask["brow"] ** 2, 0.18, self.size / 130, 0.2, 0.4)
     def beard(self): return self.strokes("beard_hair", np.clip(self.mask["jaw"] * 1.1 - self.mask["lips"] * 1.5, 0, 1) ** 2, 0.5, self.size / 180, -1.4, 0.4, 0.05)

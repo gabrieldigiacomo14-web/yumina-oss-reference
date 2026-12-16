@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "about": "Eldoria 3D asset manifest. Bytes live in the creator's Yumina asset library (yumina.io), never in the world JSON or in any AI-visible variable or lore entry. tools/gen_asset_manifest.mjs turns this file into src/asset-manifest.tsx. Bump an entry's v when its content changes (a new upload gets a new asset id anyway; v is for caches and reports). group: core loads at start; crowd when a settlement is near; realm:<Realm> while the player is in or near that realm.",
+  "groups": {
+    "core": {
+      "load": "start",
+      "about": "needed before play: the player and named characters"
+    },
+    "crowd": {
+      "load": "settlement",
+      "about": "simplified models for anonymous townsfolk; loaded when a settlement is within range"
+    }
+  },
+  "assets": {
+    "humanoid": {
+      "kind": "character",
+      "group": "core",
+      "v": 2,
+      "file": "models/eldoria-human.glb",
+      "asset": "698fd3d3-eb90-82d8-bae3-6c27973bcda9",
+      "bytes": 3768044,
+      "sha256": "0a68428f45f9a152020e55d4d544e6352647c079b193757bc9d5435fd90995c0",
+      "uploaded": "2026-12-16",
+      "detail": {
+        "far": "humanoid-lod"
+      },
+      "fallback": "procedural",
+      "license": "MakeHuman hm08 assets, CC0 1.0; built by tools/character",
+      "changes": "v2 (Y2): identity morphs (face shape, age, MakeHuman regional targets), eyelashes, eyes and hair follow the head's morphs, finer brows"
+    },
+    "humanoid-lod": {
+      "kind": "character",
+      "group": "crowd",
+      "v": 2,
+      "file": "models/eldoria-human-lod.glb",
+      "asset": "e744f1f9-f849-8178-b314-7cd9167420c3",
+      "bytes": 1036120,
+      "sha256": "99809e7d4ff7a5f38f01d064b5b05e7c254cb1fa3a0e5f91dc299b5c9c7668b1",
+      "uploaded": "2026-12-16",
+      "fallback": "humanoid",
+      "license": "MakeHuman hm08 assets, CC0 1.0; built by tools/character",
+      "changes": "v2 (Y2): identity morphs (face shape, age, MakeHuman regional targets), eyelashes, eyes and hair follow the head's morphs, finer brows"
+    }
+  }
+}

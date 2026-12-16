@@ -50,6 +50,7 @@ kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 
 .eStage{position:absolute;inset:0}
 .eStageHint{position:absolute;left:50%;bottom:62px;transform:translateX(-90%);display:flex;align-items:center;gap:8px;font-size:15px;color:#d8d2c4;text-shadow:0 1px 3px #000;pointer-events:none}
 .eStageHint i{opacity:.5}
+.eAssetNote{position:absolute;right:12px;bottom:12px;padding:4px 10px;border-radius:12px;background:rgba(12,10,8,.62);color:#cfc6b2;font-size:12.5px;pointer-events:none;z-index:5}
 .eCreator .eLogo{position:absolute;top:10px;left:62px;z-index:3}
 .eSteps{position:absolute;top:10px;left:50%;transform:translateX(-44%);display:flex;align-items:center;gap:6px;z-index:3;background:linear-gradient(180deg,rgba(16,19,24,.92),rgba(8,10,12,.86));border:1px solid var(--e-line);padding:6px 18px}
 .eStep{display:flex;align-items:center;gap:12px;padding:6px 16px;color:var(--e-muted)!important;position:relative}

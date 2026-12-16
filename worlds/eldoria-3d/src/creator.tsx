@@ -8,6 +8,7 @@ import { buildSettlement } from "./settlements";
 import { paintMap, PLACE_BY_ID, MILE } from "./worldgen";
 import { REALM_STARTS, BACKGROUND_OPTIONS, BACKGROUND_INFO, CLASS_INFO, SPECIES, SPECIES_INFO, titleCase, skillFamily, money, canonicalSettlement, embeddedSublocation } from "./panels";
 import { Icon } from "./ui";
+import * as RIG from "./rig";
 
 var ORIGINS = ["Frontier Born", "City Born", "Village Born", "Noble Born", "Harbor Born", "Mountain Born", "Forest Born", "Desert Born", "Orphan of the Road", "Temple Raised", "Guild-Raised", "Exile"];
 var COMMON = ["Fighter", "Rogue", "Ranger", "Mage", "Cleric", "Paladin", "Barbarian", "Monk", "Bard", "Druid", "Occultist"];
@@ -18,7 +19,7 @@ var REALM_ORDER = ["Aurelia", "Stonehold", "Sylvanor", "Drakmor", "Sunscar", "Ve
 var ATTR = [["strength", "Strength", "BicepsFlexed"], ["perception", "Perception", "Eye"], ["agility", "Agility", "Wind"], ["willpower", "Willpower", "Flame"], ["endurance", "Endurance", "HeartPulse"], ["presence", "Presence", "Crown"], ["intellect", "Intellect", "BookOpen"], ["arcana", "Arcana", "Sparkles"]];
 
 export function lookFromForm(f) {
-  return { species: f.species, gender: f.gender, skin: SKIN_TONES[f.skin], hair: HAIR_COLORS[f.hairColor], hairStyle: HAIR_STYLES[f.hair], face: f.face, build: BUILDS[f.build], calling: f.klass, beard: f.gender === "Male" && f.face % 3 === 2 };
+  return { species: f.species, gender: f.gender, skin: SKIN_TONES[f.skin], hair: HAIR_COLORS[f.hairColor], hairStyle: HAIR_STYLES[f.hair], face: f.face, age: RIG.ageFromYears(f.age, f.species), build: BUILDS[f.build], calling: f.klass, beard: f.gender === "Male" && f.face % 3 === 2 };
 }
 export function describeLook(f) {
   var skinNames = ["fair", "light", "olive", "brown", "deep brown"], hairNames = ["black", "dark brown", "sandy blond", "auburn", "silver"];
@@ -110,7 +111,7 @@ export function Creator(props) {
   R.useEffect(function () {
     var t = setTimeout(function () { var cs = {}; COMMON.concat(SPECIAL).forEach(function (k) { cs[k] = renderPortrait(function () { return makeHumanoid(Object.assign({}, look, { calling: k })); }, { w: 120, h: 150, full: true, fov: 24 }); }); setPorts(function (p) { return Object.assign({}, p, { callings: cs }); }); }, 450);
     return function () { clearTimeout(t); };
-  }, [f.species, f.skin, f.hairColor, f.hair, f.gender, f.build, f.face]);
+  }, [f.species, f.skin, f.hairColor, f.hair, f.gender, f.build, f.face, f.age]);
   R.useEffect(function () {
     var cancels = []; REALM_ORDER.forEach(function (rk) { var st = REALM_STARTS[rk]; var c = document.createElement("canvas"); c.width = 96; c.height = 110; var ctx = c.getContext("2d"); cancels.push(paintMap(ctx, { cx: st.x, cy: st.y, mpp: 1.6, w: 96, h: 110 }, "satellite", function () { ctx.fillStyle = "rgba(255,210,120,0.95)"; ctx.beginPath(); ctx.arc(48, 55, 3.5, 0, 7); ctx.fill(); var url = c.toDataURL(); setPorts(function (p) { var r2 = Object.assign({}, p.realms); r2[rk] = url; return Object.assign({}, p, { realms: r2 }); }); }, 8)); });
     return function () { cancels.forEach(function (c) { c(); }); };

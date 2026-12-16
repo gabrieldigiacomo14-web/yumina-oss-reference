@@ -18,6 +18,7 @@ import * as SC from "./spellcast";
 import * as S from "./spells";
 import * as I from "./items";
 import * as RIG from "./rig";
+import * as ASSETS from "./assets";
 import * as WG from "./worldgen";
 import * as SET from "./settlements";
 import { Fx } from "./vfx";
@@ -67,7 +68,7 @@ export function Game(container, bridge, quality) {
 }
 
 Game.prototype.start = function (v) {
-  var THREE = T(); var self = this; this.v = v || {}; window.__eldoriaRules = R; window.__eldoria = { WG: WG, SET: SET, R: R, B: B, SC: SC, S: S, I: I, C: C, RIG: RIG, M: { makeHumanoid: makeHumanoid, makeCreature: makeCreature }, A: { animateHumanoid: animateHumanoid, playAction: playAction } }; /* debugging hooks for the test harness */
+  var THREE = T(); var self = this; this.v = v || {}; window.__eldoriaRules = R; window.__eldoria = { WG: WG, SET: SET, R: R, B: B, SC: SC, S: S, I: I, C: C, RIG: RIG, ASSETS: ASSETS, M: { makeHumanoid: makeHumanoid, makeCreature: makeCreature }, A: { animateHumanoid: animateHumanoid, playAction: playAction } }; /* debugging hooks for the test harness */
   SURF.setSurfaceQuality(this.q.surface);
   var r = new THREE.WebGLRenderer({ antialias: this.q.aa, powerPreference: "high-performance" });
   r.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.q.pixelRatio)); r.setSize(this.container.clientWidth, this.container.clientHeight);
@@ -110,7 +111,8 @@ Game.prototype.buildPlayer = function (v) {
   look.calling = look.calling || v["starting-calling"] || v["player-class"] || "Fighter"; look.species = v["player-species"] || look.species; look.gender = v["player-gender"] || look.gender;
   var wp = R.weaponProfile(v); if (wp.kind !== "none") look.weapon = wp.kind; else look.weapon = "none";
   if (R.hasShield(v)) look.shield = true;
-  this.player = makeHumanoid(look); this.scene.add(this.player.root); this.playerLookKey = JSON.stringify(look);
+  this.playerLookKey = JSON.stringify(look); if (look.age == null) look.age = RIG.ageFromYears(v["player-age"], look.species); /* saves from before Y2 carry the age in years only */
+  this.player = makeHumanoid(look); this.scene.add(this.player.root);
   // the arcane light orb (spell) follows the player
 };
 
@@ -268,6 +270,12 @@ Game.prototype.populate = function (s) {
       gender: /Sister|Clerk Maren|Elowen|Dagna|Maud|Aveline|Nerissa|Faelith|Widow|Hesper/.test(sp.name) ? "Female" : rr() < 0.45 ? "Female" : "Male", skin: SKIN_TONES[p.realm === "Sunscar" ? 2 + Math.floor(rr() * 3) : Math.floor(rr() * 4)], hair: HAIR_COLORS[Math.floor(rr() * 5)], hairStyle: HAIR_STYLES[Math.floor(rr() * 11)], face: Math.floor(rr() * 12), build: ["Slender", "Lean", "Athletic", "Sturdy", "Broad"][Math.floor(rr() * 5)], beard: rr() < 0.4 };
     if (!guard) { look.main = CLOTH[Math.floor(rr() * CLOTH.length)]; look.cloth = CLOTH[Math.floor(rr() * CLOTH.length)]; look.armor = rr() < 0.5 ? "robe" : "light"; look.weapon = "none"; look.cape = rr() < 0.4 ? CLOTH[Math.floor(rr() * CLOTH.length)] : null; look.hood = false; }
     else { var st = styleOf(p); look.cape = st.accent; look.weapon = rr() < 0.5 ? "spear" : "sword"; look.shield = rr() < 0.4; }
+    // identity (Y2): each person's own face (rig.tsx identityOf) and an age; titles that imply seniority skew older, and
+    // greying follows age. Drawn from its own stream so the layout and the other look choices above are unchanged.
+    var ri = rng(hashStr(p.id + sp.name + i + ":identity")); look.faceSeed = Math.floor(ri() * 4294967295);
+    var senior = /Old |Elder|High |Lord|Master|Magister|Captain-Commander|Mayor|Examiner|Archivist|Foreman|Widow/.test(sp.name + " " + sp.title);
+    var ar = ri(); look.age = senior ? 0.45 + ri() * 0.45 : ar < 0.6 ? ri() * 0.18 : ar < 0.87 ? 0.22 + ri() * 0.3 : 0.55 + ri() * 0.35;
+    if (look.age > 0.5 && ri() < (look.age - 0.4) * 1.6) look.hair = look.age > 0.75 ? "#c9c5bc" : "#8a8a88";
     if (/Maren/.test(sp.name)) { look.hair = "#8a8a88"; look.hairStyle = "Topknot"; }
     if (sp.wander && !sp.named) look.lod = true; // the anonymous crowd wears the simplified model
     var h = makeHumanoid(Object.assign({ detail: "lo" }, look)); var spot = null;
@@ -275,7 +283,7 @@ Game.prototype.populate = function (s) {
     else if (sp.at) spot = { x: sp.at.x + (rr() - 0.5) * 4, z: sp.at.z + (rr() - 0.5) * 4 };
     else if (sp.district) { var ds = s.spots.find(function (q) { return q.name === sp.district; }); if (ds) spot = { x: ds.x + (rr() - 0.5) * 6, z: ds.z + (rr() - 0.5) * 6 }; }
     if (!spot) { var pl = s.plazas[0] || { x: s.center.x, z: s.center.z, r: 10 }; var a = rr() * Math.PI * 2; spot = { x: pl.x + Math.cos(a) * pl.r * (0.5 + rr() * 0.5), z: pl.z + Math.sin(a) * pl.r * (0.5 + rr() * 0.5) }; }
-    var npc = { look: look, id: p.id + ":" + i, name: sp.name, title: sp.title, desc: sp.desc || "", named: !!sp.named, trainer: sp.trainer, role: sp.role || sp.title, home: p.id, h: h, x: spot.x, z: spot.z, y: 0, yaw: spot.rot != null ? spot.rot : rr() * 6.28, wander: !!sp.wander, goal: null, wait: rr() * 5, speed: 0, district: sp.district || "", label: null, guard: guard, s: s };
+    var npc = { crowd: !!look.lod, look: look, id: p.id + ":" + i, name: sp.name, title: sp.title, desc: sp.desc || "", named: !!sp.named, trainer: sp.trainer, role: sp.role || sp.title, home: p.id, h: h, x: spot.x, z: spot.z, y: 0, yaw: spot.rot != null ? spot.rot : rr() * 6.28, wander: !!sp.wander, goal: null, wait: rr() * 5, speed: 0, district: sp.district || "", label: null, guard: guard, s: s };
     h.root.position.set(npc.x, self.terrain.groundAt(npc.x, npc.z), npc.z); self.scene.add(h.root); self.npcs.push(npc);
     if (npc.named) { var lab = textSprite(npc.name, { size: 30, scale: 0.0068, color: "#f4e6c2" }); lab.position.y = h.height + 0.42; h.root.add(lab); npc.label = lab; var tl = textSprite(npc.title.length > 34 ? npc.title.slice(0, 33) + "…" : npc.title, { size: 24, scale: 0.0058, color: "#c9c2b0" }); tl.position.y = h.height + 0.2; h.root.add(tl); npc.label2 = tl; }
   });
@@ -284,8 +292,7 @@ function titleFrom(name, desc) { var first = String(desc || "").split(/[.,]/)[0]
 
 Game.prototype.updateNPCs = function (dt) {
   var px = this.pos.x, pz = this.pos.z; var self = this;
-  // townsfolk built before the crowd model finished loading are re-dressed in it, one per frame
-  if (RIG.has("humanoid-lod")) { var up = this.npcs.find(function (n) { return n.look && n.look.lod && n.h.glb && n.h.key !== "humanoid-lod" && !self.talking; }); if (up) { var h2 = makeHumanoid(Object.assign({ detail: "lo" }, up.look)); if (h2 && h2.key === "humanoid-lod") { this.scene.remove(up.h.root); h2.root.position.copy(up.h.root.position); h2.root.rotation.y = up.yaw; this.scene.add(h2.root); up.h = h2; up._sh = undefined; } else up.look.lod = false; } }
+  this.npcDetail();
   this.npcs.forEach(function (n) {
     var d = Math.hypot(n.x - px, n.z - pz); var vis = d < (self.q.charRange || 160); n.h.root.visible = vis; if (!vis) return;
     if (n.label) { n.label.visible = d < 28; n.label2.visible = d < 18; }
@@ -298,6 +305,46 @@ Game.prototype.updateNPCs = function (dt) {
     n.y = self.terrain.groundAt(n.x, n.z); n.h.root.position.set(n.x, n.y, n.z); n.h.root.rotation.y = n.yaw;
     var adt2 = self.charLod(n.h.root, n.x, n.y, n.z, d, dt, n); if (adt2 > 0) animateHumanoid(n.h, adt2, { speed: speed / 1.6 * 0.55, crossArms: n.guard || /Captain|Commander/.test(n.title) });
   });
+};
+// ------------------------------------------------------------------ asset streaming (src/assets.tsx)
+// Content outside the "core" group is requested when the player's location needs it and released when it no longer does:
+//   crowd           the simplified townsfolk model, while any settlement is loaded
+//   realm:<Realm>   a realm's collection, while the player is in that realm or within about a mile of it
+// A group no longer wanted for 90 s is released: its unreferenced assets are evicted and their GPU memory freed (assets still
+// used by a character stay until the character goes). Characters that left the scene give their references back (RIG.sweep).
+// A core model that failed is asked for again every 2 minutes, so a lost connection recovers without a reload.
+Game.prototype.wantedGroups = function () {
+  var want = {}; if (Object.keys(this.settlements).length) want.crowd = 1;
+  var x = this.pos.x / MILE, y = -this.pos.z / MILE; [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (o) { var r = realmAt(x + o[0], y + o[1]); if (r) want["realm:" + r] = 1; });
+  return want;
+};
+Game.prototype.streamAssets = function (now) {
+  var self = this; this.streamed = this.streamed || {}; RIG.sweep(); ASSETS.trim();
+  var want = this.wantedGroups(); var groups = {}; ASSETS.list().forEach(function (e) { if (e.group !== "core") groups[e.group] = 1; });
+  Object.keys(groups).forEach(function (g) {
+    var st = self.streamed[g];
+    if (want[g]) { if (!st || st.released) { self.streamed[g] = { since: now, seen: now }; ASSETS.loadGroup(g, { priority: g === "crowd" ? 20 : 40, filter: function (e) { return !(RIG.classic() && (e.kind === "character" || e.kind === "creature")); } }); } else st.seen = now; }
+    else if (st && !st.released && now - st.seen > 90) { st.released = true; ASSETS.releaseGroup(g); }
+  });
+  if (!this.retryT || now - this.retryT > 120) { this.retryT = now; ASSETS.list(function (e) { return e.group === "core" && ASSETS.state(e.id) === "failed"; }).forEach(function (e) { ASSETS.load(e.id, { priority: 0, retry: true }).catch(function () { }); }); }
+};
+// Distance-based character detail: anonymous townsfolk near the player wear the full model (faces, eyes, full-size textures),
+// the rest the simplified crowd model (about a third of the triangles, 256 px textures). Promotion below 8 m and demotion
+// beyond 14 m leave a band where nothing changes, so a character at the edge does not flicker between the two; the quality
+// tier caps how many townsfolk wear the full model at once, and at most one character is re-dressed per frame.
+Game.prototype.npcDetail = function () {
+  if (!RIG.has("humanoid")) return; var lodReady = RIG.has("humanoid-lod"); var px = this.pos.x, pz = this.pos.z, cap = this.q.nearFull == null ? 4 : this.q.nearFull, full = 0, i, n;
+  for (i = 0; i < this.npcs.length; i++) { n = this.npcs[i]; if (n.crowd && n.h.glb && n.h.key !== "humanoid-lod") full++; }
+  if (!lodReady && full) RIG.want("humanoid-lod");
+  for (i = 0; i < this.npcs.length; i++) {
+    n = this.npcs[i]; if (!n.crowd || !n.h.glb || this.talking === n || n.noSwap) continue;
+    var d = Math.hypot(n.x - px, n.z - pz), isLod = n.h.key === "humanoid-lod", toLod = null;
+    if (isLod && d < 8 && full < cap) toLod = false; else if (!isLod && lodReady && (d > 14 || full > cap)) toLod = true;
+    if (toLod === null) continue;
+    var h2 = makeHumanoid(Object.assign({ detail: "lo" }, n.look, { lod: toLod })); if (!h2 || !h2.glb || (h2.key === "humanoid-lod") !== toLod) { n.noSwap = true; continue; }
+    this.scene.remove(n.h.root); h2.root.position.copy(n.h.root.position); h2.root.rotation.y = n.yaw; h2.root.visible = n.h.root.visible; this.scene.add(h2.root); n.h = h2; n._sh = undefined; n._acc = 0;
+    return;
+  }
 };
 // Character level of detail. Townsfolk and roaming creatures outside the view frustum or beyond the quality's range are
 // hidden and not animated; distant ones animate every 2nd or 4th frame with the time they skipped (so clips stay in step),
@@ -947,7 +994,7 @@ Game.prototype.frame = function (dt) {
   if (this.hurtFlash > 0) this.hurtFlash -= dt;
   // world systems
   this.terrain.update(this.pos.x, this.pos.z, dt > 0.05 ? Math.max(this.q.genBudget, 14) : this.q.genBudget);
-  this.loadT = (this.loadT || 0) + dt; if (this.loadT > 0.7) { this.loadT = 0; this.loadSettlements(false); this.spawnMonsters(); this.revealAround(false); this.checkPlace(); this.syncAllies(false); }
+  this.loadT = (this.loadT || 0) + dt; if (this.loadT > 0.7) { this.loadT = 0; this.loadSettlements(false); this.streamAssets(this.loadT0 = (this.loadT0 || 0) + 0.7); this.spawnMonsters(); this.revealAround(false); this.checkPlace(); this.syncAllies(false); }
   for (var id in this.settlements) { var s = this.settlements[id]; var d = Math.hypot(s.center.x - this.pos.x, s.center.z - this.pos.z); if (d < s.radius + 140) this.populate(s); s.labels.forEach(function (l) { l.visible = Math.hypot(l.position.x - self.pos.x, l.position.z - self.pos.z) < 40; }); }
   this.updateNPCs(dt); this.updateMonsters(dt); this.updateAllies(dt); this.updateProjectiles(dt); this.updateFloaters(dt);
   if (this.inCombat && !this.battle) { this.calmT = (this.calmT || 0) + dt; if (this.calmT > 1) { this.calmT = 0; this.closeCombat(true); } } else this.calmT = 0;

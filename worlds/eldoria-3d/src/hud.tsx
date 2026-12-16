@@ -8,14 +8,15 @@ import { Icon, Bar, Win, cleanGM, stripReport } from "./ui";
 import { Character, Skills, Inventory, Callings, Banking, Magic, QuestBoards, Quests, Guild, Party, Training, Factions, Crafting, Markets, Shops, Conditions, Journal, Codex, LivingEvents, PoliticsScreen, FaithsScreen, NewsScreen, Chronicle, AudioSettings, money as moneyText, safeObj, safeArr, titleCase } from "./panels";
 import { CALLING_KIT, money } from "./rules";
 import * as RIG from "./rig";
+import * as ASSETS from "./assets";
 
 var MENU = [["inventory", "Inventory", "I", "Backpack"], ["equipment", "Equipment", "K", "Shirt"], ["skills", "Skills", "P", "Target"], ["techniques", "Techniques", "T", "Swords"], ["spells", "Known Spells", "L", "Sparkles"], ["callings", "Callings", "C", "Shield"], ["sep"], ["journal", "Journal", "J", "BookOpen"], ["quests", "Quests", "Q", "ScrollText"], ["party", "Party & Companions", "O", "Users"], ["codex", "Codex", "N", "Library"], ["crafting", "Crafting", "H", "Hammer"], ["bank", "Bank", "B", "Landmark"], ["map", "World Map", "M", "Map"]];
 var KEYMAP = { i: "inventory", k: "equipment", p: "skills", t: "techniques", l: "spells", c: "callings", j: "journal", q: "quests", o: "party", n: "codex", h: "crafting", b: "bank", m: "map" };
 var SLOT_ICON = { sword: ["Sword", "steel"], bow: ["Crosshair", "steel"], staff: ["Wand", "arcane"], dagger: ["Slice", "steel"], fist: ["Hand", "steel"], hammer: ["Hammer", "steel"], tech: ["Flame", "fire"], fire: ["Flame", "fire"], ice: ["Snowflake", "ice"], bolt: ["Zap", "ice"], magic: ["Sparkles", "arcane"], heal: ["HeartPulse", "holy"], "potion-red": ["FlaskConical", "red"], "potion-blue": ["FlaskRound", "blue"], herb: ["Leaf", "green"], dodge: ["Wind", "steel"], hand: ["Hand", "wood"], dash: ["ChevronsRight", "wood"], end: ["Hourglass", "holy"] };
 export var QUALITY = {
-  low: { name: "Low", pixelRatio: 1, shadows: false, shadowMap: 1024, far: 900, radius: 3, particles: 0, aa: false, genBudget: 5, townRange: 450, crowd: 0.35, fpsCap: 30, minScale: 0.6, charRange: 90, shadowChars: 0, veg: 0.4, surface: "lite" },
-  medium: { name: "Medium", pixelRatio: 1.25, shadows: true, shadowMap: 1024, far: 1300, radius: 4, particles: 1400, aa: true, genBudget: 7, townRange: 650, crowd: 0.75, fpsCap: 60, minScale: 0.75, charRange: 130, shadowChars: 25, shadowEvery: 2, shadowSize: 60, veg: 0.75 },
-  high: { name: "High", pixelRatio: 2, shadows: true, shadowMap: 2048, far: 1700, radius: 5, particles: 2800, aa: true, genBudget: 9, townRange: 850, crowd: 1, fpsCap: 0, minScale: 0.9, charRange: 160, shadowChars: 40, shadowEvery: 1, shadowSize: 80, veg: 1 }
+  low: { name: "Low", pixelRatio: 1, shadows: false, shadowMap: 1024, far: 900, radius: 3, particles: 0, aa: false, genBudget: 5, townRange: 450, crowd: 0.35, fpsCap: 30, minScale: 0.6, charRange: 90, shadowChars: 0, veg: 0.4, surface: "lite", assetConcurrency: 2, assetBudgetMB: 96, nearFull: 2 },
+  medium: { name: "Medium", pixelRatio: 1.25, shadows: true, shadowMap: 1024, far: 1300, radius: 4, particles: 1400, aa: true, genBudget: 7, townRange: 650, crowd: 0.75, fpsCap: 60, minScale: 0.75, charRange: 130, shadowChars: 25, shadowEvery: 2, shadowSize: 60, veg: 0.75, assetConcurrency: 3, assetBudgetMB: 160, nearFull: 4 },
+  high: { name: "High", pixelRatio: 2, shadows: true, shadowMap: 2048, far: 1700, radius: 5, particles: 2800, aa: true, genBudget: 9, townRange: 850, crowd: 1, fpsCap: 0, minScale: 0.9, charRange: 160, shadowChars: 40, shadowEvery: 1, shadowSize: 80, veg: 1, assetConcurrency: 4, assetBudgetMB: 256, nearFull: 6 }
 };
 function isTouch() { try { return window.matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } }
 function weatherIcon(w) { w = String(w || "").toLowerCase(); return /storm|thunder/.test(w) ? "CloudLightning" : /snow|sleet|blizzard/.test(w) ? "CloudSnow" : /rain|drizzle|shower/.test(w) ? "CloudRain" : /fog|mist|haze|ash/.test(w) ? "CloudFog" : /cloud|overcast/.test(w) ? "Cloud" : "Sun"; }
@@ -26,6 +27,9 @@ export function GameScreen(props) {
   var hostRef = R.useRef(null), miniRef = R.useRef(null), gameRef = R.useRef(null);
   var [snap, setSnap] = R.useState(null);
   var [status, setStatus] = R.useState("Loading the 3D engine…");
+  // assets streaming in during play (src/assets.tsx): a small, non-blocking note while anything is queued or loading
+  var [assetNote, setAssetNote] = R.useState(null);
+  R.useEffect(function () { return ASSETS.onChange(function (s) { var n = s.pending.length; if (!n) { setAssetNote(null); return; } var mb = s.pending.reduce(function (t, p) { return t + p.bytes; }, 0) / 1048576; setAssetNote("Loading " + n + " 3D asset" + (n > 1 ? "s" : "") + (mb >= 0.1 ? " · " + mb.toFixed(1) + " MB" : "")); }); }, []);
   var [panel, setPanel] = R.useState(null);
   var [tab, setTab] = R.useState(null);
   var [menu, setMenu] = R.useState(null);
@@ -98,7 +102,7 @@ export function GameScreen(props) {
         };
         // optional rigged glTF models (world assets named in the world3d-models variable) load first; failures fall back to the procedural bodies
         var pref = Promise.resolve(null); try { pref = Promise.resolve(api.storage && api.storage.get && api.storage.get("eldoria3d-models")).catch(function () { return null; }); } catch (e) { }
-        var gate = pref.then(function (pv) { var man = RIG.manifestFor(api.variables || {}, { classic: pv === "classic" }); if (!Object.keys(man).length) return null; setStatus("Loading character models…"); return Promise.race([RIG.loadManifest(api, man), new Promise(function (r) { setTimeout(r, 25000); })]); });
+        var gate = pref.then(function (pv) { var qq = QUALITY[qKey] || {}; ASSETS.configure({ api: api, maxActive: qq.assetConcurrency, budgetMB: qq.assetBudgetMB }); var man = RIG.manifestFor(api.variables || {}, { classic: pv === "classic" }); if (!Object.keys(man).length) return null; setStatus("Loading character models…"); return Promise.race([RIG.loadManifest(api, man), new Promise(function (r) { setTimeout(r, 25000); })]); });
         Promise.resolve(gate).catch(function () { }).then(startGame);
         setTimeout(function () { try { ensureBaseMap(); } catch (e) { console.error(e); } }, 4000);
       }, 30);
@@ -162,6 +166,7 @@ export function GameScreen(props) {
   var heading = (s.heading || Math.PI) - Math.PI;
   return <div className={"eGame" + (s.hurt ? " hurt" : "") + (s.down ? " down" : "") + (touch ? " touch" : "") + (H.min ? " minimal" : "") + (bt ? " inBattle" : "")}>
     <div className="eView" ref={hostRef} />
+    {assetNote && !status ? <div className="eAssetNote" aria-live="polite">{assetNote}</div> : null}
     {status ? <div className="eLoading"><div className="eLogo big"><b>ELDORIA</b><small>FROM F-RANK TO LEGEND</small></div><p>{status}</p>{/could not/i.test(status) ? <button className="eBtn small" onClick={function () { setPanel("chronicle"); }}>Open the Chronicle</button> : <div className="eSpinner" />}</div> : null}
     {snap && snap.loading > 6 ? <div className="eStream">Charting the land… {snap.loading}</div> : null}
 

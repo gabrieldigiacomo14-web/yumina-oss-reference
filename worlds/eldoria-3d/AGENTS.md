@@ -25,8 +25,8 @@ AGENTS.md for Eldoria. The user's instructions in a session take precedence over
   light intensity goes through `LI()` (r149's legacy lighting multiplied by π), colour textures use `colorSpace`, point lights
   use `decay: 0`. Do not upgrade or downgrade three yourself; Yumina decides the version.
 - Do not add an external engine as a dependency. Vendor small, compatible, permissively licensed modules as TSX files
-  that read the global `THREE` (patterns: `src/gltf-loader.tsx`, `src/bvh.tsx`, `src/meshopt-decoder.tsx`), each with its
-  licence header and a generator script in `tools/`.
+  that read the global `THREE` (pattern: `src/bvh.tsx` from `tools/gen_bvh.mjs`), each with its licence header and a
+  generator script in `tools/`. glTF loading and meshopt decoding are Yumina's own (`kit().parseGLB`).
 
 ## Yumina runtime facts (verified in source; details in docs/research)
 
@@ -40,12 +40,20 @@ AGENTS.md for Eldoria. The user's instructions in a session take precedence over
   - There are no Workers.
   - `window.fetch` is shimmed: anything except `/api/*` rejects, including `blob:` and `data:`. Use
     `GLTFLoader.parse(bytes)` and `TextureLoader`, never `ImageBitmapLoader`, `FileLoader` or `fetch`.
-- **Assets:** binary data arrives only base64-embedded, or through `api.fetchAsset("@asset:<uuid>")` (ArrayBuffer, 32 MiB,
-  30 s). World export does not carry uploaded assets. The character GLBs live in the creator's Yumina library
-  (`assets/models/yumina-assets.json`: asset ids, sizes, sha256); `tools/gen_builtin_models.mjs` writes references to them, and
-  embeds base64 instead for a slot whose file changed since upload (re-upload with the Yumina connector's `upload_media`, then
-  update the registry) or with `--embed` for another Yumina instance. Parse models with the kit's `parseGLB` (`kit()` in
-  `src/three.tsx`): it reads embedded pictures through `<img>`, because the sandbox refuses `fetch(blob:)`.
+- **Assets** (details: [docs/research/ASSET_ARCHITECTURE.md](docs/research/ASSET_ARCHITECTURE.md)):
+  - Binary data arrives only through `api.fetchAsset("@asset:<uuid>")` (ArrayBuffer, 32 MiB per call, 30 s) or base64.
+    World export does not carry uploaded assets.
+  - `assets/manifest.json` is the single, versioned list of content in the creator's Yumina library (kind, group, `v`, file,
+    asset id, bytes, sha256). `tools/gen_asset_manifest.mjs` writes `src/asset-manifest.tsx` (references; base64 only for a
+    file that changed since upload, or with `--embed`).
+  - Load content only through `src/assets.tsx` (deduplicated, queued with a per-tier concurrency cap, retried when transient,
+    integrity-checked, reference-counted, evicted under a per-tier GPU budget). Never call `api.fetchAsset` elsewhere.
+  - Only the `core` group loads before play; everything else is requested by location or need (`streamAssets`,
+    `RIG.want`). Do not add start-up loads for content the first minutes of play do not show.
+  - `rootComponent.assetLoading` is `"on-demand"` (set in `tools/build.mjs`): Yumina preloads nothing.
+  - Never write an asset reference or binary data into a variable, entry or first message; the build fails if one appears.
+  - Parse models with the kit's `parseGLB` (`kit()` in `src/three.tsx`): it reads embedded pictures through `<img>`, because
+    the sandbox refuses `fetch(blob:)`. Decode pictures the same way (the store's `texture` decoder).
 - **Size:**
   - World saves are capped at **10 MiB** including `rootComponent.compiled`. Above it, `compiled` is dropped and every play recompiles in the browser.
   - Any `data:xxx/` text in the sources also stops precompile stamping.
@@ -94,9 +102,13 @@ AGENTS.md for Eldoria. The user's instructions in a session take precedence over
   - Tests: `node tools/unit.mjs`, `node tools/world-test.mjs`, `node tools/lint.mjs <harness>` and `PW_CORE=… node tools/browser-test.mjs <harness> [scenario…]`.
   - Do not run heavy CPU jobs (Blender builds, screenshot renders) during the full browser suite: timing-sensitive scenarios fail under contention.
 - **Character assets:**
-  - Rebuild with `tools/character/build.sh` (Blender `bpy`, gltfpack), then `node tools/gen_builtin_models.mjs`.
+  - Rebuild with `tools/character/build.sh` (Blender `bpy`, gltfpack), then `node tools/gen_asset_manifest.mjs`.
+  - Identity (Y2): faces come from `RIG.identityOf(look)` (`look.faceSeed`, else the face, species, gender and skin the player
+    chose) and `look.age` (0..1; `RIG.ageFromYears` maps years by ancestry). Townsfolk draw both from their own seeded stream in
+    `Game.populate`; never from the layout stream. Check faces with the `shot-faces` scenario (`FACE_FOV`, `FACE_GAP`,
+    `HUMAN_GLB`), and keep the `identity` scenario passing: it catches eyes or hair drifting off the head.
   - Keep `gltfpack -ce ext`: Yumina's r180 GLTFLoader reads `EXT_meshopt_compression` only, not `KHR_meshopt_compression`.
-  - After rebuilding a GLB, upload it to the creator's library and update `assets/models/yumina-assets.json`; until then the
-    generator embeds it as base64 (and the world grows by about 2.7 MB per model).
+  - After rebuilding a GLB, upload it to the creator's library and update its entry in `assets/manifest.json` (asset id,
+    bytes, sha256, uploaded, and bump `v`); until then the generator embeds it as base64 (about 2.7 MB per model, twice).
 - **Reporting:** distinguish implemented, tested in headless Chromium, tested inside Yumina, and needing external assets. Do not
   present procedural placeholders as finished realistic art.

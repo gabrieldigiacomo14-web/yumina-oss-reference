@@ -7,6 +7,12 @@
 #             eyes fitted from the low-poly eye proxy, teeth and tongue kept for the open mouth.
 #   morphs    female / build_* body morphs and facial expression units (blink, jaw, brows, smile, wince, pointed ears),
 #             carried onto every clothing layer because clothing is cut from the body itself.
+#   identity  (Y2) signed face-shape axes (face_*, nose_*, mouth_wide, lips_full, chin_strong, cheekbones, eyes_large,
+#             brow_heavy, face_asym) built from MakeHuman's CC0 head, nose, mouth, chin, cheek, eye, forehead and asym targets;
+#             age (age_old, age_old_f) and MakeHuman's regional macro targets (mh_african*, mh_asian*), each relative to the
+#             base body. rig.tsx sets them per character from a seed, so no two townsfolk share a face.
+#   lashes    (Y2) upper and lower eyelash cards from the hm08 eyelash helper strips, alpha-tested strokes, moving with the
+#             lids (each lash vertex follows the morphs of its nearest eyelid vertices).
 #   skeleton  MakeHuman's 163-bone default skeleton collapsed onto the game's 15 animated joints (+ feet); weights merged.
 #   clips     every gameplay clip of the procedural template is retargeted with world-space rotation deltas and a
 #             per-bone swing that maps this A-pose rest onto the template's rest, so timing and events stay identical.
@@ -44,6 +50,38 @@ MORPHS.update({
     "browDownLeft": tgt("eyebrows-left-down"), "browDownRight": tgt("eyebrows-right-down"), "mouthSmileLeft": base.delta([(EXPR + "mouth-corner-puller.target", 0.6)]),
     "wince": base.delta([(EXPR + "eye-left-slit.target", 1.0), (EXPR + "eye-right-slit.target", 1.0), (EXPR + "mouth-retraction.target", 0.6), (EXPR + "eyebrows-left-inner-up.target", 0.6), (EXPR + "eyebrows-right-inner-up.target", 0.6)]),
     "ears_pointed": base.delta([("ears/l-ear-shape-pointed.target", 1.0), ("ears/r-ear-shape-pointed.target", 1.0), ("ears/l-ear-scale-vert-incr.target", 0.6), ("ears/r-ear-scale-vert-incr.target", 0.6)]),
+})
+
+# ------------------------------------------------------------------ identity morphs (Y2)
+# Signed axes: +1 is the "incr" side of each MakeHuman target pair, -1 the "decr" side, so one morph covers both directions.
+def pair(stem, w=1.0, lr=False, up="incr", dn="decr"):
+    names = [stem.replace("*", s) for s in ("l", "r")] if lr else [stem]
+    return [(n + "-" + up + ".target", 0.5 * w) for n in names] + [(n + "-" + dn + ".target", -0.5 * w) for n in names]
+def axis(*recipes): return base.delta([r for rec in recipes for r in rec])
+MORPHS.update({
+    "face_round": axis(pair("head/head", 1.0, up="round", dn="oval")),
+    "face_square": axis(pair("head/head", 0.8, up="square", dn="invertedtriangular")),
+    "face_long": axis(pair("head/head-scale-vert", 0.6), pair("chin/chin-height", 0.5)),
+    "nose_broad": axis(pair("nose/nose-scale-horiz", 0.8), pair("nose/nose-flaring", 0.6), pair("nose/nose-nostrils-width", 0.4)),
+    "nose_long": axis(pair("nose/nose-scale-vert", 0.8), pair("nose/nose-point", 0.4, up="down", dn="up")),
+    "nose_hump": axis(pair("nose/nose-hump", 0.9), pair("nose/nose-greek", 0.3)),
+    "mouth_wide": axis(pair("mouth/mouth-scale-horiz", 0.8)),
+    "lips_full": axis(pair("mouth/mouth-lowerlip-volume", 0.8), pair("mouth/mouth-upperlip-volume", 0.7)),
+    "chin_strong": axis(pair("chin/chin-prominent", 0.8), pair("chin/chin-width", 0.5), pair("chin/chin-bones", 0.4)),
+    "cheekbones": axis(pair("cheek/*-cheek-bones", 0.8, lr=True), pair("cheek/*-cheek-volume", -0.3, lr=True)),
+    "eyes_large": axis(pair("eyes/*-eye-scale", 0.6, lr=True), pair("eyes/*-eye-height2", 0.3, lr=True)),
+    "brow_heavy": axis(pair("forehead/forehead-nubian", 0.5), pair("eyebrows/eyebrows-trans", 0.4, up="forward", dn="backward"), pair("eyebrows/eyebrows-angle", 0.3, up="down", dn="up")),
+    "face_asym": base.delta([("asym/asym-eye-1-l.target", 0.6), ("asym/asym-jaw-1-r.target", 0.5), ("asym/asym-nose-1-l.target", 0.5), ("asym/asym-mouth-1-r.target", 0.4), ("asym/asym-brown-1-l.target", 0.4)]),
+})
+FEMALE = dict(gender=0.0, muscle=0.5, weight=0.42, height=-0.1)
+def shapef(**kw): d = dict(FEMALE); d.update(kw); return base.V + base.delta(mh.macro(**d))
+VF = shapef()
+MORPHS.update({
+    # age: MakeHuman's old macro bodies (posture, proportions, face) relative to the young ones; rig.tsx keeps influences <= 0.75
+    "age_old": shape(age="old") - Vm + base.delta([("head/head-age-incr.target", 0.8)]), "age_old_f": shapef(age="old") - VF + base.delta([("head/head-age-incr.target", 0.8)]),
+    # MakeHuman's regional macro targets (its names), relative to the base; rig.tsx mixes them in small, seeded amounts
+    "mh_african": shape(race="african") - Vm, "mh_african_f": shapef(race="african") - VF,
+    "mh_asian": shape(race="asian") - Vm, "mh_asian_f": shapef(race="asian") - VF,
 })
 
 # ------------------------------------------------------------------ coordinates: MakeHuman decimetres, Y up, +Z front -> Blender metres, Z up, -Y front
@@ -163,6 +201,28 @@ uv = me.uv_layers.new(name="UVMap"); uv.data.foreach_set("uv", np.array([PT[c[1]
 for p in me.polygons: p.use_smooth = True
 eyes = bpy.data.objects.new("eyes", me); scene.collection.objects.link(eyes); eyes.vertex_groups.new(name="head").add(list(range(len(P))), 1.0, "REPLACE")
 eyes.data.materials.append(mats.eye(os.path.join(R, "eyes/materials/brown_eye.png")))
+# eyelashes (Y2): the hm08 helper strips as alpha-tested cards. Their own vertices barely move with the expression targets, so
+# each follows the morphs of its three nearest eyelid (body) vertices; u runs along the lid, v from the root (nearest the eye
+# centre) to the tip.
+from scipy.spatial import cKDTree
+LASH_GROUPS = ["helper-l-eyelashes-1", "helper-l-eyelashes-2", "helper-r-eyelashes-1", "helper-r-eyelashes-2"]
+lash_f = faces_of(set(LASH_GROUPS)); lash_v = sorted({c[0] for f in lash_f for c in f})
+body_v = np.array(body_vs); kd = cKDTree(Vm[body_v]); _, nn = kd.query(Vm[lash_v], k=3)
+LASH_MORPHS = {}
+for k, D in MORPHS.items():
+    Dl = np.zeros_like(D); Dl[lash_v] = D[body_v[nn]].mean(axis=1); LASH_MORPHS[k] = Dl
+lashes, lused = make_mesh("lashes", lash_f, Vm, LASH_MORPHS, uvs=False)
+for vg in list(lashes.vertex_groups): lashes.vertex_groups.remove(vg)
+lashes.vertex_groups.new(name="head").add(list(range(len(lused))), 1.0, "REPLACE")
+eye_c = {sd: Vm[sorted(base.groups["helper-%s-eye" % sd])].mean(axis=0) for sd in ("l", "r")}
+luv = {}
+for g in LASH_GROUPS:
+    vs = sorted({c[0] for gg, f in base.faces if gg == g for c in f}); P = Vm[vs]; d = np.linalg.norm(P - eye_c[g.split("-")[1]], axis=1)
+    x = P[:, 0]; u = (x - x.min()) / (np.ptp(x) + 1e-9); v = (d - d.min()) / (np.ptp(d) + 1e-9)
+    if g.split("-")[1] == "r": u = 1 - u
+    for i, vi in enumerate(vs): luv[vi] = (u[i], v[i])
+uvl = lashes.data.uv_layers.new(name="UVMap"); uvl.data.foreach_set("uv", np.array([luv[c[0]] for f in lash_f for c in f], dtype=np.float32).ravel())
+lashes.data.materials.append(mats.lashes())
 
 # ------------------------------------------------------------------ clothing: layers cut from body parts (they inherit UVs, weights and morphs)
 NECK_Y = skel.head(Vm, "neck01")[1] - 0.2; HIP_Y = skel.head(Vm, "upperleg01.L")[1]; KNEE_Y = skel.head(Vm, "lowerleg01.L")[1]; ANKLE_Y = skel.head(Vm, "foot.L")[1] + 0.9
@@ -230,6 +290,38 @@ bp, bn = np.array([tuple(v.co) for v in bl.data.vertices]), np.array([tuple(v.no
 hair.build_beard(bp, bn, bl, bm_, cards, n=380, name="beard_full", length=0.055)    # trimmed: most bearded men
 hair.build_beard(bp, bn, bl, bm_, cards, n=620, name="beard_long", length=0.16)   # long and full: dwarves
 bpy.data.objects.remove(bl, do_unlink=True)
+
+# ------------------------------------------------------------------ head attachments follow the head's morphs (Y2)
+# Eyes, hair and beards are separate meshes weighted to the head bone. Without morph targets of their own they stayed where
+# the base (male) head puts them, so on every female character (and with age or ancestry morphs) the eyes and hair floated
+# off the face. Each now carries the morphs of the head surface under it: hair and beards follow it smoothly (a beard opens
+# with the jaw); each eye moves as one rigid piece and ignores the expression units, so a blink never squashes an eyeball.
+# hair only needs the morphs that reshape the skull or the whole head
+HAIR_KEYS = {"female", "age_old", "age_old_f", "mh_african", "mh_african_f", "mh_asian", "mh_asian_f", "face_round", "face_square", "face_long", "ears_pointed", "build_slender", "build_lean", "build_sturdy", "build_broad"}
+EXPR_KEYS = {"eyeBlinkLeft", "eyeBlinkRight", "jawOpen", "browDownLeft", "browDownRight", "mouthSmileLeft", "wince"}
+head_src = np.array([v for v in body_vs if W["head"][v] > 0.5]); kd_head = cKDTree(to_b(Vm[head_src]))
+DHEAD = {k: dvec(D[head_src]) for k, D in MORPHS.items()}
+def follow(ob, rigid=False, beard=False):
+    if ob.data.shape_keys or not len(ob.data.vertices): return 0
+    P = np.array([tuple(ob.matrix_world @ v.co) for v in ob.data.vertices]); dist, nn = kd_head.query(P, k=6)
+    w = 1.0 / (dist + 1e-3); w /= w.sum(axis=1, keepdims=True); side = P[:, 0] > 0; added = 0
+    ob.shape_key_add(name="Basis", from_mix=False); co0 = np.array([tuple(v.co) for v in ob.data.vertices])
+    for k, D in DHEAD.items():
+        if k in EXPR_KEYS and (rigid or not (beard and k in ("jawOpen", "mouthSmileLeft", "wince"))): continue
+        if not rigid and not beard and k not in HAIR_KEYS: continue
+        d = (D[nn] * w[..., None]).sum(axis=1)
+        if rigid:
+            for sd in (side, ~side):
+                if sd.any(): d[sd] = d[sd].mean(axis=0)
+        if np.abs(d).max() < 0.0015: continue  # under 1.5 mm anywhere: not worth a morph target's bytes
+        sk = ob.shape_key_add(name=k, from_mix=False); sk.value = 0.0; sk.data.foreach_set("co", (co0 + d).astype(np.float32).ravel()); added += 1
+    return added
+n_follow = 0
+for ob in list(scene.objects):
+    if ob.type != "MESH": continue
+    if ob.name == "eyes": n_follow += follow(ob, rigid=True)
+    elif ob.name.startswith(("hair_", "beard_", "hood")): n_follow += follow(ob, beard=ob.name.startswith("beard_"))
+print("attachment morphs added:", n_follow)
 
 # ------------------------------------------------------------------ armature
 arm_data = bpy.data.armatures.new("Armature"); rig = bpy.data.objects.new("Armature", arm_data); scene.collection.objects.link(rig)
