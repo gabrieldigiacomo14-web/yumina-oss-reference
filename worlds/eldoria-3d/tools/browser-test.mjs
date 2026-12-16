@@ -80,6 +80,9 @@ export const SCENARIOS = {
     g.pos.x += 60; g.dirty = {}; const x0 = window.__state.vars["player-x"];
     window.dispatchEvent(new Event("pagehide")); await T.sleep(250);
     T.check("pagehide saves the position at once", window.__state.vars["player-x"] !== x0, x0 + " -> " + window.__state.vars["player-x"]);
+    // damage that does not come from a weapon hit (spells, zones, damage over time) must be saved too
+    const Bx = X.B; const hp0 = g.stats.hp; Bx.dealDamage(g, null, g.pe, 7, { el: "fire", magic: true }); await T.sleep(5600);
+    T.check("damage from any source is written to the saved HP", window.__state.vars["player-hp"] === Math.round(g.stats.hp) && g.stats.hp === hp0 - 7, window.__state.vars["player-hp"] + " vs " + g.stats.hp);
     const ext = g.renderer.getContext().getExtension("WEBGL_lose_context");
     if (ext) { ext.loseContext(); await T.sleep(500); const lost = g.contextLost; ext.restoreContext(); await T.sleep(1500);
       T.check("a lost WebGL context is caught and the game keeps running", lost === true && g.contextLost === false && !window.__renderError, lost + " " + g.contextLost); }
@@ -324,6 +327,9 @@ export const SCENARIOS = {
     const g = T.g(); T.noRender(); T.clear(); const B = T.X().B; const m = T.spawn("Blackback Wolf", 0, -20, { hp: 400, maxHp: 400 }); await T.fight(m);
     g.stats.hp = 20; let ok = T.cast("mend-flesh", { e: g.pe }); await T.idle();
     T.check("Mend Flesh heals 1d8+2 (3 to 10)", ok && g.stats.hp >= 23 && g.stats.hp <= 30, "hp " + g.stats.hp + " ok=" + ok + " log=" + JSON.stringify(T.log().slice(-3)));
+    // back to a healthy pool: at 20-30 HP two lucky bites (4-8 each, about half of them land) knocked the player out, the battle
+    // correctly ended, and every later check failed against a battle that no longer existed (seen intermittently)
+    g.stats.hp = g.stats.maxHp; g.writeStats();
     await T.passTurn();
     const mp0 = g.stats.mp; const hpA = g.stats.hp; B.dealDamage(g, m, g.pe, 5, {});
     T.check("Mana Shield (a learned Reaction spell) absorbs a hit for Mana", g.stats.hp === hpA && g.stats.mp === mp0 - 5 && g.battle.reaction === 0, "hp " + g.stats.hp + " mp " + (mp0 - g.stats.mp));
@@ -477,6 +483,7 @@ export const SCENARIOS = {
     T.check("a saved encounter exists in world3d-state", !!(window.__state.vars["world3d-state"] || {}).battle, JSON.stringify(Object.keys(window.__state.vars["world3d-state"] || {})));
     T.check("the Game Master is told: in-combat is true with a combat block", window.__state.vars["in-combat"] === true && window.__state.vars["combat-state"].combatants.length >= 5, JSON.stringify(window.__state.vars["combat-state"]).slice(0, 200));
     T.check("the Action is spent and movement partly used before saving", snap.econ.startsWith("[0,") && g.battle.econ.move < 9, snap.econ);
+    T.check("the HP in play is the HP saved (no unsaved damage)", window.__state.vars["player-hp"] === Math.round(g.stats.hp), window.__state.vars["player-hp"] + " vs " + g.stats.hp);
   `, fn2: `
     const g = T.g(); T.noRender(); await T.until(() => g.battle, 20000, "battle restored"); await T.sleep(500);
     const before = JSON.parse(localStorage.getItem("snapBefore")); const b = g.battle; const now = { round: b.round, active: b.active && b.active.id, order: b.order.filter((c) => c.kind === "player" || !c.e.dead).map((c) => c.id + ":" + c.roll + ":" + c.init), econ: JSON.stringify([b.econ.action, b.econ.bonus, +b.econ.move.toFixed(2)]), reaction: b.reaction, pos: [+g.pos.x.toFixed(2), +g.pos.z.toFixed(2)], hp: [g.stats.hp, g.stats.mp, g.stats.sp], mons: g.monsters.filter((m) => m.inBattle).map((m) => m.mon.name + (m.tag || "") + ":" + m.hp + ":" + m.x.toFixed(2) + ":" + m.z.toFixed(2) + ":" + (m.st || []).map((s) => s.id + s.rounds).join("/")).sort(), allies: g.allies.filter((a) => !a.dead).map((a) => a.name + ":" + a.hp + ":" + a.x.toFixed(2) + ":" + a.z.toFixed(2)), zones: (b.zones || []).length, dead: g.monsters.filter((m) => m.dead).length };

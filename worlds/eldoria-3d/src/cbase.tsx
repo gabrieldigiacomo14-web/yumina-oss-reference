@@ -82,7 +82,8 @@ export function dealDamage(g, src, e, dmg, o) {
   if (notes.length && g.pushLog) g.pushLog("  (" + nameOf(e) + ": " + notes.join(", ") + ")", "info");
   if (dmg > 0 && (e.st || []).some(function (s) { return s.conc; }) && dmg >= e.maxHp * 0.25) { (e.st || []).filter(function (s) { return s.conc; }).forEach(function (s) { endConc(g, e, s); dropSt(e, s.id); }); }
   var inj = dmg >= e.maxHp * 0.25 && e.kind === "player";
-  if (e.kind === "ally") g.writeAlly && g.writeAlly(e);
+  // every route that hurts a combatant persists it here (weapon hits, spells, zones, damage over time), as healEntity does
+  if (e.kind === "player") g.writeStats && g.writeStats(); else if (e.kind === "ally") g.writeAlly && g.writeAlly(e);
   if (e.hp <= 0) { onZero(g, src, e, o); return { dealt: dmg, killed: true, notes: notes, inj: inj, raw: raw }; }
   // exactly 1 HP: roll 1d6 (1-3 unconscious) — the Combat entry's rule for player characters and companions
   if (!e.mon && e.hp === 1 && before > 1) { var r = R.d(6); if (g.pushLog) g.pushLog("(" + nameOf(e) + " is at 1 HP — 1d6=" + r + (r <= 3 ? ": unconscious" : ": still standing") + ")", r <= 3 ? "hurt" : "info"); if (r <= 3) { addSt(g, e, { id: "unconscious", name: "Unconscious", rounds: 99, skip: 1 }); } }
