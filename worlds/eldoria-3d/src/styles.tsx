@@ -105,16 +105,33 @@ kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 
 .eNext{position:absolute;right:12px;bottom:12px;z-index:3;min-width:300px}
 @media (max-height:900px){.eCallings{top:330px}.eRealms{top:628px}.eLogo b{font-size:38px}}
 @media (max-width:1280px){.eCreator{overflow:auto}.eAttrs{right:12px;top:96px;width:330px}.eSummary{top:104px;right:350px;width:240px}.eCallings,.eRealms{width:560px}.eIdentity{width:400px}}
+/* a short desktop window (1280x800, 1366x768, Yumina's player frame): the right-hand panels do not all fit, so show the current step's */
+@media (min-width:1051px) and (max-height:900px){
+ .eCreator.step1 .eCallings,.eCreator.step1 .eRealms,.eCreator.step2 .eAttrs,.eCreator.step2 .eSummary,.eCreator.step2 .eRealms,.eCreator.step3 .eAttrs,.eCreator.step3 .eSummary,.eCreator.step3 .eCallings{display:none}
+ .eCallings,.eRealms{top:104px;bottom:auto;max-height:calc(100% - 190px)}
+}
 @media (max-width:1050px){
  .eCreator{position:fixed;overflow:auto;display:flex;flex-direction:column;padding:0 10px 90px}
  .eCreator .eLogo{position:static;margin:10px auto 4px}.eSteps{position:static;transform:none;margin:0 auto 8px;padding:4px}.eStep{padding:4px 8px}.eStep small{display:none}.eStep b{font-size:15px}.eStepN{width:32px;height:32px;font-size:16px}
  .eStage{position:relative;inset:auto;height:46vh;min-height:300px;flex:none;border:1px solid var(--e-line)}
- .eStageHint{bottom:8px;transform:translateX(-50%)}
- .ePanel{position:relative;inset:auto!important;width:auto!important;margin-top:10px}
+ .eStageHint{bottom:8px;transform:translateX(-50%);white-space:nowrap;font-size:13px}
+ .ePanel{position:relative;inset:auto!important;width:auto!important;margin-top:10px;flex:none;overflow:visible;max-height:none} /* flex:none: the page scrolls; the panels used to be squeezed into slivers that each scrolled on their own */
  .eCreator.step1 .eAttrs,.eCreator.step1 .eSummary,.eCreator.step1 .eCallings,.eCreator.step1 .eRealms,.eCreator.step2 .eIdentity,.eCreator.step2 .eRealms,.eCreator.step3 .eIdentity,.eCreator.step3 .eCallings,.eCreator.step3 .eAttrs{display:none}
  .eCallGrid{grid-template-columns:repeat(4,1fr)}.eCallWrap{flex-direction:column}.eSpecial{width:auto}.eRealmGrid{grid-template-columns:repeat(4,1fr)}
  .eBack,.eNext{position:fixed;bottom:10px;min-width:0}.eBack{left:10px}.eNext{right:10px;left:120px}
  .eSel em{position:static}
+ .eAttrs,.eSummary{order:5} /* on step 2 the calling picker comes first; the numbers it changes follow */
+}
+/* a phone held upright: leave more of the screen to the form, and keep the three steps on one line */
+@media (max-width:1050px) and (orientation:portrait){.eStage{height:36vh;min-height:230px}}
+@media (max-width:430px){.eStep{padding:4px 5px;gap:6px}.eStep b{font-size:13.5px}.eStepN{width:28px;height:28px;font-size:14px}.eStep+.eStep:before{left:-9px;font-size:11px}.eSteps{gap:10px}}
+/* a phone on its side: the character on the left, the form scrolling on the right */
+@media (max-width:1050px) and (orientation:landscape) and (max-height:560px){
+ .eCreator{padding:6px 10px 64px calc(42% + 8px)}
+ .eCreator .eLogo{display:none}.eSteps{margin:0 0 6px;align-self:flex-start}
+ .eStage{position:fixed;left:calc(8px + env(safe-area-inset-left,0px));top:8px;bottom:8px;width:calc(42% - 8px - env(safe-area-inset-left,0px));height:auto;min-height:0}
+ .ePanel{margin-top:6px}
+ .eBack,.eNext{bottom:8px}.eBack{left:calc(42% + 8px)}.eNext{left:calc(42% + 118px);right:calc(10px + env(safe-area-inset-right,0px))}
 }
 
 /* ------------------------------------------------------------ in-game HUD */
@@ -208,6 +225,7 @@ kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 
 .ePanelBody{--ink:#0b0d11;--panel:#15171d;--panel2:#0d0f14;--metal:#6a7380;--metal2:#c4ced8;--accent:#3d5a86;--glow:#89b8dc;--rune:#a9d7f0;--paper:#e9e0cd;--muted:#a8a395;color:var(--e-text)}
 .ePanelBody .screen{padding:8px 10px 16px;display:flex;flex-direction:column;gap:12px}
 .ePanelBody .card{background:rgba(255,255,255,.025)!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:none!important}
+.eDiag{display:grid;gap:3px;font-size:14px;user-select:text;-webkit-user-select:text}.eDiag div{display:grid;grid-template-columns:128px 1fr;gap:10px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05)}.eDiag b{color:#cbbf9f;font-weight:600}.eDiag span{color:#d8d2c4;word-break:break-word}.eDiag .bad span{color:#ff9a8a}.eDiag textarea{margin-top:6px;width:100%;background:rgba(5,6,8,.75);border:1px solid #4c535d;color:#b6ae9e;font:12px ui-monospace,Menlo,monospace;user-select:text;-webkit-user-select:text}
 .eKeys{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}.eKeys div{display:flex;gap:10px;align-items:center;font-size:15px}
 /* map */
 .eMapWin .eWinBody{padding:0;overflow:hidden}

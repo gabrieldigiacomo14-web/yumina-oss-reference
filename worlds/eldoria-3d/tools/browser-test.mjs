@@ -147,6 +147,16 @@ export const SCENARIOS = {
     T.check("a townsperson who comes close is re-dressed in the full model", pick.h.key === "humanoid", pick.h.key);
     pick.x = g.pos.x + 30; pick.z = g.pos.z + 30; await T.sleep(1500);
     T.check("and back in the crowd model when they walk away", pick.h.key === "humanoid-lod", pick.h.key);
+    // named people and the keepers of doors and stalls: full detail near, the crowd model far, name and title carried across
+    const who = g.npcs.find((n) => n.named && !n.crowd && n.label && n.h.glb); T.check("a named person stands in the city to test detail on", !!who);
+    if (who) { who.wander = false; who.goal = null; who.x = g.pos.x + 40; who.z = g.pos.z + 5; await T.until(() => who.h.key === "humanoid-lod", 8000, "named person far").catch(() => {});
+      T.check("a named person far away wears the crowd model", who.h.key === "humanoid-lod", who.name + " " + who.h.key);
+      who.x = g.pos.x + 4; who.z = g.pos.z + 3; await T.until(() => who.h.key === "humanoid", 8000, "named person near").catch(() => {});
+      T.check("the same person up close is in full detail whatever the crowd cap", who.h.key === "humanoid", who.h.key);
+      T.check("their name and title moved to the new body", who.label.parent === who.h.root && who.label2.parent === who.h.root && who.h.root.parent === g.scene);
+      who.x = g.pos.x + 16; who.z = g.pos.z; await T.sleep(1200); T.check("between 12 and 20 m nothing changes (no flicker at the edge)", who.h.key === "humanoid", who.h.key);
+      who.x = g.pos.x + 40; await T.until(() => who.h.key === "humanoid-lod", 8000, "named person far again").catch(() => {});
+      T.check("and back in the crowd model past 20 m", who.h.key === "humanoid-lod" && who.label.parent === who.h.root, who.h.key); }
     const s = A.stats(); T.check("the store's accounts add up (GPU bytes within budget, nothing stuck in flight)", s.gpuBytes <= s.budget && s.loading === 0 && s.queued === 0, JSON.stringify({ gpuMB: (s.gpuBytes / 1048576).toFixed(1), ready: s.ready, failed: s.failed, evictions: s.evictions }));
   ` },
   // Y2 identity: the v2 model's face, age and regional morphs and eyelashes; eyes and hair follow the head on every body
@@ -178,6 +188,56 @@ export const SCENARIOS = {
     [m, f, old, far].forEach((h) => g.scene.remove(h.root));
   ` },
   // camera collision: the third-person camera never ends up behind a wall (BVH over each settlement's building shell)
+  // Settings > Diagnostics: what a tester copies from a device nobody else can see (a physical iPhone)
+  diagnostics: { fx: () => fixture(), viewport: { width: 844, height: 390 }, touch: true, run: async (ctx) => {
+    const { page } = ctx; await page.waitForTimeout(2500);
+    const m = await page.evaluate(`Object.fromEntries(T.g().diagnostics())`);
+    const need = ["Frame rate", "Graphics", "Screen", "GPU", "Engine", "Scene", "Characters", "Assets", "Graphics memory", "Position"];
+    ctx.check("the report covers frame rate, render scale, GPU, scene, characters, assets and memory", need.every((k) => m[k] && m[k].length > 3), need.filter((k) => !m[k]).join(",") || m["Frame rate"] + " | " + m["Graphics"]);
+    ctx.check("it says the realistic model loaded, with nothing failed and the context never lost", /Realistic model loaded/.test(m.Characters) && / 0 failed/.test(m.Assets) && /context lost 0 time/.test(m.Engine), m.Characters + " | " + m.Assets);
+    await page.evaluate(`(async () => { const A = window.__eldoria.ASSETS; window.__assetFaults = { "harness-test-png-diag": "http-404" }; A.addEntries({ "t:diag": { kind: "texture", group: "test", ref: "@asset:harness-test-png-diag" } }); await A.load("t:diag").catch(() => 0); })()`);
+    const m2 = await page.evaluate(`T.g().diagnostics().filter((r) => r[0] === "Failed asset").map((r) => r[1]).join(";")`);
+    ctx.check("a failed asset is named with its error", /t:diag: http-404/.test(m2), m2);
+    if (!(await page.$('[title="Settings"]'))) { await page.evaluate(`(() => { const b = document.querySelector('[title="More"]'); if (b) b.click(); })()`); await page.waitForTimeout(400); }
+    await page.evaluate(`document.querySelector('[title="Settings"]').click()`); await page.waitForTimeout(500);
+    const btn = page.locator("button", { hasText: "Show performance report" }); await btn.scrollIntoViewIfNeeded(); await btn.click(); await page.waitForTimeout(1300);
+    const ui = await page.evaluate(`(() => { const d = document.querySelector(".eDiag"); if (!d) return null; const r = d.getBoundingClientRect(); return { rows: d.querySelectorAll("div").length, text: d.querySelector("textarea").value, left: r.left, right: r.right, W: innerWidth, bad: d.querySelectorAll(".bad").length }; })()`);
+    ctx.check("Settings shows the report on a phone, inside the screen, with the text ready to copy", !!ui && ui.rows >= 10 && ui.left >= 0 && ui.right <= ui.W + 1 && /Eldoria 3D diagnostics/.test(ui.text) && /Browser: /.test(ui.text) && ui.bad >= 1, ui ? ui.rows + " rows, " + Math.round(ui.left) + "-" + Math.round(ui.right) + " of " + ui.W : "no report");
+    if (ctx.shots) await page.screenshot({ path: path.join(ctx.shots, "diagnostics.png") });
+  } },
+  spawn: { fx: () => { const v = fixture(); v["player-x"] = 0; v["player-y"] = 0; return v; }, fn: `
+    const g = T.g(); const THREE = window.THREE; T.noRender(); T.clear(); g.inCombat = false; g.spawnMonsters = function () {};
+    // a new game starts at the plaza fountain (seen in Yumina's player: the camera sat inside the fountain and the column hid the player)
+    await T.sleep(1500); const s0 = g.settlements["aurelia-city"]; const dC = (p) => Math.hypot(p.x - s0.center.x, p.z - s0.center.z);
+    T.check("a new game opens with the camera on the open side of the plaza, not over the fountain", dC(g.camera.position) > dC(g.pos) + 2, "player " + dC(g.pos).toFixed(1) + " m from the centre, camera " + dC(g.camera.position).toFixed(1));
+    g.camYaw = Math.atan2(s0.center.x - g.pos.x, s0.center.z - g.pos.z); g.camDist = 5.6; g.camPitch = 0.12; g.camColD = null; await T.sleep(1500);
+    const sq = g.npcs.filter((n) => dC(n) < 30), keep = sq.filter((n) => n.role === "Merchant"), inside = sq.filter((n) => { const c = g.collide(n.x, n.z, 0.3, s0); return Math.hypot(c.x - n.x, c.z - n.z) > 0.05 && n.wander; });
+    T.check("the central square is not empty: keepers at its stalls and townsfolk about", keep.length >= 1 && sq.length - keep.length >= 2, keep.length + " keepers, " + (sq.length - keep.length) + " others within 30 m");
+    T.check("nobody in the square starts inside a stall, a statue or the fountain", inside.length === 0, inside.map((n) => n.name).join(", "));
+    T.check("looking across the fountain, none of it is within half a metre of the camera", !!s0.bvh && !s0.bvh.intersectsSphere(new THREE.Sphere(g.camera.position.clone(), 0.45)), "camera at " + (g.camColD || 0).toFixed(1) + " m of 5.6");
+  ` },
+  // what a frame costs: forests are culled per chunk and simplified with distance (measured in Yumina's player: a Low-tier frame at the
+  // Aurelia spawn drew 1.05 M triangles, two thirds of them trees that were behind the camera or a quarter of a mile away)
+  perf: { fx: () => { const v = fixture(); v["player-x"] = 0; v["player-y"] = 0; return v; }, fn: `
+    const g = T.g(); const THREE = window.THREE; T.clear(); g.inCombat = false; g.spawnMonsters = function () {}; window.__fixedRes = true; await T.sleep(2500);
+    const near = [], far = []; Object.values(g.terrain.chunks).forEach((c) => c.group.traverse((o) => { if (o.isInstancedMesh) (c.lod === 0 ? near : far).push(o); }));
+    const noSphere = near.concat(far).filter((o) => !o.frustumCulled || !o.boundingSphere || !(o.boundingSphere.radius > 0));
+    T.check("every instanced forest, rock and grass batch can be culled (has bounds, culling on)", near.length > 0 && far.length > 0 && noSphere.length === 0, near.length + " near, " + far.length + " far, " + noSphere.length + " without bounds");
+    // the bounds really hold every instance (a batch culled while one of its trees is in view would pop)
+    let outside = 0, tested = 0; const m = new THREE.Matrix4(), v = new THREE.Vector3(); near.concat(far).forEach((o) => { o.geometry.boundingSphere || o.geometry.computeBoundingSphere(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); v.setFromMatrixPosition(m); tested++; if (v.distanceTo(o.boundingSphere.center) > o.boundingSphere.radius + 1e-3) outside++; } });
+    T.check("each batch's bounds contain all of its instances", tested > 500 && outside === 0, tested + " instances, " + outside + " outside");
+    const per = (l) => { let t = 0, n = 0; l.forEach((o) => { if (o.material.alphaTest) return; const tri = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; t += tri * o.count; n += o.count; }); return n ? t / n : 0; };
+    const pn = per(near), pf = per(far); T.check("distant forests use the simplified trees (under half the triangles each)", pf > 0 && pf < pn * 0.5, pn.toFixed(0) + " triangles a tree near, " + pf.toFixed(0) + " far");
+    // real frames, counted: the plain frame and the heavier one that also redraws the shadow map
+    const fr0 = []; const rr = g.renderer.render; g.renderer.render = function (sc, cam) { rr.call(this, sc, cam); if (sc === g.scene) fr0.push([g.renderer.info.render.triangles, g.renderer.info.render.calls]); }; await T.until(() => fr0.length >= 12, 60000, "12 frames"); g.renderer.render = rr;
+    const tris = fr0.map((f) => f[0]), lo = Math.min.apply(null, tris), hi = Math.max.apply(null, tris), calls = Math.max.apply(null, fr0.map((f) => f[1]));
+    const budget = { Low: [400000, 650000], Medium: [800000, 1300000] }[g.q.name] || [1500000, 2400000];
+    T.check("a frame at the Aurelia spawn stays inside the tier's triangle budget (" + g.q.name + ": " + budget[0] + ", " + budget[1] + " with shadows)", lo > 20000 && lo < budget[0] && hi < budget[1], lo + " to " + hi + " triangles over " + fr0.length + " frames, at most " + calls + " draw calls");
+    // turning the camera must not leave a hole: everything culled is really off screen
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(g.camera.projectionMatrix, g.camera.matrixWorldInverse)); let seen = 0, hidden = 0; const sp = new THREE.Sphere();
+    near.concat(far).forEach((o) => { sp.copy(o.boundingSphere).applyMatrix4(o.matrixWorld); if (fr.intersectsSphere(sp)) seen++; else hidden++; });
+    T.check("looking one way, some forest is drawn and some is skipped", seen > 0 && hidden > 0, seen + " batches in view, " + hidden + " skipped");
+  ` },
   camera: { fx: () => fixture(), fn: `
     const g = T.g(); const THREE = window.THREE; T.noRender(); T.clear(); g.inCombat = false; g.spawnMonsters = function () {};
     g.pos.x = 6; g.pos.z = -48; g.terrain.warm(6, -48, 1); g.loadSettlements(true); const sp = g.safeSpot(6, -48); g.pos.x = sp.x; g.pos.z = sp.z; g.pos.y = g.terrain.groundAt(sp.x, sp.z); g.camF = null;
@@ -350,6 +410,24 @@ export const SCENARIOS = {
     }
   } },
   // Gameplay screenshots in Aurelia City with the real game camera: exploring, at the plaza, in combat. SHOT_TAG names files.
+  // node tools/browser-test.mjs <harness> eval   with EVAL='<js expression>' (and EVAL_X/EVAL_Y for the start, in miles): prints the result as JSON
+  eval: { manual: true, viewport: { width: 1280, height: 800 }, fx: () => { const v = fixture(); if (process.env.EVAL_X != null) { v["player-x"] = Number(process.env.EVAL_X); v["player-y"] = Number(process.env.EVAL_Y || 0); } return v; }, run: async (ctx) => {
+    await ctx.page.waitForTimeout(Number(process.env.EVAL_WAIT || 4000)); console.log("EVAL " + JSON.stringify(await ctx.page.evaluate("(async () => { const g = T.g(); return (" + process.env.EVAL + "); })()")));
+    if (ctx.shots && process.env.EVAL_SETTLE) await ctx.page.waitForTimeout(Number(process.env.EVAL_SETTLE));
+    if (ctx.shots) await ctx.page.screenshot({ path: path.join(ctx.shots, (process.env.SHOT_TAG || "eval") + ".png"), timeout: 180000 });
+  } },
+  // the character creator at any size: SHOT_VP=1280x800 SHOT_STEP=2 SHOT_TOUCH=1 node tools/browser-test.mjs <harness> shot-creator --shots <dir>
+  "shot-creator": { manual: true, noGame: true, fx: () => { const v = fixture(); v["character-created"] = false; return v; }, viewport: (() => { const [w, h] = (process.env.SHOT_VP || "1280x800").split("x").map(Number); return { width: w, height: h }; })(), touch: !!process.env.SHOT_TOUCH, run: async (ctx) => {
+    const { page } = ctx; await page.waitForSelector(".eCreator", { timeout: 120000 }); await page.waitForTimeout(Number(process.env.SHOT_WAIT || 9000));
+    for (let i = 1; i < Number(process.env.SHOT_STEP || 1); i++) { await page.click(".eNext"); await page.waitForTimeout(800); }
+    console.log("CREATOR " + JSON.stringify(await page.evaluate(`(() => { const W = innerWidth, H = innerHeight; const vis = [...document.querySelectorAll(".ePanel,.eSteps,.eBack,.eNext,.eStage")].filter((e) => getComputedStyle(e).display !== "none").map((e) => { const r = e.getBoundingClientRect(); return { c: e.className.replace("ePanel ", ""), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), clipped: e.scrollHeight > e.clientHeight + 2 }; }); const over = []; const ps = vis.filter((v) => /^e(Identity|Attrs|Summary|Callings|Realms)/.test(v.c)); for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) { const a = ps[i], b = ps[j]; if (a.x < b.x + b.w - 2 && b.x < a.x + a.w - 2 && a.y < b.y + b.h - 2 && b.y < a.y + a.h - 2) over.push(a.c + " x " + b.c); } return { W, H, vis, over, hint: document.querySelector(".eStageHint").textContent }; })()`)));
+    if (ctx.shots) await page.screenshot({ path: path.join(ctx.shots, (process.env.SHOT_TAG || "creator") + ".png"), timeout: 180000 });
+  } },
+  "shot-spawn": { manual: true, fx: () => { const v = fixture(); v["player-x"] = 0; v["player-y"] = 0; return v; }, viewport: { width: 1280, height: 800 }, run: async (ctx) => {
+    const { page } = ctx; const dir = ctx.shots || "/tmp"; await page.waitForTimeout(6000);
+    console.log(await page.evaluate(`(() => { const g = T.g(); const s = g.settlements["aurelia-city"]; const near = (s.colliders || []).map((c) => ({ c, d: Math.hypot((c.x != null ? c.x : (c.x0 + c.x1) / 2) - g.pos.x, (c.z != null ? c.z : (c.z0 + c.z1) / 2) - g.pos.z) })).sort((a, b) => a.d - b.d).slice(0, 4); return JSON.stringify({ pos: [g.pos.x, g.pos.y, g.pos.z].map((n) => +n.toFixed(1)), cam: g.camera.position.toArray().map((n) => +n.toFixed(1)), camYaw: g.camYaw, yaw: g.yaw, center: s.center, camColD: g.camColD, near, npcs: g.npcs.length, npcNear: g.npcs.map((n) => Math.hypot(n.x - g.pos.x, n.z - g.pos.z)).sort((a, b) => a - b).slice(0, 6).map((d) => +d.toFixed(0)), crowd: g.npcs.filter((n) => n.crowd).length, assets: window.__eldoria.ASSETS.stats() }); })()`));
+    await page.screenshot({ path: path.join(dir, (process.env.SHOT_TAG || "spawn") + ".png"), timeout: 180000 });
+  } },
   "shot-city": { manual: true, fx: () => fixture({ companions: COMPANIONS, party: ["mira"] }), viewport: { width: 1280, height: 720 }, run: async (ctx) => {
     const { page } = ctx; const dir = ctx.shots || "/tmp"; const tag = process.env.SHOT_TAG || "city"; const q = (js) => page.evaluate(js);
     if (process.env.SHOT_VP) { const [w, h] = process.env.SHOT_VP.split("x").map(Number); await page.setViewportSize({ width: w, height: h }); }
@@ -524,6 +602,15 @@ export const SCENARIOS = {
     const wf = T.spawn("Blackback Wolf", 0, -5, { hp: 3 }); await T.fight(wf); await T.passTurn(); await T.sleep(500);
     T.check("a badly hurt animal flees (retreat below 25%)", wf.fled || Math.hypot(wf.x - g.pos.x, wf.z - g.pos.z) > 8 || !wf.inBattle, Math.hypot(wf.x - g.pos.x, wf.z - g.pos.z).toFixed(1));
   ` },
+  // how long the party fight in the "party" scenario takes over many seeds (rounds until both goblins are dead or have fled)
+  "party-sweep": { manual: true, fx: () => fixture({ companions: COMPANIONS, party: ["mira", "tarn"], equipment: {} }), fn: `
+    const g = T.g(); T.noRender(); T.clear(); await T.until(() => g.allies.length === 2, 8000, "allies spawn"); T.field(); await T.sleep(300); const out = [];
+    for (let seed = 1; seed <= ${Number(process.env.SWEEP_N || 10)}; seed++) { T.clear(); g.allies.forEach((a) => { a.hp = a.maxHp; a.dead = false; a.down = false; }); g.stats.hp = g.stats.maxHp; T.seed(seed * 7919);
+      const a = T.spawn("Direwood Goblin", 0, -9), b = T.spawn("Direwood Goblin", 2, -10); await T.fight(a); T.X().C.join(g, b, true); let r = 0;
+      for (; r < 20 && g.battle && ![a, b].every((m) => m.dead || m.fled); r++) await T.passTurn();
+      out.push(r + ([a, b].every((m) => m.dead || m.fled) || !g.battle ? "" : "!" + [a, b].map((m) => Math.round(m.hp) + "/" + Math.round(Math.hypot(m.x - g.pos.x, m.z - g.pos.z))).join(",") + " allies " + g.allies.map((x) => Math.round(x.hp)).join(","))); if (g.battle) T.X().C.end && T.X().C.end(g); await T.sleep(200); }
+    T.unrig(); T.check("rounds to finish, per seed", true, out.join(" "));
+  ` },
   party: { fx: () => fixture({ companions: COMPANIONS, party: ["mira", "tarn"], equipment: {} }), fn: `
     const g = T.g(); T.noRender(); T.clear(); const B = T.X().B;
     await T.until(() => g.allies.length === 2, 8000, "allies spawn"); T.field(); await T.sleep(300);
@@ -533,9 +620,12 @@ export const SCENARIOS = {
     g.pos.x += 20; const tg0 = g.time; await T.until(() => g.time - tg0 > 2.5, 20000, "2.5 s of game time"); const d1 = Math.hypot(tarn.x - g.pos.x, tarn.z - g.pos.z); T.check("and keep up after the player moves (within 2.5 s of game time)", d1 < 8, d1.toFixed(1));
     const a = T.spawn("Direwood Goblin", 0, -9), b = T.spawn("Direwood Goblin", 2, -10); await T.fight(a); T.X().C.join(g, b, true);
     T.check("allies join the initiative order", g.battle.order.filter((c) => c.kind === "ally").length === 2, g.battle.order.map((c) => c.name + ":" + c.roll).join());
-    for (let i = 0; i < 8 && g.battle; i++) await T.passTurn();
+    // The player passes and the two companions do the fighting. Over ten seeds (party-sweep) that took 3 to 8 rounds, so a cap of 8 failed
+    // now and then on the dice alone; 16 leaves room, and the loop stops as soon as the goblins are dead or have fled.
+    const done = () => !g.battle || [a, b].every((m) => m.dead || m.fled); let rounds = 0;
+    for (; rounds < 16 && !done(); rounds++) await T.passTurn();
     const lg = T.log().join(" | "); T.check("allies took actions (Mira/Tarn appear in the log)", /Mira Vale|Tarn Holt|Longsword|Mace|Mend Flesh|Radiant Brand/.test(lg), lg.slice(-300));
-    T.check("hostiles fought the party and died or fled", !g.battle || [a, b].every((m) => m.dead || m.fled), "");
+    T.check("hostiles fought the party and died or fled", done(), rounds + " rounds; goblins " + [a, b].map((m) => m.dead ? "dead" : m.fled ? "fled" : Math.round(m.hp) + " hp").join(", ") + "; allies " + g.allies.map((x) => x.name.split(" ")[0] + " " + Math.round(x.hp)).join(", "));
     const before = tarn.hp; B.dealDamage(g, a, tarn, 6, {}); const rec = g.cur("companions").tarn; T.check("damage to a companion is written back to the companions variable", rec.hp === before - 6, before + " -> " + JSON.stringify(rec.hp));
     const rr = T.X().C; B.dealDamage(g, a, tarn, 999, {}); await T.sleep(100); T.check("a companion at 0 HP is dead and leaves the party", tarn.dead && g.cur("companions").tarn.partyStatus === "dead" && !g.cur("party").includes("tarn"), JSON.stringify(g.cur("party")));
   ` },
@@ -597,6 +687,37 @@ export const SCENARIOS = {
     for (const k of Object.keys(before)) T.check("restored " + k, JSON.stringify(before[k]) === JSON.stringify(now[k]), JSON.stringify(before[k]).slice(0, 150) + "  vs  " + JSON.stringify(now[k]).slice(0, 150));
     T.check("it is still the player's turn and the fight continues", T.stable() && b.active.kind === "player"); await T.passTurn(); T.check("play continues after the reload (enemies act)", g.battle.round >= before.round);
   ` },
+  // The character creator at the sizes Yumina's player shows it (found in the real player: panels overlapped at 1280x800, and on a phone each
+  // panel was squeezed into a sliver with its own scrollbar).
+  "creator-layout": { noGame: true, fx: () => { const v = fixture(); v["character-created"] = false; return v; }, viewport: { width: 390, height: 844 }, touch: true, run: async (ctx) => {
+    const { page } = ctx; await page.waitForSelector(".eCreator", { timeout: 120000 }); await page.waitForFunction(() => window.__eldoriaStage, null, { timeout: 60000 }); await page.waitForTimeout(1500);
+    const read = () => page.evaluate(`(() => { const W = innerWidth, H = innerHeight; const box = (e) => { const r = e.getBoundingClientRect(); return { c: e.className.replace("ePanel ", "").replace("eBtn ", ""), x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, clipped: e.scrollHeight > e.clientHeight + 2 }; }; const shown = (q) => [...document.querySelectorAll(q)].filter((e) => getComputedStyle(e).display !== "none").map(box); const ps = shown(".ePanel"); const over = []; for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) { const a = ps[i], b = ps[j]; if (a.x < b.r - 2 && b.x < a.r - 2 && a.y < b.b - 2 && b.y < a.b - 2) over.push(a.c + " x " + b.c); } const cr = document.querySelector(".eCreator"); return { W, H, ps, over, steps: shown(".eSteps")[0], stage: shown(".eStage")[0], next: shown(".eNext")[0], back: shown(".eBack")[0], scrolls: cr.scrollHeight > cr.clientHeight + 4, hint: document.querySelector(".eStageHint").textContent.trim() }; })()`);
+    const step = async (n) => { await page.evaluate((k) => document.querySelectorAll(".eStep")[k - 1].click(), n); await page.waitForTimeout(350); };
+    // ---- a phone held upright
+    let bad = [], d;
+    for (let n = 1; n <= 3; n++) { await step(n); d = await read(); if (d.over.length || d.ps.some((p) => p.clipped) || !d.scrolls && n < 3 || d.steps.x < -1 || d.steps.r > d.W + 1 || d.next.r > d.W + 1 || d.next.b > d.H + 1) bad.push("step " + n + ": " + JSON.stringify({ over: d.over, clipped: d.ps.filter((p) => p.clipped).map((p) => p.c), steps: [Math.round(d.steps.x), Math.round(d.steps.r)] })); }
+    ctx.check("phone upright: every step's panels are whole (the page scrolls, no panel is squeezed), and the step bar and buttons fit the screen", bad.length === 0, bad.join(" | ") || d.W + "x" + d.H);
+    ctx.check("phone upright: the 3D preview leaves at least half of the screen to the form", d.stage.h <= d.H * 0.42 && d.stage.h >= 200, Math.round(d.stage.h) + " of " + d.H + " px");
+    ctx.check("on a touch screen the hint says pinch, not scroll", /Pinch to zoom/.test(d.hint), d.hint);
+    await step(2); const first = await page.evaluate(`[...document.querySelectorAll(".ePanel")].filter((e) => getComputedStyle(e).display !== "none").sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0].className`);
+    ctx.check("on the calling step the calling picker comes first", /eCallings/.test(first), first);
+    // ---- pinch to zoom on the preview (two pointers), one finger still turns
+    const z = await page.evaluate(`(() => { const st = window.__eldoriaStage, el = st.r.domElement, r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2; const ev = (t, id, x, y) => el.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, bubbles: true })); const d0 = st.dist, y0 = st.yaw;
+      ev("pointerdown", 11, cx - 30, cy); ev("pointerdown", 12, cx + 30, cy); ev("pointermove", 11, cx - 31, cy); ev("pointermove", 11, cx - 80, cy); ev("pointermove", 12, cx + 80, cy); const dIn = st.dist, yPinch = st.yaw; ev("pointerup", 11, cx - 80, cy); ev("pointerup", 12, cx + 80, cy);
+      ev("pointerdown", 13, cx, cy); ev("pointermove", 13, cx + 60, cy); ev("pointerup", 13, cx + 60, cy); return { d0, dIn, turnedWhilePinching: Math.abs(yPinch - y0) > 1e-6, yaw0: y0, yaw1: st.yaw }; })()`);
+    ctx.check("spreading two fingers on the preview zooms in, without turning the character", z.dIn < z.d0 - 0.3 && !z.turnedWhilePinching, z.d0.toFixed(2) + " -> " + z.dIn.toFixed(2));
+    ctx.check("one finger still turns the character", Math.abs(z.yaw1 - z.yaw0) > 0.3, (z.yaw1 - z.yaw0).toFixed(2));
+    // ---- a phone on its side
+    await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(500); bad = [];
+    for (let n = 1; n <= 3; n++) { await step(n); d = await read(); const p0 = d.ps[0]; if (d.over.length || d.ps.some((p) => p.clipped) || d.stage.r > p0.x + 1 || d.stage.w < d.W * 0.3 || d.stage.h < d.H * 0.8 || d.steps.r > d.W + 1 || d.next.r > d.W + 1 || d.next.b > d.H + 1 || d.back.x < d.stage.r - 1) bad.push("step " + n + ": " + JSON.stringify({ over: d.over, stage: [Math.round(d.stage.x), Math.round(d.stage.r), Math.round(d.stage.h)], panel: Math.round(p0.x), next: [Math.round(d.next.r), Math.round(d.next.b)] })); }
+    ctx.check("phone on its side: the character fills the left, the form scrolls on the right, nothing overlaps or leaves the screen", bad.length === 0, bad.join(" | ") || "preview " + Math.round(d.stage.w) + "x" + Math.round(d.stage.h));
+    // ---- a short desktop window (Yumina's desktop player, small laptops)
+    for (const [w, h] of [[1280, 800], [1366, 768], [1440, 900]]) { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(400); bad = [];
+      for (let n = 1; n <= 3; n++) { await step(n); d = await read(); const cut = d.ps.filter((p) => p.b > d.H - 60 + 1 || p.y < 90 || (p.clipped && !/eIdentity/.test(p.c))); if (d.over.length || cut.length) bad.push("step " + n + ": " + JSON.stringify({ over: d.over, cut: cut.map((p) => p.c + " " + Math.round(p.y) + "-" + Math.round(p.b)) })); }
+      ctx.check("desktop " + w + "x" + h + ": no panels overlap and none is cut off, on every step", bad.length === 0, bad.join(" | ")); }
+    await page.setViewportSize({ width: 1920, height: 1080 }); await page.waitForTimeout(400); await step(1); d = await read();
+    ctx.check("desktop 1920x1080 still shows every panel at once, without overlap", d.ps.length === 5 && d.over.length === 0, d.ps.length + " panels, overlaps: " + d.over.join(", "));
+  } },
   "mobile-portrait": { fx: () => fixture({ companions: COMPANIONS, party: ["mira"] }), viewport: { width: 390, height: 844 }, touch: true, run: (ctx) => mobileFlow(ctx) },
   "mobile-landscape": { fx: () => fixture({ companions: COMPANIONS, party: ["mira"] }), viewport: { width: 844, height: 390 }, touch: true, run: (ctx) => mobileFlow(ctx) },
   "desktop-ui": { fx: () => fixture({ companions: COMPANIONS, party: ["mira"] }), viewport: { width: 1280, height: 720 }, run: (ctx) => desktopFlow(ctx) },
@@ -809,7 +930,7 @@ for (const [name, sc] of Object.entries(SCENARIOS)) {
   await page.addInitScript(PRE);
   await page.goto("http://localhost:" + port + "/"); await page.evaluate(([vars, persist, quality]) => { localStorage.clear(); localStorage.setItem("preset", JSON.stringify(vars)); localStorage.setItem("harnessStore", JSON.stringify({ "eldoria3d-quality": quality })); if (persist) localStorage.setItem("persistVars", "1"); }, [sc.fx(), !!sc.persist, process.env.SHOT_Q || "low"]); await page.reload();
   let out = []; try {
-    await page.waitForFunction(() => window.__ready || window.__buildError, null, { timeout: 60000 }); await page.waitForFunction(() => window.__eldoriaGame && window.__eldoriaGame.time > 1, null, { timeout: 120000 });
+    await page.waitForFunction(() => window.__ready || window.__buildError, null, { timeout: 60000 }); if (!sc.noGame) await page.waitForFunction(() => window.__eldoriaGame && window.__eldoriaGame.time > 1, null, { timeout: 120000 });
     if (sc.run) { const res = []; const ctx = { page, vp, name, shots: shotsAt, check: (n, ok, d) => res.push({ name: n, ok: !!ok, detail: d === undefined ? "" : String(d) }) }; if (shotsAt) fs.mkdirSync(shotsAt, { recursive: true }); try { await sc.run(ctx); } catch (e) { res.push({ name: "scenario threw", ok: false, detail: String(e && e.stack || e).slice(0, 600) }); } out = res; }
     else out = await page.evaluate(`(async () => { try { ${sc.fn} } catch (e) { T.results.push({ name: "scenario threw", ok: false, detail: String(e && e.stack || e).slice(0, 700) }); } return T.results; })()`);
     if (sc.fn2) { await page.reload(); await page.waitForFunction(() => window.__ready, null, { timeout: 60000 }); await page.waitForFunction(() => window.__eldoriaGame && window.__eldoriaGame.time > 1, null, { timeout: 120000 }); const o2 = await page.evaluate(`(async () => { T.results = []; try { ${sc.fn2} } catch (e) { T.results.push({ name: "reload phase threw", ok: false, detail: String(e && e.stack || e).slice(0, 700) }); } return T.results; })()`); out = out.concat(o2); }

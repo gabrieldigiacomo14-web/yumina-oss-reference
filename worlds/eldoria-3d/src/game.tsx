@@ -85,6 +85,7 @@ Game.prototype.start = function (v) {
   this.pos.y = this.terrain.groundAt(this.pos.x, this.pos.z);
   this.loadSettlements(true);
   var sp0 = this.safeSpot(this.pos.x, this.pos.z); this.pos.x = sp0.x; this.pos.z = sp0.z; this.pos.y = this.terrain.groundAt(this.pos.x, this.pos.z);
+  this.faceFromPlaza();
   this.syncAllies(true);
   this.bindInput();
   this.onResize = function () { if (!self.renderer) return; var w = self.container.clientWidth, h = self.container.clientHeight; self.renderer.setSize(w, h); self.camera.aspect = w / h; self.camera.updateProjectionMatrix(); };
@@ -96,7 +97,7 @@ Game.prototype.start = function (v) {
   document.addEventListener("visibilitychange", this.onHide); window.addEventListener("pagehide", this.onHide);
   // The GPU context can be lost under memory pressure (iOS especially). preventDefault lets the browser restore it; three.js
   // re-uploads geometry and textures itself, and the image-based lighting and shadow maps are rebuilt here.
-  this.onCtxLost = function (e) { e.preventDefault(); self.contextLost = true; self.renderScale = Math.max(self.q.minScale || 0.6, (self.renderScale || 1) - 0.25); self.toast("Graphics memory ran low; recovering…", "info"); };
+  this.onCtxLost = function (e) { e.preventDefault(); self.contextLost = true; self.ctxLostN = (self.ctxLostN || 0) + 1; self.renderScale = Math.max(self.q.minScale || 0.6, (self.renderScale || 1) - 0.25); self.toast("Graphics memory ran low; recovering…", "info"); };
   this.onCtxRestored = function () { self.contextLost = false; self.envT = 99; if (self.envRT) { try { self.envRT.dispose(); } catch (e) { } self.envRT = null; } self.renderer.shadowMap.needsUpdate = true; try { self.renderer.setPixelRatio(self.renderScale || 1); self.onResize(); } catch (e) { } };
   r.domElement.addEventListener("webglcontextlost", this.onCtxLost, false); r.domElement.addEventListener("webglcontextrestored", this.onCtxRestored, false);
   var w3b = (v["world3d-state"] || {}).battle; if (w3b) { try { C.restore(this, w3b); } catch (e) { console.error(e); this.battle = null; this.inCombat = false; } }
@@ -116,6 +117,13 @@ Game.prototype.buildPlayer = function (v) {
   // the arcane light orb (spell) follows the player
 };
 
+// A new game starts at a settlement's centre, where the plaza's fountain or well stands: the player is moved to its rim. Put the camera on
+// the open side, looking across the plaza, instead of inside the fountain.
+Game.prototype.faceFromPlaza = function () {
+  for (var id in this.settlements) { var s = this.settlements[id]; var dx = this.pos.x - s.center.x, dz = this.pos.z - s.center.z, d = Math.hypot(dx, dz);
+    if (d > 0.5 && d < 9) { this.camYaw = Math.atan2(dx, dz); this.yaw = this.camYaw + Math.PI; this.camF = null; this.camColD = null; return true; } }
+  return false;
+};
 // The nearest place to (x, z) where the player can stand: dry, out of the river, off cliff faces, outside every building.
 Game.prototype.safeSpot = function (x, z) {
   var self = this;
@@ -264,6 +272,10 @@ Game.prototype.populate = function (s) {
   var crowd = { capital: 26, city: 16, "fort-town": 10, town: 9, village: 6, hamlet: 3, fort: 6, stronghold: 10, monastery: 4, camp: 4 }[p.kind] || 0;
   crowd = Math.round(crowd * (this.q.crowd == null ? 1 : this.q.crowd));
   for (var i = 0; i < crowd; i++) specs.push({ name: nm(r), title: r() < 0.15 ? "Guard" : r() < 0.5 ? "Townsfolk" : "Traveler", wander: true, role: "Townsfolk" });
+  // keepers for the stalls that ring the central square (where an Aurelian's story starts). They come after everyone else and from their
+  // own random stream, so the people above keep their names, faces and places.
+  var rp = rng(hashStr(p.id + ":plaza-keepers")); (s.plazaVendors || []).slice(0, Math.max(1, Math.round(7 * (this.q.crowd == null ? 1 : this.q.crowd)))).forEach(function (vd) { specs.push({ name: nm(rp), title: "Merchant", vendor: vd, role: "Merchant", plaza: true }); });
+  var wi = 0;
   specs.forEach(function (sp, i) {
     var rr = rng(hashStr(p.id + sp.name + i)); var guard = /Guard|Sergeant|Captain|Watch/.test(sp.title);
     var look = { calling: guard ? "Fighter" : /Priest|Sister|Keeper/.test(sp.title) ? "Cleric" : /Archivist|Magister/.test(sp.title) ? "Mage" : /Smith|Ironhand/.test(sp.title + sp.name) ? "Battlesmith" : "Bard", species: p.realm === "Stonehold" ? (rr() < 0.8 ? "Dwarf" : "Human") : p.realm === "Sylvanor" ? (rr() < 0.75 ? "Elf" : "Half-Elf") : rr() < 0.08 ? "Elf" : rr() < 0.08 ? "Dwarf" : "Human",
@@ -277,13 +289,16 @@ Game.prototype.populate = function (s) {
     var ar = ri(); look.age = senior ? 0.45 + ri() * 0.45 : ar < 0.6 ? ri() * 0.18 : ar < 0.87 ? 0.22 + ri() * 0.3 : 0.55 + ri() * 0.35;
     if (look.age > 0.5 && ri() < (look.age - 0.4) * 1.6) look.hair = look.age > 0.75 ? "#c9c5bc" : "#8a8a88";
     if (/Maren/.test(sp.name)) { look.hair = "#8a8a88"; look.hairStyle = "Topknot"; }
-    if (sp.wander && !sp.named) look.lod = true; // the anonymous crowd wears the simplified model
+    look.lod = true; // everyone starts in the simplified model; npcDetail re-dresses whoever is close (named people always, the crowd up to the tier's cap)
+    var anon = (sp.wander || sp.plaza) && !sp.named;
     var h = makeHumanoid(Object.assign({ detail: "lo" }, look)); var spot = null;
     if (sp.vendor) spot = { x: sp.vendor.x, z: sp.vendor.z, rot: sp.vendor.rot };
     else if (sp.at) spot = { x: sp.at.x + (rr() - 0.5) * 4, z: sp.at.z + (rr() - 0.5) * 4 };
     else if (sp.district) { var ds = s.spots.find(function (q) { return q.name === sp.district; }); if (ds) spot = { x: ds.x + (rr() - 0.5) * 6, z: ds.z + (rr() - 0.5) * 6 }; }
-    if (!spot) { var pl = s.plazas[0] || { x: s.center.x, z: s.center.z, r: 10 }; var a = rr() * Math.PI * 2; spot = { x: pl.x + Math.cos(a) * pl.r * (0.5 + rr() * 0.5), z: pl.z + Math.sin(a) * pl.r * (0.5 + rr() * 0.5) }; }
-    var npc = { crowd: !!look.lod, look: look, id: p.id + ":" + i, name: sp.name, title: sp.title, desc: sp.desc || "", named: !!sp.named, trainer: sp.trainer, role: sp.role || sp.title, home: p.id, h: h, x: spot.x, z: spot.z, y: 0, yaw: spot.rot != null ? spot.rot : rr() * 6.28, wander: !!sp.wander, goal: null, wait: rr() * 5, speed: 0, district: sp.district || "", label: null, guard: guard, s: s };
+    if (!spot) { // the crowd starts spread over every square (they all used to start in the first one, leaving the central square empty)
+      var pl = (sp.wander && s.plazas.length ? s.plazas[wi++ % s.plazas.length] : s.plazas[0]) || { x: s.center.x, z: s.center.z, r: 10 }; var a = rr() * Math.PI * 2; spot = { x: pl.x + Math.cos(a) * pl.r * (0.5 + rr() * 0.5), z: pl.z + Math.sin(a) * pl.r * (0.5 + rr() * 0.5) };
+      var clear = self.collide(spot.x, spot.z, 0.5, s); spot.x = clear.x; spot.z = clear.z; }
+    var npc = { crowd: !!anon, look: look, id: p.id + ":" + i, name: sp.name, title: sp.title, desc: sp.desc || "", named: !!sp.named, trainer: sp.trainer, role: sp.role || sp.title, home: p.id, h: h, x: spot.x, z: spot.z, y: 0, yaw: spot.rot != null ? spot.rot : rr() * 6.28, wander: !!sp.wander, goal: null, wait: rr() * 5, speed: 0, district: sp.district || "", label: null, guard: guard, s: s };
     h.root.position.set(npc.x, self.terrain.groundAt(npc.x, npc.z), npc.z); self.scene.add(h.root); self.npcs.push(npc);
     if (npc.named) { var lab = textSprite(npc.name, { size: 30, scale: 0.0068, color: "#f4e6c2" }); lab.position.y = h.height + 0.42; h.root.add(lab); npc.label = lab; var tl = textSprite(npc.title.length > 34 ? npc.title.slice(0, 33) + "…" : npc.title, { size: 24, scale: 0.0058, color: "#c9c2b0" }); tl.position.y = h.height + 0.2; h.root.add(tl); npc.label2 = tl; }
   });
@@ -333,16 +348,21 @@ Game.prototype.streamAssets = function (now) {
 // beyond 14 m leave a band where nothing changes, so a character at the edge does not flicker between the two; the quality
 // tier caps how many townsfolk wear the full model at once, and at most one character is re-dressed per frame.
 Game.prototype.npcDetail = function () {
-  if (!RIG.has("humanoid")) return; var lodReady = RIG.has("humanoid-lod"); var px = this.pos.x, pz = this.pos.z, cap = this.q.nearFull == null ? 4 : this.q.nearFull, full = 0, i, n;
-  for (i = 0; i < this.npcs.length; i++) { n = this.npcs[i]; if (n.crowd && n.h.glb && n.h.key !== "humanoid-lod") full++; }
-  if (!lodReady && full) RIG.want("humanoid-lod");
+  if (!RIG.has("humanoid")) return; var lodReady = RIG.has("humanoid-lod"); var px = this.pos.x, pz = this.pos.z, cap = this.q.nearFull == null ? 4 : this.q.nearFull, full = 0, any = 0, i, n;
+  for (i = 0; i < this.npcs.length; i++) { n = this.npcs[i]; if (n.h.glb && n.h.key !== "humanoid-lod") { any++; if (n.crowd) full++; } }
+  if (!lodReady && any) RIG.want("humanoid-lod");
   for (i = 0; i < this.npcs.length; i++) {
-    n = this.npcs[i]; if (!n.crowd || !n.h.glb || this.talking === n || n.noSwap) continue;
+    n = this.npcs[i]; if (!n.h.glb || this.talking === n || n.noSwap) continue;
     var d = Math.hypot(n.x - px, n.z - pz), isLod = n.h.key === "humanoid-lod", toLod = null;
-    if (isLod && d < 8 && full < cap) toLod = false; else if (!isLod && lodReady && (d > 14 || full > cap)) toLod = true;
+    // the anonymous crowd: full detail under 8 m while the tier's cap allows, back past 14 m. Named people and the keepers of doors and stalls:
+    // always full detail under 12 m (their faces are who they are), the simplified model past 20 m.
+    if (n.crowd) { if (isLod && d < 8 && full < cap) toLod = false; else if (!isLod && lodReady && (d > 14 || full > cap)) toLod = true; }
+    else if (isLod && d < 12) toLod = false; else if (!isLod && lodReady && d > 20) toLod = true;
     if (toLod === null) continue;
     var h2 = makeHumanoid(Object.assign({ detail: "lo" }, n.look, { lod: toLod })); if (!h2 || !h2.glb || (h2.key === "humanoid-lod") !== toLod) { n.noSwap = true; continue; }
-    this.scene.remove(n.h.root); h2.root.position.copy(n.h.root.position); h2.root.rotation.y = n.yaw; h2.root.visible = n.h.root.visible; this.scene.add(h2.root); n.h = h2; n._sh = undefined; n._acc = 0;
+    this.scene.remove(n.h.root); h2.root.position.copy(n.h.root.position); h2.root.rotation.y = n.yaw; h2.root.visible = n.h.root.visible; this.scene.add(h2.root);
+    if (n.label) { n.h.root.remove(n.label); h2.root.add(n.label); } if (n.label2) { n.h.root.remove(n.label2); h2.root.add(n.label2); } // name and title follow
+    n.h = h2; n._sh = undefined; n._acc = 0;
     return;
   }
 };
@@ -361,12 +381,33 @@ Game.prototype.charLod = function (root, x, y, z, d, dt, st) {
 // when frames run long and climbs back when there is headroom, and shadow maps re-rendered every Nth frame on lighter tiers.
 Game.prototype.pace = function (raw) {
   var q = this.q, r = this.renderer; if (!r) return;
+  this.wfT = (this.wfT || 0) + raw; if (raw > (this.wfCur || 0)) this.wfCur = raw; if (this.wfT > 10) { this.worstFrame = this.wfCur; this.wfCur = 0; this.wfT = 0; } // longest frame of the last ten seconds (diagnostics)
   var target = 1 / (q.fpsCap || 60); this.ft = this.ft == null ? raw : this.ft + (Math.min(raw, 0.25) - this.ft) * 0.05;
   this.scaleT = (this.scaleT || 0) + raw; if (this.scaleT < 1.5 || window.__fixedRes) return; this.scaleT = 0;
   var maxS = Math.min(window.devicePixelRatio || 1, q.pixelRatio), minS = q.minScale || 0.6, cur = this.renderScale || maxS, next = cur;
   if (this.ft > target * 1.25) next = Math.max(minS, cur - 0.1); else if (this.ft < target * 0.8) next = Math.min(maxS, cur + 0.05);
   if (Math.abs(next - cur) > 0.001) { this.renderScale = next; r.setPixelRatio(next); r.setSize(this.container.clientWidth, this.container.clientHeight); }
   else this.renderScale = cur;
+};
+// What a tester needs to report from a device nobody else can see (Settings > Diagnostics): frame time, render scale, the GPU's name, what the
+// renderer holds, the asset store's accounts and whether the models loaded. Plain [label, value] pairs; nothing here is sent anywhere.
+Game.prototype.diagnostics = function () {
+  var r = this.renderer, out = [], q = this.q || {}; function add(k, v) { out.push([k, String(v)]); }
+  var ft = this.ft || 0; add("Frame rate", ft ? Math.round(1 / ft) + " fps (" + (ft * 1000).toFixed(1) + " ms; cap " + (q.fpsCap || 60) + "; worst of last 10 s " + (this.worstFrame ? Math.round(this.worstFrame * 1000) + " ms" : "measuring") + ")" : "measuring");
+  var cv = r && r.domElement; add("Graphics", (q.name || "?") + " · render scale " + (this.renderScale || 1).toFixed(2) + " of " + Math.min(window.devicePixelRatio || 1, q.pixelRatio || 1).toFixed(2) + " · canvas " + (cv ? cv.width + "×" + cv.height : "?"));
+  add("Screen", window.innerWidth + "×" + window.innerHeight + " @" + (window.devicePixelRatio || 1) + "x" + (window.innerWidth > window.innerHeight ? " landscape" : " portrait"));
+  var gpu = "unknown"; try { var gl = r.getContext(); var ext = gl.getExtension("WEBGL_debug_renderer_info"); gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); gpu += " · max texture " + gl.getParameter(gl.MAX_TEXTURE_SIZE); } catch (e) { }
+  add("GPU", gpu); add("Engine", "three.js r" + (T().REVISION || "?") + (this.contextLost ? " · CONTEXT LOST NOW" : "") + " · context lost " + (this.ctxLostN || 0) + " time(s)");
+  if (r && r.info) add("Scene", r.info.render.calls + " draw calls · " + Math.round(r.info.render.triangles / 1000) + "k triangles · " + r.info.memory.textures + " textures · " + r.info.memory.geometries + " geometries");
+  var st = RIG.status(), hs = st.humanoid, crowd = this.npcs.filter(function (n) { return n.crowd; });
+  add("Characters", (RIG.classic() ? "Classic (procedural) by choice" : hs && hs.ok ? "Realistic model loaded" : hs && hs.error ? "Realistic model FAILED: " + hs.error + " (procedural bodies shown)" : "Realistic model not loaded yet") + " · " + this.npcs.length + " townsfolk (" + this.npcs.filter(function (n) { return n.h.glb && n.h.key !== "humanoid-lod"; }).length + " in full detail, " + crowd.length + " of them anonymous) · " + this.monsters.length + " creatures · " + this.allies.length + " companions");
+  var a = ASSETS.stats(), mb = function (b) { return (b / 1048576).toFixed(1); };
+  add("Assets", a.ready + " ready · " + a.loading + " loading · " + a.queued + " queued · " + a.failed + " failed · " + mb(a.bytesLoaded) + " MB downloaded in " + a.requested + " requests · " + a.retries + " retries");
+  add("Graphics memory", mb(a.gpuBytes) + " of " + mb(a.budget) + " MB budget (models and their textures) · " + a.evictions + " evictions");
+  ASSETS.list().forEach(function (e) { if (ASSETS.state(e.id) === "failed") add("Failed asset", e.id + ": " + (ASSETS.error(e.id) || "unknown")); });
+  try { var pm = performance.memory; if (pm) add("Script memory", mb(pm.usedJSHeapSize) + " of " + mb(pm.jsHeapSizeLimit) + " MB"); } catch (e) { }
+  add("Position", (this.pos.x / MILE).toFixed(2) + ", " + (-this.pos.z / MILE).toFixed(2) + " · " + Object.keys(this.settlements).length + " settlements loaded · terrain queue " + (this.terrain && this.terrain.queue ? this.terrain.queue.length : 0));
+  return out;
 };
 // Camera collision against the buildings of nearby settlements (exploration only: the tactical battle camera keeps its view), through a bounding volume hierarchy (three-mesh-bvh) built
 // for each settlement's merged shell, one at a time when the player comes within reach. The camera pulls in quickly when a
@@ -378,7 +419,17 @@ Game.prototype.camCollide = function (head, want, dt) {
   for (var id in this.settlements) { var s = this.settlements[id]; if (!s.solid || Math.hypot(s.center.x - px, s.center.z - pz) > s.radius + 40) continue;
     if (!s.bvh) { if (built || s.bvhFailed) continue; built = true; try { s.bvh = new (bvhLib().MeshBVH)(s.solid, { targetLeafSize: 12 }); } catch (e) { s.bvhFailed = true; console.error(e); } continue; }
     this._cray.origin.set(head.x, head.y + 0.2, head.z); this._cray.direction.copy(dir); var hit = s.bvh.raycastFirst(this._cray, THREE.DoubleSide); if (hit && hit.distance < free) free = hit.distance; }
-  var target = free < want ? Math.max(0.9, free - 0.35) : want; var cur = this.camColD == null ? want : this.camColD;
+  var target = free < want ? Math.max(0.9, free - 0.35) : want;
+  // One ray misses thin things beside the line of sight (a fountain column, a lantern post, an eave): keep a small clear sphere around the
+  // camera too, stepping it in until nothing of the shell is inside it.
+  if (!this._csph) this._csph = new THREE.Sphere(new THREE.Vector3(), 0.5);
+  var sx = Math.cos(this.camYaw) * 0.55, sz = -Math.sin(this.camYaw) * 0.55;
+  for (var step = 0; step < 10 && target > 0.9; step++) {
+    this._csph.center.set(head.x + dir.x * target + sx, head.y + dir.y * target, head.z + dir.z * target + sz); var blocked = false;
+    for (var id2 in this.settlements) { var s2 = this.settlements[id2]; if (s2.bvh && Math.hypot(s2.center.x - px, s2.center.z - pz) <= s2.radius + 40 && s2.bvh.intersectsSphere(this._csph)) { blocked = true; break; } }
+    if (!blocked) break; target = Math.max(0.9, target - 0.5);
+  }
+  var cur = this.camColD == null ? want : this.camColD;
   cur = target < cur ? target : cur + (target - cur) * (1 - Math.exp(-(dt || 0.016) * 4)); this.camColD = Math.min(cur, want); return this.camColD;
 };
 function lerpAngle(a, b, t) { var d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * Math.min(1, t); }
@@ -806,7 +857,7 @@ Game.prototype.doInteract = function () {
 };
 Game.prototype.npcCard = function (n) {
   var ns = this.v["npc-state"] || {}; var rec = null; Object.keys(ns).forEach(function (k) { var x = ns[k]; if (x && (x.name === n.name || k === R.slug(n.name))) rec = x; });
-  var url = ""; try { url = n.portrait || (n.portrait = (window.__eldoriaPortrait ? window.__eldoriaPortrait(n.h.look) : "")); } catch (e) { }
+  var url = ""; try { url = n.portrait || (n.portrait = (window.__eldoriaPortrait ? window.__eldoriaPortrait(Object.assign({}, n.h.look, { lod: false })) /* a portrait is a close-up: always the full model */ : "")); } catch (e) { }
   return { id: n.id, name: n.name, title: n.title, desc: n.desc, trainer: n.trainer, role: n.role, named: n.named, district: n.district, place: n.home, record: rec, portrait: url };
 };
 Game.prototype.startTalk = function (id) { var n = this.npcs.find(function (x) { return x.id === id; }); this.talking = n || null; if (n) { this.subOverride = n.district || this.subOverride; } };
@@ -926,7 +977,7 @@ Game.prototype.collide = function (x, z, rad, only) {
       if (c.box) { // oriented rectangle (a building's real footprint): push out along the axis of least penetration
         var cs = Math.cos(c.box.rot), sn = Math.sin(c.box.rot); var lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; var px = c.box.hw + rad - Math.abs(lx), pz = c.box.hd + rad - Math.abs(lz);
         if (px > 0 && pz > 0) { if (px < pz) lx += (lx >= 0 ? 1 : -1) * px; else lz += (lz >= 0 ? 1 : -1) * pz; x = c.x + lx * cs + lz * sn; z = c.z - lx * sn + lz * cs; }
-      } else if (d > 1e-4) { x = c.x + dx / d * m; z = c.z + dz / d * m; } }
+      } else { if (d <= 1e-4) { dx = 0; dz = 1; d = 1; } /* dead centre of a round obstacle (a new game starts on the plaza fountain): any way out will do */ x = c.x + dx / d * m; z = c.z + dz / d * m; } }
     for (var j = 0; j < s.segs.length; j++) { var g = s.segs[j]; var vx = g.x2 - g.x1, vz = g.z2 - g.z1, L2 = vx * vx + vz * vz; var t = Math.max(0, Math.min(1, ((x - g.x1) * vx + (z - g.z1) * vz) / L2)); var qx = g.x1 + vx * t, qz = g.z1 + vz * t; var dx = x - qx, dz = z - qz, d = Math.hypot(dx, dz), m = 1.4 + rad; if (d < m && d > 1e-4) { x = qx + dx / d * m; z = qz + dz / d * m; } }
   }
   return this.railClamp(x, z, rad);

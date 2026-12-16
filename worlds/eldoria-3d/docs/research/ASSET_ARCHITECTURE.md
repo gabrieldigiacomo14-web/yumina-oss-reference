@@ -125,10 +125,12 @@ Kinds: `character`, `creature`, `equipment`, `animations`, `environment`, `textu
   - Eight removal sites exist in game, combat and creator code; none of them needs a hook.
 - **Realm release:** a group no longer wanted for 90 s is released. Its unreferenced assets are evicted.
 - **Periodic trim:** the game also trims every 0.7 s, so assets that became idle are evicted even when nothing else loads or releases.
-- **Distance detail (crowd):**
-  - Anonymous townsfolk within 8 m wear the full model; beyond 14 m they wear the crowd model.
-  - The band between the two thresholds stops flicker.
-  - At most 2 / 4 / 6 townsfolk wear the full model at once, and at most one character is re-dressed per frame.
+- **Distance detail (characters):**
+  - Every townsperson starts in the crowd model. `npcDetail` re-dresses whoever is close, at most one character per frame.
+  - **Anonymous townsfolk:** the full model within 8 m, the crowd model beyond 14 m. At most 2 / 4 / 6 wear the full model at once.
+  - **Named people and the keepers of doors and stalls:** the full model within 12 m, the crowd model beyond 20 m. The crowd cap does not apply to them, and their name and title sprites move to the new body.
+  - The band between each pair of thresholds stops flicker.
+  - Dialogue portraits always use the full model.
 - **AI separation:**
   - No asset reference or byte is written to a variable, an entry or a first message.
   - `tools/build.mjs` fails the build if a real `@asset:<uuid>`, base64 or a `"b64"` key appears in entries, variables or first messages.
@@ -145,6 +147,24 @@ Kinds: `character`, `creature`, `equipment`, `animations`, `environment`, `textu
 
 The first version counted each texture *object* (280 MB for the humanoid). With the Low budget at 96 MB, that made the store evict the crowd model as soon as it arrived and fetch it again, three times in four seconds. Counting pictures by source, and the 15 s idle rule, fixed it. The scenario now asserts one fetch per asset.
 
+#### Frame cost at the Aurelia spawn (Low tier, harness)
+
+Measured after the real-player validation showed a Low-tier frame of 1.05 million triangles.
+
+| | Before | After |
+|---|---|---|
+| Triangles in a frame | 1,051,000 | 371,000 to 539,000 over 13 frames |
+| Draw calls | 348 | at most 273 |
+| Looking at open country from outside the walls | 936,000 | 443,000 |
+
+What changed (`src/terrain.tsx`, `src/game.tsx`):
+
+- **Forest batches are culled.** Each instanced batch (trees, rocks, grass, per chunk) computes its bounding sphere and has frustum culling on. They were never culled before.
+- **Distant chunks use simplified trees** (`TEMPLATES["<species>:far"]`): the same trees from the same seeds with coarser primitives, 81 triangles a tree on average against 286.
+- **Named people use distance detail** (section 2.2). Seven of them wore the 26,000-triangle model at any distance.
+
+The `perf` scenario checks all three and holds a per-tier triangle budget for a frame at the spawn.
+
 ### 2.4 Adding content
 
 1. Build the file (GLB through `tools/character` or another pipeline, or a PNG or JPEG texture). Keep it well under 32 MiB.
@@ -157,9 +177,5 @@ The first version counted each texture *object* (280 MB for the humanoid). With 
 
 - **No `environment`, `equipment` or `animations` content exists yet.** The kinds, groups and streaming are in place and tested with synthetic entries.
 - **Texture detail by distance** exists only through the character model swap: the crowd model has 256 px textures. Separate per-texture detail levels need texture content first (see KTX2 above).
-- **Not verified in Yumina's real player:**
-  - the on-demand mode;
-  - the store's behaviour against the real `fetchAsset` (latency, the parent's structured clone);
-  - memory on an iPhone.
-
-  The probe card verified `fetchAsset` and `parseGLB` themselves (Y1).
+- **Yumina's real player (16 December 2026):** the on-demand mode and the store ran against the real `fetchAsset`: the full humanoid loaded and dressed the player, with no failed asset. The crowd model's streaming was not seen there, because nobody stood near the spawn (fixed since). See [../YUMINA_VALIDATION.md](../YUMINA_VALIDATION.md).
+- **Not verified anywhere:** memory and frame rate on an iPhone. Settings → Diagnostics reports both from the device.

@@ -157,7 +157,7 @@ export function GameScreen(props) {
       case "guild": return <Win title="Adventurer's Guild" icon="Award" onClose={function () { setPanel(null); }}><div className="ePanelBody"><Guild v={v} /><Factions v={v} /></div></Win>;
       case "map": return <Win title="World Map" icon="Map" wide cls="eMapWin" onClose={function () { setPanel(null); }}><WorldMap v={v} snap={snap || {}} fog={gameRef.current ? gameRef.current.fog : null} fogVersion={snap ? snap.fogVersion : 0} onTravel={function (id) { var g = gameRef.current; if (!g) return; var r = g.travelTo(id); setPanel(null); if (r) sendToGM("I set out from " + r.from + " for " + r.to + " along the roads (about " + r.miles + " miles).", { npc: null }); }} /></Win>;
       case "chronicle": return <Win title="The Chronicle" icon="Feather" wide cls="eChronWin" onClose={function () { setPanel(null); }}><div className="eChron"><div className="eChronList"><MessageList /></div><Composer draft={draft} setDraft={setDraft} onSend={submitDraft} busy={api.isStreaming} placeholder="Tell the Game Master what you do…" /></div></Win>;
-      case "settings": return <Win title="Settings" icon="Settings" onClose={function () { setPanel(null); }}><div className="ePanelBody"><Settings api={api} q={qKey} setQ={function (q) { setQKey(q); try { api.storage && api.storage.set && api.storage.set("eldoria3d-quality", q); } catch (e) { } }} prefs={prefs} onPref={props.onAudioPref} send={sendToGM} close={function () { setPanel(null); }} /></div></Win>;
+      case "settings": return <Win title="Settings" icon="Settings" onClose={function () { setPanel(null); }}><div className="ePanelBody"><Settings api={api} q={qKey} setQ={function (q) { setQKey(q); try { api.storage && api.storage.set && api.storage.set("eldoria3d-quality", q); } catch (e) { } }} prefs={prefs} onPref={props.onAudioPref} send={sendToGM} game={function () { return gameRef.current; }} close={function () { setPanel(null); }} /></div></Win>;
       default: return null;
     }
   }
@@ -313,11 +313,24 @@ function ModelsSetting(p) {
   function pick(x) { setV(x); try { api.storage && api.storage.set && api.storage.set("eldoria3d-models", x); } catch (e) { } }
   return <section className="card"><div className="cardTitle"><b>Characters</b></div><div className="eSeg">{[["builtin", "Realistic"], ["classic", "Classic (lighter)"]].map(function (o) { return <button key={o[0]} className={v === o[0] ? "on" : ""} onClick={function () { pick(o[0]); }}>{o[1]}</button>; })}</div><p className="muted">Realistic uses rigged, textured models; Classic uses the lighter procedural bodies (older phones). Takes effect the next time the world loads.</p></section>;
 }
+// Settings > Diagnostics: the numbers a tester reads off a device (a physical iPhone above all) that nobody else can see. The text can be
+// selected by hand where the sandbox refuses the clipboard.
+function Diagnostics(p) {
+  var [open, setOpen] = React.useState(false); var [rows, setRows] = React.useState([]); var [copied, setCopied] = React.useState("");
+  React.useEffect(function () { if (!open) return; function tick() { try { var g = p.game && p.game(); setRows(g && g.diagnostics ? g.diagnostics() : []); } catch (e) { setRows([["Error", String(e && e.message || e)]]); } } tick(); var t = setInterval(tick, 1000); return function () { clearInterval(t); }; }, [open]);
+  var text = "Eldoria 3D diagnostics\n" + rows.map(function (r) { return r[0] + ": " + r[1]; }).join("\n") + "\nBrowser: " + (typeof navigator !== "undefined" ? navigator.userAgent : "?");
+  function copy() { var done = function (ok) { setCopied(ok ? "Copied" : "Select the text below and copy it"); }; try { navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); } catch (e) { done(false); } }
+  return <section className="card"><div className="cardTitle"><b>Diagnostics</b></div>
+    <div className="eBtnRow"><button className="eBtn small" onClick={function () { setOpen(!open); setCopied(""); }}><Icon n="Activity" s={14} /> {open ? "Hide" : "Show"} performance report</button>{open ? <button className="eBtn small" onClick={copy}><Icon n="Copy" s={14} /> Copy</button> : null}{copied ? <span className="muted">{copied}</span> : null}</div>
+    {open ? <div className="eDiag">{rows.map(function (r) { return <div key={r[0] + r[1].slice(0, 8)} className={/FAILED|LOST NOW|Failed asset/.test(r[0] + r[1]) ? "bad" : ""}><b>{r[0]}</b><span>{r[1]}</span></div>; })}<textarea readOnly value={text} rows={3} onFocus={function (e) { e.target.select(); }} /></div> : <p className="muted">Frame rate, render scale, graphics memory and whether the models loaded on this device. Nothing is sent anywhere.</p>}
+  </section>;
+}
 function Settings(p) {
   var api = p.api; var [ts, setTs] = React.useState(false);
   return <div className="screen">
     <section className="card"><div className="cardTitle"><b>Graphics</b></div><div className="eSeg">{Object.keys(QUALITY).map(function (k) { return <button key={k} className={p.q === k ? "on" : ""} onClick={function () { p.setQ(k); }}>{QUALITY[k].name}</button>; })}</div><p className="muted">Low suits phones and older laptops: 30 fps cap, no shadows, simpler surfaces, fewer townsfolk and less grass. Every tier lowers its render resolution while frames run long and restores it when there is headroom.</p></section>
     <ModelsSetting api={api} />
+    <Diagnostics game={p.game} />
     <section className="card"><div className="cardTitle"><b>Game Master</b></div><div className="eBtnRow">
       <button className="eBtn small" onClick={function () { api.sendMessage("[sync]"); p.close(); }}><Icon n="RefreshCw" s={14} /> Sync state</button>
       <button className="eBtn small" onClick={function () { api.sendMessage("[status]"); p.close(); }}><Icon n="Activity" s={14} /> Status</button>

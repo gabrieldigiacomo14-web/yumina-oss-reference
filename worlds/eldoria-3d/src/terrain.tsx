@@ -17,6 +17,11 @@ function templates() {
   ["oak", "darkoak", "elven", "pine", "palm", "palmish", "dead", "giant", "willow"].forEach(function (s) {
     var vars = []; for (var v = 0; v < 3; v++) { var B = new GeoBuilder(); addTree(B, 0, 0, 0, 1, s, rng(100 + v * 31 + s.length)); vars.push(B.build()); }
     TEMPLATES[s] = vars;
+    // The same three trees from coarser shapes, for chunks beyond the nearest ring (320 m and more away): a 20-face blob for an 80-face one,
+    // four-sided cones and trunks. Same seeds, so a tree keeps its outline when its chunk comes into full detail.
+    var swap = new Map([[prim("sphere1"), prim("sphereLo")], [prim("cone8"), prim("cone4")], [prim("cyl6"), prim("boxb")]]), far = [];
+    for (var v2 = 0; v2 < 3; v2++) { var FB = new GeoBuilder(); var add0 = FB.add; FB.add = function (g, m, c, f) { return add0.call(this, swap.get(g) || g, m, c, f); }; addTree(FB, 0, 0, 0, 1, s, rng(100 + v2 * 31 + s.length)); far.push(FB.build()); }
+    TEMPLATES[s + ":far"] = far;
   });
   var RB = new GeoBuilder(); addRock(RB, 0, 0, 0, 1, "#7a766e", rng(5)); TEMPLATES.rock = [RB.build()];
   var GB = new GeoBuilder(); for (var i = 0; i < 5; i++) { var a = i / 5 * Math.PI; GB.add(prim("plane"), M(0, 0.35, 0, 0, a, 0, 0.9, 0.7, 1), [0.9, 1, 0.8]); } TEMPLATES.grass = [GB.build()];
@@ -170,8 +175,12 @@ Terrain.prototype.decorate = function (chunk, lod) {
     else if (lod === 0 && r3 > 1 - veg.grass * 0.55 && hash2(gx, gz, 61) < (self.opts.veg == null ? 1 : self.opts.veg)) { for (var q = 0; q < 3; q++) { var gx2 = x + (hash2(gx, gz, 50 + q) - 0.5) * cell, gz2 = z + (hash2(gx, gz, 70 + q) - 0.5) * cell; grass.push([gx2, this.groundAtChunk(chunk, gx2, gz2), gz2, 0.8 + hash2(gx, gz, 90 + q) * 0.8, hash2(gx, gz, 99 + q) * 6.28]); } }
   }
   var m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), s4 = new THREE.Vector3(), colr = new THREE.Color();
-  function addInst(geo, list, mat, shadow) { if (!list.length) return; var im = new THREE.InstancedMesh(geo, mat, list.length); for (var i = 0; i < list.length; i++) { var it = list[i]; e4.set(0, it[4], 0); q4.setFromEuler(e4); v4.set(it[0], it[1], it[2]); s4.set(it[3], it[3], it[3]); m4.compose(v4, q4, s4); im.setMatrixAt(i, m4); var k = 0.85 + hash2(i, list.length, 3) * 0.3; colr.setRGB(k, k, k); im.setColorAt && im.setColorAt(i, colr); } im.instanceMatrix.needsUpdate = true; im.castShadow = shadow; im.receiveShadow = true; im.frustumCulled = false; chunk.group.add(im); }
-  for (var s in inst) { var lists = [[], [], []]; inst[s].forEach(function (it) { lists[it[5]].push(it); }); lists.forEach(function (l, vi) { addInst(TP[s][vi] || TP[s][0], l, TP.mat, lod === 0); }); }
+  function addInst(geo, list, mat, shadow) { if (!list.length) return; var im = new THREE.InstancedMesh(geo, mat, list.length); for (var i = 0; i < list.length; i++) { var it = list[i]; e4.set(0, it[4], 0); q4.setFromEuler(e4); v4.set(it[0], it[1], it[2]); s4.set(it[3], it[3], it[3]); m4.compose(v4, q4, s4); im.setMatrixAt(i, m4); var k = 0.85 + hash2(i, list.length, 3) * 0.3; colr.setRGB(k, k, k); im.setColorAt && im.setColorAt(i, colr); } im.instanceMatrix.needsUpdate = true; im.castShadow = shadow; im.receiveShadow = true;
+    // r180 culls an instanced mesh by the sphere around all its instances. Without it every tree of every loaded chunk was drawn each frame,
+    // also behind the camera: about 650,000 of the million triangles of a Low-tier frame in Aurelia City.
+    if (im.computeBoundingSphere) { im.computeBoundingSphere(); im.frustumCulled = true; } else im.frustumCulled = false;
+    chunk.group.add(im); }
+  for (var s in inst) { var lists = [[], [], []]; inst[s].forEach(function (it) { lists[it[5]].push(it); }); var set = lod === 0 ? TP[s] : TP[s + ":far"] || TP[s]; lists.forEach(function (l, vi) { addInst(set[vi] || set[0], l, TP.mat, lod === 0); }); }
   addInst(TP.rock[0], rocks, TP.mat, lod === 0);
   if (grass.length) addInst(TP.grass[0], grass, TP.grassMat, false);
   // rivers and roads

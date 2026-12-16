@@ -33,6 +33,7 @@ export function entry(id) { return entries[id] || null; }
 export function list(filter) { return Object.keys(entries).map(function (k) { return entries[k]; }).filter(filter || function () { return true; }); }
 export function decoder(kind, fn) { decoders[kind] = fn; }
 export function state(id) { var r = res[id]; return r ? r.state : entries[id] ? "idle" : "unknown"; }
+export function error(id) { var r = res[id]; return r && r.state === "failed" ? r.error : null; }
 export function get(id) { var r = res[id]; return r && r.state === "ready" ? (r.lastUsed = now(), r.value) : null; }
 addEntries(ASSET_MANIFEST.assets);
 

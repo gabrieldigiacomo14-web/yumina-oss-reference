@@ -28,6 +28,25 @@ AGENTS.md for Eldoria. The user's instructions in a session take precedence over
   that read the global `THREE` (pattern: `src/bvh.tsx` from `tools/gen_bvh.mjs`), each with its licence header and a
   generator script in `tools/`. glTF loading and meshopt decoding are Yumina's own (`kit().parseGLB`).
 
+## Development methodology
+
+- **[GAME_DEVELOPMENT_MANUAL.md](GAME_DEVELOPMENT_MANUAL.md) governs how work is done here** (added by the creator on
+  16 December 2026). Read its sections 2 to 4 and Appendix B before starting a milestone.
+- **[docs/MANUAL_AUDIT.md](docs/MANUAL_AUDIT.md) is the audit of this project against its 38 steps.** Update it when a gate
+  gains evidence or a decision is made. As of the audit, the Phase III and Phase IV gates are not passed: no playtest by a
+  person and nothing on a physical device is recorded, and the concept, pillars and first-release scope are not written down.
+- **The manual does not authorise scope by itself** (Appendix B). The creator decides identity, scope and approval
+  (section 4.4). Do not write a vision, pillars or scope and treat them as approved; offer drafts.
+- **Status words** are the manual's (section 3.4): Implemented, Integrated, Technically verified, Experience validated and
+  so on. "Technically verified" is the most an agent can claim alone.
+- **Evidence kinds** are kept apart in every report: Harness (headless Chromium with Yumina-like shims), Hosted Yumina
+  (`screenshot_ui` in Yumina's own player), Self-hosted Yumina (not set up), Device (a person on a physical iPhone).
+- **Milestone reports** follow section 4.3: objectives, what was implemented, decisions and reasons, files, tests, the
+  build, performance observations, unresolved problems, remaining acceptance criteria, next activities, and what needs
+  the creator's evaluation.
+- **Order of work** follows the audit's risk register: evaluation before more implementation (section 2.2). New systems
+  wait until gates III and IV have evidence, unless the creator asks for them.
+
 ## Yumina runtime facts (verified in source; details in docs/research)
 
 - **Compilation:**
@@ -69,6 +88,16 @@ AGENTS.md for Eldoria. The user's instructions in a session take precedence over
   the parent bridge and real devices. The Yumina connector's `screenshot_ui` runs a card in Yumina's real player (desktop
   Chromium or a 390×844 touch emulation, no GPU): use it as the acceptance check for runtime behaviour, on a draft card, never
   by writing to the published card. Nothing has been verified on a physical iPhone; say so in reports.
+- **Real-player validation and the iPhone checklist:** [docs/YUMINA_VALIDATION.md](docs/YUMINA_VALIDATION.md) records what ran
+  in Yumina's player, the faults found there, and the checks only a physical iPhone can make. Keep it current.
+  - `screenshot_ui` cannot do landscape phones, reloads, or anything that needs a GPU or minutes of play. "Begin Your Legend"
+    there sends a billed GM turn.
+  - Settings → Diagnostics (`Game.prototype.diagnostics`, `Diagnostics` in `src/hud.tsx`) is how a tester reports from a
+    device. Add a row there when a new subsystem can fail silently.
+- **Frame budget:** the `perf` scenario holds a triangle budget for a frame at the Aurelia spawn (Low: 400,000, or 650,000
+  on its heaviest frame). Instanced batches must have bounds and culling on; distant chunks use the `:far` tree templates;
+  every NPC starts in the crowd model and `npcDetail` promotes by distance. Do not add content that is drawn at any distance
+  without a detail level.
 
 ## Reference library
 

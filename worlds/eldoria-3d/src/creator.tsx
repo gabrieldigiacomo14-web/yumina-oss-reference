@@ -54,10 +54,15 @@ function Stage(container) {
   this.backdrop = null; this.setRealm("Aurelia");
   this.char = null; this.t = 0; var self = this;
   var drag = null; var el = r.domElement;
-  el.addEventListener("pointerdown", function (e) { drag = { x: e.clientX, y: e.clientY }; try { el.setPointerCapture(e.pointerId); } catch (_) { } });
-  el.addEventListener("pointermove", function (e) { if (!drag) return; self.yaw -= (e.clientX - drag.x) * 0.01; self.pitch = Math.max(-0.2, Math.min(0.6, self.pitch + (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; });
-  el.addEventListener("pointerup", function () { drag = null; }); el.addEventListener("pointercancel", function () { drag = null; });
-  el.addEventListener("wheel", function (e) { self.dist = Math.max(2.4, Math.min(11, self.dist * (e.deltaY > 0 ? 1.08 : 0.92))); e.preventDefault(); }, { passive: false });
+  // one finger (or the mouse) turns the character; two fingers pinch to zoom (phones have no wheel)
+  var pts = {}, pinch = 0; function zoomBy(k) { self.dist = Math.max(2.4, Math.min(11, self.dist * k)); }
+  el.addEventListener("pointerdown", function (e) { pts[e.pointerId] = { x: e.clientX, y: e.clientY }; drag = { x: e.clientX, y: e.clientY }; pinch = 0; try { el.setPointerCapture(e.pointerId); } catch (_) { } });
+  el.addEventListener("pointermove", function (e) {
+    if (pts[e.pointerId]) { pts[e.pointerId].x = e.clientX; pts[e.pointerId].y = e.clientY; }
+    var ids = Object.keys(pts); if (ids.length >= 2) { var d = Math.hypot(pts[ids[0]].x - pts[ids[1]].x, pts[ids[0]].y - pts[ids[1]].y); if (pinch > 0 && d > 0) zoomBy(pinch / d); pinch = d; drag = null; return; }
+    if (!drag) return; self.yaw -= (e.clientX - drag.x) * 0.01; self.pitch = Math.max(-0.2, Math.min(0.6, self.pitch + (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; });
+  function lift(e) { delete pts[e.pointerId]; drag = null; pinch = 0; } el.addEventListener("pointerup", lift); el.addEventListener("pointercancel", lift);
+  el.addEventListener("wheel", function (e) { zoomBy(e.deltaY > 0 ? 1.08 : 0.92); e.preventDefault(); }, { passive: false });
   this.onResize = function () { var w2 = container.clientWidth, h2 = container.clientHeight; if (!w2 || !h2) return; r.setSize(w2, h2); self.cam.aspect = w2 / h2; self.cam.updateProjectionMatrix(); };
   window.addEventListener("resize", this.onResize); this.ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(this.onResize) : null; if (this.ro) this.ro.observe(container);
   var last = performance.now(); var loop = function () { if (self.dead) return; self.raf = requestAnimationFrame(loop); var now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now; self.frame(dt); }; loop();
@@ -170,13 +175,14 @@ export function Creator(props) {
     else { Object.keys(V).forEach(function (k) { api.setVariable(k, V[k]); }); done(); }
   }
 
+  var coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
   var stepDefs = [[1, "Identity", "Define who you are"], [2, "Calling", "Choose your path"], [3, "Realm", "Where your story begins"]];
   var next = step === 1 ? "Next: Choose Your Calling" : step === 2 ? "Next: Choose Your Realm" : "Begin Your Legend";
   function Arrow(p2) { return <div className="eSel"><button onClick={function () { p2.on(-1); }} aria-label="Previous"><Icon n="ChevronLeft" s={18} /></button><span>{p2.label}</span><button onClick={function () { p2.on(1); }} aria-label="Next"><Icon n="ChevronRight" s={18} /></button>{p2.count ? <em>{p2.count}</em> : null}</div>; }
   return <div className={"eCreator step" + step}>
     <div className="eLogo"><b>ELDORIA</b><small>FROM F-RANK TO LEGEND</small></div>
     <div className="eSteps">{stepDefs.map(function (s) { return <button key={s[0]} className={"eStep" + (step === s[0] ? " on" : step > s[0] ? " done" : "")} onClick={function () { setStep(s[0]); }}><span className="eStepN">{s[0]}</span><span><b>{s[1]}</b><small>{s[2]}</small></span></button>; })}</div>
-    <div className="eStage" ref={stageEl}><div className="eStageHint"><Icon n="Rotate3d" s={14} /> Drag to rotate <i>|</i> Scroll to zoom</div></div>
+    <div className="eStage" ref={stageEl}><div className="eStageHint"><Icon n="Rotate3d" s={14} /> Drag to rotate <i>|</i> {coarse ? "Pinch" : "Scroll"} to zoom</div></div>
     <section className="ePanel eIdentity">
       <div className="ePanelHead"><Icon n="TreeDeciduous" s={22} /><h2>Identity</h2></div>
       <p className="eLede">Your story begins here. Shape the adventurer who will carve their name into Eldoria.</p>

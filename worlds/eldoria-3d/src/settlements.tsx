@@ -187,7 +187,7 @@ export function buildSettlement(p, surf) {
   var THREE = T(); var st = styleOf(p); var r = rng(hashStr(p.id));
   var cx = p.x * MILE, cz = -p.y * MILE, R = p.r * MILE; var baseY = surf(cx, cz);
   var B = new GeoBuilder(), W = new GeoBuilder(), P = new GeoBuilder();
-  var out = { colliders: [], doors: [], boards: [], vendors: [], spots: [], lamps: [], bridges: [], banners: [], smoke: [], plazas: [], segs: [], streets: [] };
+  var out = { colliders: [], doors: [], boards: [], vendors: [], plazaVendors: [], spots: [], lamps: [], bridges: [], banners: [], smoke: [], plazas: [], segs: [], streets: [] };
   function gy(x, z) { return surf(cx + x, cz + z); }
   function inRiver(x, z, pad) { var rv = riverAt((cx + x) / MILE, -(cz + z) / MILE); return rv && rv.d * MILE < rv.w * MILE * 1.6 + (pad || 0); }
   function inSea(x, z) { return landSD((cx + x) / MILE, -(cz + z) / MILE) < 0.05; }
@@ -256,7 +256,8 @@ export function buildSettlement(p, surf) {
     if (p.kind === "capital" || p.kind === "city") { // a ring of stalls around the plaza, clear of the statues, the board and the streets
       var rs = rng(hashStr(p.id + ":plaza-stalls")); var nS = p.kind === "capital" ? 7 : 4; for (var si = 0; si < nS; si++) { var sa = si / nS * Math.PI * 2 + 0.9, sr = plazaR * 0.7; var sx = Math.cos(sa) * sr, sz = Math.sin(sa) * sr;
         if (Math.hypot(sx - 14, sz + 6) < 5 || Math.hypot(sx + 14, sz + 6) < 5 || streets.some(function (s3) { return segDist(sx, sz, s3) < s3.w / 2 + 2.2; })) continue;
-        stall(B, cx + sx, gy(sx, sz), cz + sz, Math.atan2(-sx, -sz), rs); boxCollider(cx + sx, cz + sz, 4.2, 2.6, Math.atan2(-sx, -sz)); } }
+        stall(B, cx + sx, gy(sx, sz), cz + sz, Math.atan2(-sx, -sz), rs); boxCollider(cx + sx, cz + sz, 4.2, 2.6, Math.atan2(-sx, -sz));
+        out.plazaVendors.push({ x: cx + sx * (1 + 1.6 / sr), z: cz + sz * (1 + 1.6 / sr), rot: Math.atan2(-sx, -sz) }); /* the keeper stands behind the counter, facing the square */ } }
     var bA = r() * Math.PI * 2; out.boards.push({ x: cx + Math.cos(bA) * (plazaR * 0.6), z: cz + Math.sin(bA) * (plazaR * 0.6), y: gy(Math.cos(bA) * plazaR * 0.6, Math.sin(bA) * plazaR * 0.6), rot: -bA - Math.PI / 2, name: "Notice Board" });
     out.plazas.push({ x: cx, z: cz, r: plazaR });
     // lamps around the plaza
