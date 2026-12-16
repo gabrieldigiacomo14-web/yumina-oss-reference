@@ -2,7 +2,7 @@
 // The real-time layer. The 3D client owns moment-to-moment play (walking, fighting,
 // harvesting, discovering) and writes the results into the same variables the AI
 // Game Master reads. Conversation, trade, quests and anything social go to the GM.
-import { T, glowTex, textSprite, makeEnvironment } from "./three";
+import { T, glowTex, textSprite, makeEnvironment, LI } from "./three";
 import * as SURF from "./surfaces";
 import { bvhLib } from "./bvh";
 import { MILE, heightAt, landSD, describe, insidePlace, PLACES, PLACE_BY_ID, nearestPlace, biomeAt, realmAt, roadAt, riverAt, hash2, hashStr, rng, placesNear, districtsOf, wildNameAt, mapColor } from "./worldgen";
@@ -71,7 +71,7 @@ Game.prototype.start = function (v) {
   SURF.setSurfaceQuality(this.q.surface);
   var r = new THREE.WebGLRenderer({ antialias: this.q.aa, powerPreference: "high-performance" });
   r.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.q.pixelRatio)); r.setSize(this.container.clientWidth, this.container.clientHeight);
-  if (THREE.sRGBEncoding) r.outputEncoding = THREE.sRGBEncoding; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
   r.shadowMap.enabled = this.q.shadows; r.shadowMap.type = THREE.PCFSoftShadowMap;
   this.container.appendChild(r.domElement); r.domElement.style.display = "block"; r.domElement.style.touchAction = "none";
   this.renderer = r; this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(58, this.container.clientWidth / this.container.clientHeight, 0.2, this.q.far + 600);
@@ -89,6 +89,15 @@ Game.prototype.start = function (v) {
   this.onResize = function () { if (!self.renderer) return; var w = self.container.clientWidth, h = self.container.clientHeight; self.renderer.setSize(w, h); self.camera.aspect = w / h; self.camera.updateProjectionMatrix(); };
   window.addEventListener("resize", this.onResize);
   this.ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(this.onResize) : null; if (this.ro) this.ro.observe(this.container);
+  // iOS suspends or kills a backgrounded tab without warning: save what has changed since the last flush the moment the
+  // page is hidden (app switch, lock screen, tab close), instead of waiting for the 5-second cadence.
+  this.onHide = function (e) { if (self.disposed || (e && e.type === "visibilitychange" && document.visibilityState !== "hidden")) return; try { self.saveNow(); } catch (er) { } };
+  document.addEventListener("visibilitychange", this.onHide); window.addEventListener("pagehide", this.onHide);
+  // The GPU context can be lost under memory pressure (iOS especially). preventDefault lets the browser restore it; three.js
+  // re-uploads geometry and textures itself, and the image-based lighting and shadow maps are rebuilt here.
+  this.onCtxLost = function (e) { e.preventDefault(); self.contextLost = true; self.renderScale = Math.max(self.q.minScale || 0.6, (self.renderScale || 1) - 0.25); self.toast("Graphics memory ran low; recovering…", "info"); };
+  this.onCtxRestored = function () { self.contextLost = false; self.envT = 99; if (self.envRT) { try { self.envRT.dispose(); } catch (e) { } self.envRT = null; } self.renderer.shadowMap.needsUpdate = true; try { self.renderer.setPixelRatio(self.renderScale || 1); self.onResize(); } catch (e) { } };
+  r.domElement.addEventListener("webglcontextlost", this.onCtxLost, false); r.domElement.addEventListener("webglcontextrestored", this.onCtxRestored, false);
   var w3b = (v["world3d-state"] || {}).battle; if (w3b) { try { C.restore(this, w3b); } catch (e) { console.error(e); this.battle = null; this.inCombat = false; } }
   this.last = performance.now();
   var loop = function () { if (self.disposed) return; self.raf = requestAnimationFrame(loop); var now = performance.now(); if (self.q.fpsCap && now - self.last < 1000 / self.q.fpsCap - 4) return; var raw = (now - self.last) / 1000; self.pace(raw); var dt = Math.min(0.1, raw); self.last = now; self.wall = Math.min(1, raw); try { self.frame(dt); } catch (e) { if (!self.errShown) { self.errShown = true; console.error(e); self.bridge.toast && self.bridge.toast("3D error: " + e.message, "error"); } } };
@@ -162,6 +171,8 @@ Game.prototype.setVars = function (v) {
 Game.prototype.cur = function (id) { if (this.pendingAt[id] && performance.now() - this.pendingAt[id] < 8000 && this.lastSynced[id] !== undefined) return this.lastSynced[id]; return this.v[id]; };
 Game.prototype.remember = function (id, oldVal) { var now = performance.now(); var h = (this.echo[id] = (this.echo[id] || []).filter(function (e) { return now - e.t < 9000; })); h.push({ v: oldVal, t: now }); if (h.length > 40) h.shift(); };
 Game.prototype.write = function (id, value) { this.remember(id, this.lastSynced[id]); this.prevSynced[id] = this.lastSynced[id]; this.lastSynced[id] = value; this.pendingAt[id] = performance.now(); this.dirty[id] = value; if (this.v[id] !== value) { this.v = Object.assign({}, this.v); this.v[id] = value; } /* rules read this.v, so our own writes are visible at once */ };
+// Everything pending written to Yumina at once: clock, position and the 3D state (fog of war, battle) are forced.
+Game.prototype.saveNow = function () { this.writeClock(true); this.writePosition(true); this.write3d(); return this.flush(); };
 // Persist everything pending; resolves when the server confirmed (or immediately on old hosts).
 Game.prototype.flush = function () {
   var patch = this.dirty; this.dirty = {}; var keys = Object.keys(patch); this.lastFlush = performance.now(); if (!keys.length) return Promise.resolve();
@@ -318,7 +329,7 @@ Game.prototype.camCollide = function (head, want, dt) {
   var dir = this._cdir.set(Math.sin(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
   var free = want, built = false;
   for (var id in this.settlements) { var s = this.settlements[id]; if (!s.solid || Math.hypot(s.center.x - px, s.center.z - pz) > s.radius + 40) continue;
-    if (!s.bvh) { if (built || s.bvhFailed) continue; built = true; try { s.bvh = new (bvhLib().MeshBVH)(s.solid, { maxLeafTris: 12 }); } catch (e) { s.bvhFailed = true; console.error(e); } continue; }
+    if (!s.bvh) { if (built || s.bvhFailed) continue; built = true; try { s.bvh = new (bvhLib().MeshBVH)(s.solid, { targetLeafSize: 12 }); } catch (e) { s.bvhFailed = true; console.error(e); } continue; }
     this._cray.origin.set(head.x, head.y + 0.2, head.z); this._cray.direction.copy(dir); var hit = s.bvh.raycastFirst(this._cray, THREE.DoubleSide); if (hit && hit.distance < free) free = hit.distance; }
   var target = free < want ? Math.max(0.9, free - 0.35) : want; var cur = this.camColD == null ? want : this.camColD;
   cur = target < cur ? target : cur + (target - cur) * (1 - Math.exp(-(dt || 0.016) * 4)); this.camColD = Math.min(cur, want); return this.camColD;
@@ -659,7 +670,7 @@ Game.prototype.floater = function (m, text, color) {
 Game.prototype.floatAt = function (e, text, color) { this.floater(e && e.kind === "player" ? null : e, text, color); };
 Game.prototype.statusFloat = function (e, name, good) { if (!name) return; this.floatAt(e, name, good ? "#d8c8ff" : "#ffb0a0"); };
 Game.prototype.updateFloaters = function (dt) { var self = this; this.floaters = this.floaters.filter(function (f) { f.t += dt; f.s.position.y += dt * 1.4; f.s.material.opacity = Math.max(0, 1 - f.t / 1.3); if (f.t > 1.3) { self.scene.remove(f.s); f.s.material.map.dispose(); f.s.material.dispose(); return false; } return true; }); };
-Game.prototype.lightOrb = function () { var THREE = T(); if (this.orb) { this.orbUntil = this.time + 60; return; } var l = new THREE.PointLight(0xbfd8ff, 1.6, 26); var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xbfd8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.set(1.2, 1.2, 1); l.add(sp); this.scene.add(l); this.orb = l; this.orbUntil = this.time + 60; };
+Game.prototype.lightOrb = function () { var THREE = T(); if (this.orb) { this.orbUntil = this.time + 60; return; } var l = new THREE.PointLight(0xbfd8ff, LI(1.6), 26, 0); var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xbfd8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.set(1.2, 1.2, 1); l.add(sp); this.scene.add(l); this.orb = l; this.orbUntil = this.time + 60; };
 Game.prototype.pushLog = function (line, kind) { this.combatLog.push({ t: Date.now(), line: line, kind: kind || "info" }); if (this.combatLog.length > 30) this.combatLog.shift(); };
 Game.prototype.toast = function (msg, type) { this.bridge.toast && this.bridge.toast(msg, type || "info"); };
 
@@ -959,7 +970,7 @@ Game.prototype.frame = function (dt) {
   var now = performance.now(); if ((this.flushAt && now > this.flushAt) || now - this.lastFlush > 5000) { this.flushAt = 0; if (Object.keys(this.dirty).length) this.flush(); else this.lastFlush = now; }
   if (this.q.shadows) { this.shadowN = ((this.shadowN || 0) + 1) % (this.q.shadowEvery || 1); this.renderer.shadowMap.autoUpdate = false; if (!this.shadowN) this.renderer.shadowMap.needsUpdate = true; }
   this.camera.updateMatrixWorld(); if (this._fr) { this._pm.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse); this._fr.setFromProjectionMatrix(this._pm); this._frOk = true; }
-  this.renderer.render(this.scene, this.camera);
+  if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   // minimap + HUD snapshot
   if (this.minimap) this.drawMinimap();
   this.hudT += dt; if (this.hudT > 0.1) { this.hudT = 0; this.bridge.onHud && this.bridge.onHud(this.snapshot()); }
@@ -1024,5 +1035,7 @@ function makeTile(ti, ui, size) { var c = document.createElement("canvas"); var 
 Game.prototype.dispose = function () {
   this.disposed = true; cancelAnimationFrame(this.raf); try { this.fx && this.fx.dispose(); } catch (e) { } try { this.flush(); } catch (e) { }
   window.removeEventListener("keydown", this.onKeyDown); window.removeEventListener("keyup", this.onKeyUp); window.removeEventListener("resize", this.onResize); if (this.ro) this.ro.disconnect();
+  document.removeEventListener("visibilitychange", this.onHide); window.removeEventListener("pagehide", this.onHide);
+  if (this.renderer) { this.renderer.domElement.removeEventListener("webglcontextlost", this.onCtxLost); this.renderer.domElement.removeEventListener("webglcontextrestored", this.onCtxRestored); }
   if (this.renderer) { this.terrain.disposeAll(); for (var id in this.settlements) this.unloadSettlement(id); this.renderer.dispose(); this.renderer.forceContextLoss && this.renderer.forceContextLoss(); if (this.renderer.domElement.parentNode) this.renderer.domElement.parentNode.removeChild(this.renderer.domElement); }
 };

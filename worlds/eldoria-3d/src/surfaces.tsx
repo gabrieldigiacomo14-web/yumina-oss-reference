@@ -103,7 +103,7 @@ var VS_BODY = [
 
 // building materials: material class per vertex, roofs laid in horizontal courses whatever their orientation
 export function patchBuildings(mat, opts) {
-  opts = opts || {}; var tex = buildingTex(), lite = LITE; mat.extensions = mat.extensions || {}; mat.extensions.derivatives = true;
+  opts = opts || {}; var tex = buildingTex(), lite = LITE;
   mat.userData.tpMap = { value: tex };
   mat.onBeforeCompile = function (sh) {
     sh.uniforms.tpMap = mat.userData.tpMap;
@@ -138,7 +138,7 @@ export function patchBuildings(mat, opts) {
 
 // terrain: grass where the vertex color is green, rock on steep ground, sand/snow on pale ground, earth elsewhere
 export function patchTerrain(mat) {
-  var tex = terrainTex(), lite = LITE; mat.extensions = mat.extensions || {}; mat.extensions.derivatives = true; mat.map = null;
+  var tex = terrainTex(), lite = LITE; mat.map = null;
   mat.userData.tpMap = { value: tex };
   mat.onBeforeCompile = function (sh) {
     sh.uniforms.tpMap = mat.userData.tpMap;

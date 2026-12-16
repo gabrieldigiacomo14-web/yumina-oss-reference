@@ -7,8 +7,19 @@ import { buildComponent } from "@/lib/tsx/tsx-component-builder";
 
 declare const window: any;
 
+// Yumina's sandbox (packages/app/sandbox/compat-shims.ts shimFetch, connect-src 'none'): every fetch except /api/* is refused,
+// blob: and data: included. Installed once the harness has read its own files; tests that need the real fetch use __realFetch.
+const realFetch = window.fetch.bind(window);
+function shimFetch() {
+  window.__realFetch = realFetch;
+  window.fetch = (input: any) => { const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    return Promise.reject(new Error("Network requests to '" + String(url).slice(0, 80) + "' are not available in the sandbox. Use useYumina() SDK methods instead.")); };
+}
+
 async function main() {
   const world = await (await fetch("./eldoria-3d.json")).json();
+  const assets: Record<string, string> = await (await fetch("./assets.json")).json().catch(() => ({}));
+  shimFetch();
   const vars: Record<string, unknown> = {};
   for (const v of world.variables) vars[v.id] = JSON.parse(JSON.stringify(v.defaultValue));
   Object.assign(vars, window.__presetVars || {});
@@ -20,6 +31,7 @@ async function main() {
   window.__state = state;
   const emit = () => { if (persist) { try { localStorage.setItem("savedVars", JSON.stringify(state.vars)); } catch { /* quota */ } } listeners.forEach((f) => f()); };
   const store: Record<string, any> = (() => { try { return JSON.parse(localStorage.getItem("harnessStore") || "{}"); } catch { return {}; } })();
+  window.__storage = store; // what the card put in api.storage, for tests
   function useYumina() {
     const [, setN] = React.useState(0);
     React.useEffect(() => { const f = () => setN((n) => n + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
@@ -36,7 +48,12 @@ async function main() {
       clearPendingChoices() { state.pendingChoices = []; emit(); }, stopGeneration() { state.isStreaming = false; emit(); },
       showToast(m: string, t: string) { state.toasts.push([t, m]); console.log("TOAST", t, m); },
       playAudio(id: string) { state.audio.push(["play", id]); }, stopAudio(id: string) { state.audio.push(["stop", id]); }, setAudioVolume() {}, getAudioVolume() { return 1; },
-      storage: { async get(k: string) { return store[k] ?? null; }, async set(k: string, v: string) { store[k] = v; }, async remove(k: string) { delete store[k]; } },
+      // Yumina: the parent tab's localStorage, so values are stored with setItem (strings) and read back as strings
+      storage: { async get(k: string) { return k in store ? store[k] : null; }, async set(k: string, v: unknown) { store[k] = String(v); }, async remove(k: string) { delete store[k]; } },
+      // Yumina: "@asset:<uuid>" or a bare uuid -> { ok, bytes, contentType } | { ok: false, error }; here served from the harness's models/
+      async fetchAsset(ref: string) { const id = String(ref).replace(/^@asset:/, ""); const file = assets[id]; if (!file) return { ok: false, error: "http-404" };
+        const r = await realFetch("./models/" + file); if (!r.ok) return { ok: false, error: "http-" + r.status }; return { ok: true, bytes: await r.arrayBuffer(), contentType: "model/gltf-binary" }; },
+      resolveAssetUrl(ref: string) { const id = String(ref).replace(/^@asset:/, ""); return assets[id] ? "./models/" + assets[id] : ref; },
       renderMarkdown(t: string) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*([^*]+)\*/g, "<em>$1</em>").split(/\n\n+/).map((p) => "<p>" + p + "</p>").join(""); },
     };
   }

@@ -1,6 +1,6 @@
 // @ts-nocheck
 // The in-game screen: 3D view + HUD laid out like the reference art.
-import { loadThree } from "./three";
+import { loadEngine } from "./three";
 import { Game } from "./game";
 import { makeHumanoid, renderPortrait } from "./models";
 import { WorldMap, ensureBaseMap } from "./worldmap";
@@ -43,8 +43,8 @@ export function GameScreen(props) {
   var prefsRef = R.useRef(prefs); prefsRef.current = prefs;
 
   // which HUD blocks are open survives sessions (per viewer, phone and wide screens kept apart)
-  R.useEffect(function () { try { Promise.resolve(api.storage && api.storage.get && api.storage.get(hudKey())).then(function (h) { if (h && typeof h === "object") setHud(Object.assign(hudDefaults(), h)); }); } catch (e) { } var onR = function () { setVw(window.innerWidth * 10000 + window.innerHeight); }; window.addEventListener("resize", onR); return function () { window.removeEventListener("resize", onR); }; }, []);
-  function tog(k, val) { setHud(function (h) { var n = Object.assign({}, h); n[k] = val === undefined ? (h[k] ? 0 : 1) : val; try { api.storage && api.storage.set && api.storage.set(hudKey(), n); } catch (e) { } return n; }); }
+  R.useEffect(function () { try { Promise.resolve(api.storage && api.storage.get && api.storage.get(hudKey())).then(function (h) { /* api.storage keeps strings (Yumina: the parent tab's localStorage); older builds stored "[object Object]" */ if (typeof h === "string") { try { h = JSON.parse(h); } catch (e) { h = null; } } if (h && typeof h === "object") setHud(Object.assign(hudDefaults(), h)); }); } catch (e) { } var onR = function () { setVw(window.innerWidth * 10000 + window.innerHeight); }; window.addEventListener("resize", onR); return function () { window.removeEventListener("resize", onR); }; }, []);
+  function tog(k, val) { setHud(function (h) { var n = Object.assign({}, h); n[k] = val === undefined ? (h[k] ? 0 : 1) : val; try { api.storage && api.storage.set && api.storage.set(hudKey(), JSON.stringify(n)); } catch (e) { } return n; }); }
   var togRef = R.useRef(tog); togRef.current = tog;
   // quality preference survives sessions (per viewer)
   R.useEffect(function () { try { Promise.resolve(api.storage && api.storage.get && api.storage.get("eldoria3d-quality")).then(function (q) { if (q && QUALITY[q]) setQKey(q); }); } catch (e) { } }, []);
@@ -63,7 +63,7 @@ export function GameScreen(props) {
   // ---- boot the engine
   R.useEffect(function () {
     var alive = true; setStatus("Loading the 3D engine…");
-    loadThree().then(function () {
+    loadEngine().then(function () {
       if (!alive || !hostRef.current) return; setStatus("Raising the land of Eldoria…");
       setTimeout(function () {
         if (!alive) return;
@@ -109,7 +109,7 @@ export function GameScreen(props) {
   R.useEffect(function () { if (gameRef.current && miniRef.current) gameRef.current.minimap = miniRef.current; });
   // player portrait from the avatar
   var avatarKey = JSON.stringify([v["player-avatar"], v["starting-calling"], v["player-species"], v["player-gender"]]);
-  R.useEffect(function () { var t = setTimeout(function () { loadThree().then(function () { var look = Object.assign({}, v["player-avatar"] || {}, { calling: v["starting-calling"] || "Fighter", species: v["player-species"] || "Human", gender: v["player-gender"] }); setPortrait(renderPortrait(function () { return makeHumanoid(look); }, { w: 128, h: 128 })); }); }, 200); return function () { clearTimeout(t); }; }, [avatarKey]);
+  R.useEffect(function () { var t = setTimeout(function () { loadEngine().then(function () { var look = Object.assign({}, v["player-avatar"] || {}, { calling: v["starting-calling"] || "Fighter", species: v["player-species"] || "Human", gender: v["player-gender"] }); setPortrait(renderPortrait(function () { return makeHumanoid(look); }, { w: 128, h: 128 })); }); }, 200); return function () { clearTimeout(t); }; }, [avatarKey]);
 
   function closeDialog() { setDialog(function (d) { return Object.assign({}, d || {}, { open: false }); }); gameRef.current && gameRef.current.endTalk(); }
   function menuAct(kind, card) {

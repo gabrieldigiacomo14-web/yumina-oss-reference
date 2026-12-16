@@ -7,7 +7,9 @@ with `src/` or `tools/` (Eldoria). **[V]** verified in source, **[I]** inference
 
 ## Hard constraints every technique must pass
 
-1. **three r149 only** (UMD `window.THREE` from jsDelivr/unpkg). No incidental upgrade. Later releases are ESM-only, and
+1. **December 2026: Eldoria now runs on Yumina's built-in three r180** (`loadThree()`), not r149 from a CDN (see
+   INTEGRATION_CANDIDATES.md, milestone Y1). The r149 notes below remain accurate for what they compare; where a row says
+   "r149: no", check r180 (BatchedMesh, for instance, now exists). Original text: **three r149 only** (UMD `window.THREE` from jsDelivr/unpkg). No incidental upgrade. Later releases are ESM-only, and
    Yumina's bundler deletes every `import` (`yumina-oss-reference/packages/app/src/lib/tsx/tsx-bundler.ts` `compileFile`) [V].
    Vendor add-ons as TSX modules that read the global (pattern: `src/gltf-loader.tsx`, `src/bvh.tsx`).
 2. **No network, no Workers.** `connect-src 'none'` and a `fetch` shim reject everything except `/api/*`, including

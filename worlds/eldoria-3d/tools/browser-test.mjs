@@ -1,7 +1,7 @@
 // Browser tests for the tactical combat system. Runs the built world in headless Chromium (software GL) through
 // the repository's real component builder, with the renderer switched off so the simulation runs at full speed.
 //   node tools/browser-test.mjs <harnessDir> [scenario ...] [--shots <dir>]
-// Build the harness first (tools/test.sh <harnessDir> <three.min.js>) and install playwright-core.
+// Build the harness first (tools/test.sh <harnessDir> <three@0.180.0 package dir>) and install playwright-core.
 import http from "http"; import fs from "fs"; import path from "path"; import { fileURLToPath } from "url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { chromium } = await import(process.env.PW_CORE || "playwright-core"); /* PW_CORE: path to playwright-core/index.mjs when it is not installed next to the repo */
@@ -62,6 +62,27 @@ export const SCENARIOS = {
     const g = T.g(); T.noRender(); T.clear(); await T.sleep(500); const s0 = g.settlements["aurelia-city"];
     const L = s0.colliders.filter((c) => c.box && c.r > 3).map((c) => c.x.toFixed(2) + "," + c.z.toFixed(2)).sort(); let h = 0; for (const ch of L.join(";")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     T.check("Aurelia City's 187 buildings stand where they always have (footprint signature)", L.length === 187 && h === 3978757722, L.length + " " + h);
+  ` },
+  // Yumina runtime fidelity (milestone Y1): the engine is Yumina's built-in three.js, models come from the creator's asset
+  // library through fetchAsset with their textures (the harness refuses fetch(blob:) like Yumina's sandbox), api.storage
+  // holds strings, hiding the page saves at once, and a lost WebGL context is survived.
+  "yumina-runtime": { fx: () => fixture(), fn: `
+    const g = T.g(); const X = T.X(); T.clear(); g.inCombat = false; g.spawnMonsters = function () {}; await T.sleep(1500);
+    T.check("the 3D engine is Yumina's built-in three.js r180", window.THREE && window.THREE.REVISION === "180", window.THREE && window.THREE.REVISION);
+    let blocked = false; try { await fetch("blob:http://x/y"); } catch (e) { blocked = /not available in the sandbox/.test(e.message); }
+    T.check("the harness refuses fetch(blob:) like Yumina's sandbox", blocked);
+    const st = X.RIG.status(); T.check("the built-in humanoid loaded from the asset library (fetchAsset)", st.humanoid && st.humanoid.ok, JSON.stringify(st.humanoid || null).slice(0, 160));
+    let maps = 0, ready = 0; g.player.root.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => { if (m && m.map) { maps++; if (m.map.image && (m.map.image.complete || m.map.image.width)) ready++; } }); });
+    T.check("the player's GLB textures decoded despite the fetch block", maps > 0 && ready === maps, ready + "/" + maps);
+    const hudBtn = document.querySelector(".eMenuToggle"); if (hudBtn) hudBtn.click(); await T.sleep(300);
+    const keys = Object.keys(window.__storage).filter((k) => /hud/i.test(k));
+    T.check("HUD layout is saved to api.storage as a JSON string", keys.length > 0 && keys.every((k) => typeof window.__storage[k] === "string" && window.__storage[k][0] === "{"), JSON.stringify(keys.map((k) => [k, String(window.__storage[k]).slice(0, 40)])));
+    g.pos.x += 60; g.dirty = {}; const x0 = window.__state.vars["player-x"];
+    window.dispatchEvent(new Event("pagehide")); await T.sleep(250);
+    T.check("pagehide saves the position at once", window.__state.vars["player-x"] !== x0, x0 + " -> " + window.__state.vars["player-x"]);
+    const ext = g.renderer.getContext().getExtension("WEBGL_lose_context");
+    if (ext) { ext.loseContext(); await T.sleep(500); const lost = g.contextLost; ext.restoreContext(); await T.sleep(1500);
+      T.check("a lost WebGL context is caught and the game keeps running", lost === true && g.contextLost === false && !window.__renderError, lost + " " + g.contextLost); }
   ` },
   // camera collision: the third-person camera never ends up behind a wall (BVH over each settlement's building shell)
   camera: { fx: () => fixture(), fn: `
@@ -471,7 +492,7 @@ export const SCENARIOS = {
 // ---------------------------------------------------------------- the glTF/GLB character pipeline
 SCENARIOS.glb = { fx: () => fixture(), fn: `
     const g = T.g(); T.noRender(); T.clear(); const X = T.X(); const RIG = X.RIG; const THREE = window.THREE; const A = X.A;
-    const bytes = await (await fetch("models/eldoria-humanoid.glb")).arrayBuffer(); T.check("the exported GLB is a real binary glTF", new Uint32Array(bytes, 0, 1)[0] === 0x46546C67, bytes.byteLength);
+    const bytes = await (await window.__realFetch("models/eldoria-humanoid.glb")).arrayBuffer(); T.check("the exported GLB is a real binary glTF", new Uint32Array(bytes, 0, 1)[0] === 0x46546C67, bytes.byteLength);
     const st = await RIG.register("humanoid", bytes);
     T.check("rig: all 15 humanoid joints matched to bones", st.matched === 15 && st.missing.length === 0, JSON.stringify(st.missing));
     const need = ["idle", "walk", "run", "combat", "slash", "smash", "thrust", "punch", "bow", "cast", "staffCast", "castUp", "drink", "hit", "dodge", "block", "death", "cheer", "talk", "wave", "throw", "sit", "crossArms"];
@@ -519,7 +540,7 @@ SCENARIOS.glb = { fx: () => fixture(), fn: `
     const lite = X.M.makeHumanoid(Object.assign({}, look, { procedural: true })); T.check("look.procedural forces the procedural body", !lite.glb);
   ` };
 SCENARIOS["debug-glb"] = { fx: () => fixture(), fn: `
-    const g = T.g(); T.noRender(); const X = T.X(); const RIG = X.RIG; const THREE = window.THREE; const A = X.A; const bytes = await (await fetch("models/eldoria-humanoid.glb")).arrayBuffer(); await RIG.register("humanoid", bytes);
+    const g = T.g(); T.noRender(); const X = T.X(); const RIG = X.RIG; const THREE = window.THREE; const A = X.A; const bytes = await (await window.__realFetch("models/eldoria-humanoid.glb")).arrayBuffer(); await RIG.register("humanoid", bytes);
     const look = { calling: "Fighter", species: "Human", gender: "Male", skin: "#c98e64", hair: "#4a2e1d", hairStyle: "Short Crop", face: 2, build: "Athletic", armor: "light", weapon: "none", cape: null, main: "#5a4a3a", trim: "#8a8f96", cloth: "#6a5a40", detail: "lo" };
     const hg = X.M.makeHumanoid(look); const hp = X.M.makeHumanoid(Object.assign({}, look, { procedural: true })); [hg, hp].forEach((h, i) => { h.root.position.set(i * 2, 0, 0); g.scene.add(h.root); h.t = 0; });
     const wp = (h, j) => { h.root.updateMatrixWorld(true); const v = new THREE.Vector3(); (j === "rhand" ? h.RA.hand : j === "lhand" ? h.LA.hand : j === "head" ? h.head : h.hips).getWorldPosition(v); v.x -= h.root.position.x; return v; };
@@ -658,7 +679,7 @@ async function desktopFlow(ctx) {
   if (ctx.shots) await page.screenshot({ path: path.join(ctx.shots, ctx.name + ".png") });
 }
 // ---------------------------------------------------------------- runner
-const browser = await chromium.launch({ executablePath: process.env.CHROME || "/opt/pw-browsers/chromium-1194/chrome-linux/chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined /* Playwright's own Chromium unless CHROME names one */, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 let failed = 0, total = 0;
 for (const [name, sc] of Object.entries(SCENARIOS)) {
   if (only.length ? !only.includes(name) : sc.manual) continue;

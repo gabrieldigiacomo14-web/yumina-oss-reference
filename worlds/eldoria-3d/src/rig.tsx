@@ -3,7 +3,7 @@
 //
 //   assets       GLB bytes arrive from a world asset (api.fetchAsset, the only way binary data enters the
 //                sandbox), from the optional `world3d-models` manifest variable, or from base64. They are
-//                parsed with three.js's own GLTFLoader (vendored in gltf-loader.tsx) and cached as templates.
+//                parsed with Yumina's built-in GLTFLoader (loadThree().parseGLB) and cached as templates.
 //   rigs         bones are matched to the 15 joints the game animates by name (Mixamo, Blender "Rigify"/Unreal
 //                style, glTF-standard and this game's own export), so any humanoid skeleton works.
 //   animation    an AnimationMixer plays the asset's clips: speed-driven idle/walk/run blends, one-shot actions
@@ -14,9 +14,19 @@
 //                nodes named hair_*, beard_*, outfit_* act as appearance variants.
 //   materials    imported PBR materials are tinted from the character's look and upgraded (sheen, clearcoat).
 // Every entry point returns null / false on any problem so callers fall back to the procedural model.
-import { T } from "./three";
-import { makeGLTFLoader, cloneSkinned } from "./gltf-loader";
-import { getMeshoptDecoder } from "./meshopt-decoder";
+import { T, kit } from "./three";
+// A skinned scene copied with its own skeleton, bones re-bound to the copies (three.js SkeletonUtils.clone, MIT).
+function cloneSkinned(THREE, source) {
+  var srcOf = new Map(), copyOf = new Map(), copy = source.clone();
+  (function walk(a, b) { srcOf.set(b, a); copyOf.set(a, b); for (var i = 0; i < a.children.length; i++) walk(a.children[i], b.children[i]); })(source, copy);
+  copy.traverse(function (node) {
+    if (!node.isSkinnedMesh) return; var src = srcOf.get(node);
+    node.skeleton = src.skeleton.clone(); node.bindMatrix.copy(src.bindMatrix);
+    node.skeleton.bones = src.skeleton.bones.map(function (bone) { return copyOf.get(bone); });
+    node.bind(node.skeleton, node.bindMatrix);
+  });
+  return copy;
+}
 import { BUILTIN_MODELS } from "./builtin-models";
 
 var CLIP_TABLE = {};
@@ -84,8 +94,10 @@ export function register(key, bytes, opts) {
   return new Promise(function (resolve, reject) {
     try {
       var head4 = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength || 0)); var magic = String.fromCharCode.apply(null, head4); if (magic !== "glTF" && !(head4[0] === 0x7b)) { STATUS[key] = { ok: false, error: "not a glTF or GLB file" }; reject(new Error(key + ": not a glTF or GLB file")); return; }
-      var Loader = makeGLTFLoader(THREE); var loader = new Loader(); loader.setMeshoptDecoder(getMeshoptDecoder()); /* gltfpack-compressed assets (EXT_meshopt_compression) */
-      loader.parse(bytes, "", function (gltf) {
+      /* Yumina's model reader (loadThree().parseGLB): GLTFLoader with the meshopt decoder (gltfpack's EXT_meshopt_compression),
+         reading embedded pictures through <img>, which the sandbox allows (fetch(blob:) is refused) */
+      var K = kit(); if (!K || !K.parseGLB) { var why0 = "3D engine not loaded"; STATUS[key] = { ok: false, error: why0 }; reject(new Error(key + ": " + why0)); return; }
+      K.parseGLB(bytes).then(function (gltf) {
         try {
           var scene = gltf.scene || gltf.scenes[0]; var found = findBones(scene); var meta = Object.assign(metaOf(scene), opts.meta || {}); var clips = resolveClips(gltf.animations || []);
           var morphs = {}; scene.traverse(function (o) { if (o.morphTargetDictionary) Object.keys(o.morphTargetDictionary).forEach(function (m) { morphs[m] = 1; }); });
@@ -119,7 +131,7 @@ function loadSlots(api, manifest) {
 // The models to load: the built-in ones shipped with the world (unless the player chose the classic look), then the
 // world3d-models variable, whose entries replace a slot (null or {disabled:true} removes it).
 export function manifestFor(variables, prefs) {
-  var m = {}; if (!(prefs && prefs.classic)) Object.keys(BUILTIN_MODELS).forEach(function (k) { m[k] = { b64: BUILTIN_MODELS[k], builtin: true }; });
+  var m = {}; if (!(prefs && prefs.classic)) Object.keys(BUILTIN_MODELS).forEach(function (k) { var b = BUILTIN_MODELS[k]; m[k] = typeof b === "string" ? { b64: b, builtin: true } : Object.assign({ builtin: true }, b); });
   var v = variables && variables["world3d-models"]; if (v && typeof v === "object") Object.keys(v).forEach(function (k) { if (v[k] === null || (v[k] && v[k].disabled)) delete m[k]; else m[k] = v[k]; });
   return m;
 }

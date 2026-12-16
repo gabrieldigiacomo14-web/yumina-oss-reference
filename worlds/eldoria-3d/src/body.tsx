@@ -137,7 +137,7 @@ function faceTexture(look, P) {
   // stubble / beard shadow
   if (!P.female && (look.beard || P.species === "Dwarf" || (look.face || 0) % 3 === 1)) { x.fillStyle = "rgba(30,20,15,0.22)"; x.beginPath(); x.ellipse(cx, my + 8, 46, 30, 0, 0, Math.PI); x.fill(); x.beginPath(); x.ellipse(cx, my - 6, 22, 6, 0, 0, 7); x.fill(); }
   if (P.species === "Orc-Blooded") { x.fillStyle = "rgba(40,60,20,0.25)"; x.fillRect(0, 0, 512, 256); }
-  var t = new THREE.CanvasTexture(c); if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; FACE_TEX[kk] = t; return t;
+  var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; FACE_TEX[kk] = t; return t;
 }
 var HEAD_GEO = {};
 function headGeo(P, face) {

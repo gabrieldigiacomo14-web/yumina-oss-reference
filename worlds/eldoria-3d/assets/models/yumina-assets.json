@@ -1,0 +1,4 @@
+{
+  "humanoid": { "file": "eldoria-human.glb", "asset": "9a7fc7a0-7082-8dfd-9d60-a6e497a42d4d", "bytes": 2043380, "sha256": "3091639c948a1308e110811f72cdc3ad5a916dc758182649c778472ea6998956", "uploaded": "2026-12-16", "account": "the creator's Yumina library (yumina.io)" },
+  "humanoid-lod": { "file": "eldoria-human-lod.glb", "asset": "e270afeb-7fca-8f66-b084-7c4100ec432a", "bytes": 818944, "sha256": "7020deaf67bbad30d7bc1d745c98ad8f50b4d4191e568d40e7e0ab46758713d0", "uploaded": "2026-12-16", "account": "the creator's Yumina library (yumina.io)" }
+}

@@ -46,3 +46,12 @@ fs.writeFileSync(outFile, JSON.stringify(world));
 const kb = n => (n / 1024).toFixed(0) + " KB";
 console.log("bundle", kb(res.code.length), "| source", kb(Object.values(files).join("").length), "| world", kb(fs.statSync(outFile).size));
 console.log("validator warnings:", warnings.length); for (const w of warnings.slice(0, 15)) console.log(" -", w.type || w.code || "", w.message || JSON.stringify(w));
+// Yumina's limits (packages/shared/src/constants/limits.ts, packages/app/src/stores/editor.ts): a world save is capped at
+// 10 MiB including rootComponent.compiled (above it the compiled bundle is dropped and every play recompiles in the
+// browser), and any "data:<type>/" text in the sources stops the editor stamping the compiled bundle at all.
+const SAVE_LIMIT = 10 * 1024 * 1024, BUDGET = 9 * 1024 * 1024, worldBytes = fs.statSync(outFile).size;
+const dataUris = Object.entries(files).filter(([, src]) => /data:[a-z]+\//i.test(src)).map(([f]) => f);
+console.log("size budget:", (worldBytes / 1048576).toFixed(2), "MiB of", (BUDGET / 1048576).toFixed(0), "MiB budget (save limit", (SAVE_LIMIT / 1048576).toFixed(0) + " MiB)");
+if (dataUris.length) { console.error("ERROR: data: text in " + dataUris.join(", ") + " stops Yumina from precompiling the world (build such strings by concatenation)"); process.exitCode = 1; }
+if (worldBytes > SAVE_LIMIT) { console.error("ERROR: the world is over Yumina's 10 MiB save limit"); process.exitCode = 1; }
+else if (worldBytes > BUDGET) console.warn("warning: the world is within 1 MiB of Yumina's save limit");

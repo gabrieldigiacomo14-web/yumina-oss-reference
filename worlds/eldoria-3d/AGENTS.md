@@ -19,8 +19,11 @@ AGENTS.md for Eldoria. The user's instructions in a session take precedence over
 - **Determinism.** World generation must stay a pure function of canonical coordinates (`src/worldgen.tsx`).
   - Decoration must use its own seeded streams (`rng(hashStr(id + ":purpose"))`), never extra draws from a layout stream.
   - The `layout` browser scenario pins Aurelia City's 187 building footprints, and `tools/world-test.mjs` guards roads, bridges and spawns.
-- **three.js is pinned to r149** (UMD from jsDelivr/unpkg, `src/three.tsx`). Do not upgrade it as an incidental change;
-  an upgrade is its own milestone (see `docs/research/INTEGRATION_CANDIDATES.md`).
+- **three.js is Yumina's built-in r180** (`loadThree()`, injected into the card's scope like `useYumina`; `src/three.tsx`
+  `loadEngine()`). Never load three from a CDN or paste it into the card: Yumina's 3D guide forbids it, and Yumina's own
+  player tooling could not start the card while it did (December 2026). Moving off r149 was a deliberate milestone (Y1): every
+  light intensity goes through `LI()` (r149's legacy lighting multiplied by π), colour textures use `colorSpace`, point lights
+  use `decay: 0`. Do not upgrade or downgrade three yourself; Yumina decides the version.
 - Do not add an external engine as a dependency. Vendor small, compatible, permissively licensed modules as TSX files
   that read the global `THREE` (patterns: `src/gltf-loader.tsx`, `src/bvh.tsx`, `src/meshopt-decoder.tsx`), each with its
   licence header and a generator script in `tools/`.
@@ -38,28 +41,38 @@ AGENTS.md for Eldoria. The user's instructions in a session take precedence over
   - `window.fetch` is shimmed: anything except `/api/*` rejects, including `blob:` and `data:`. Use
     `GLTFLoader.parse(bytes)` and `TextureLoader`, never `ImageBitmapLoader`, `FileLoader` or `fetch`.
 - **Assets:** binary data arrives only base64-embedded, or through `api.fetchAsset("@asset:<uuid>")` (ArrayBuffer, 32 MiB,
-  30 s). World export does not carry uploaded assets.
+  30 s). World export does not carry uploaded assets. The character GLBs live in the creator's Yumina library
+  (`assets/models/yumina-assets.json`: asset ids, sizes, sha256); `tools/gen_builtin_models.mjs` writes references to them, and
+  embeds base64 instead for a slot whose file changed since upload (re-upload with the Yumina connector's `upload_media`, then
+  update the registry) or with `--embed` for another Yumina instance. Parse models with the kit's `parseGLB` (`kit()` in
+  `src/three.tsx`): it reads embedded pictures through `<img>`, because the sandbox refuses `fetch(blob:)`.
 - **Size:**
   - World saves are capped at **10 MiB** including `rootComponent.compiled`. Above it, `compiled` is dropped and every play recompiles in the browser.
   - Any `data:xxx/` text in the sources also stops precompile stamping.
-  - Base64 counts twice (source and compiled). Keep a budget (≤ 9 MiB).
+  - Base64 counts twice (source and compiled). `tools/build.mjs` reports the size against a 9 MiB budget and fails over 10 MiB
+    or when any `data:<type>/` text is in the sources. The world was 2.61 MiB after milestone Y1.
 - **Storage:**
   - `api.storage` is the parent tab's localStorage, strings only and device-local. Always `JSON.stringify` objects.
   - Variables persist on the server per session. Only ids declared in `world.variables` survive.
   - Each write PATCHes the whole variable map. Batch writes and keep blobs compact with `aiAccess: "none"`.
-- **Testing:** the headless harness (`tools/build-harness-page.mjs`) does not reproduce the Yumina shims or CSP. Passing
-  there is not passing inside Yumina, and nothing has been verified on an iPhone inside Yumina yet. Say so in reports.
+- **Testing:** the harness (`tools/build-harness-page.mjs <out> <three@0.180.0 package dir>`) now imitates Yumina's sandbox:
+  `loadThree()` built like Yumina's kit, a fetch shim that refuses everything but `/api/` (blob: and data: included),
+  string-only `api.storage`, and `fetchAsset` served from `assets/models`. It still lacks the real CSP, the opaque-origin iframe,
+  the parent bridge and real devices. The Yumina connector's `screenshot_ui` runs a card in Yumina's real player (desktop
+  Chromium or a 390×844 touch emulation, no GPU): use it as the acceptance check for runtime behaviour, on a draft card, never
+  by writing to the published card. Nothing has been verified on a physical iPhone; say so in reports.
 
 ## Reference library
 
 - 18 reference repositories (the user's forks and private repositories) live outside this repository at
-  `/workspace/eldoria-references/`, with the exact versions Eldoria runs in `_pinned/` (three r149, three-mesh-bvh 0.5.24).
+  `/workspace/eldoria-references/`, with library versions in `_pinned/` (three r149, three-mesh-bvh 0.5.24: what Eldoria ran before milestone Y1; it now runs
+  Yumina's three r180 and three-mesh-bvh 0.9.15).
 - Recreate them in a new container with `tools/setup-references.sh`. Private repositories must be attached to the session
   first.
 - Read before relying on them:
   - [docs/research/REFERENCE_REPOSITORIES.md](docs/research/REFERENCE_REPOSITORIES.md): index, paths, commits and where to look first.
   - [docs/research/REFERENCE_REPOSITORY_AUDIT.md](docs/research/REFERENCE_REPOSITORY_AUDIT.md): per-repository findings with file and line citations.
-  - [docs/research/GRAPHICS_TECHNIQUES.md](docs/research/GRAPHICS_TECHNIQUES.md): techniques against r149, Yumina and iPhone constraints.
+  - [docs/research/GRAPHICS_TECHNIQUES.md](docs/research/GRAPHICS_TECHNIQUES.md): techniques against Yumina, three.js and iPhone constraints (written for r149; see its December note).
   - [docs/research/INTEGRATION_CANDIDATES.md](docs/research/INTEGRATION_CANDIDATES.md): ranked next steps (P0 production fixes first) and rejected options.
 - **Cloning is not permission to copy.**
   - No GPL or AGPL code enters Eldoria without a deliberate licence review and the user's approval. That covers MakeHuman
@@ -82,6 +95,8 @@ AGENTS.md for Eldoria. The user's instructions in a session take precedence over
   - Do not run heavy CPU jobs (Blender builds, screenshot renders) during the full browser suite: timing-sensitive scenarios fail under contention.
 - **Character assets:**
   - Rebuild with `tools/character/build.sh` (Blender `bpy`, gltfpack), then `node tools/gen_builtin_models.mjs`.
-  - Keep `gltfpack -ce ext`: r149 cannot load `KHR_meshopt_compression`.
+  - Keep `gltfpack -ce ext`: Yumina's r180 GLTFLoader reads `EXT_meshopt_compression` only, not `KHR_meshopt_compression`.
+  - After rebuilding a GLB, upload it to the creator's library and update `assets/models/yumina-assets.json`; until then the
+    generator embeds it as base64 (and the world grows by about 2.7 MB per model).
 - **Reporting:** distinguish implemented, tested in headless Chromium, tested inside Yumina, and needing external assets. Do not
   present procedural placeholders as finished realistic art.

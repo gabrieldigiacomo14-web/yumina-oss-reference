@@ -2,7 +2,7 @@
 // Characters and creatures. Every humanoid is a small rig of pivot groups so the
 // same builder serves the creator preview, the player, companions, townsfolk and
 // humanoid monsters. Creatures are archetypes chosen from bestiary names.
-import { T, hex, glowTex } from "./three";
+import { T, hex, glowTex, LI } from "./three";
 import { hashStr, rng } from "./worldgen";
 import { buildBody } from "./body";
 import { animateHumanoid, playAction } from "./anim";
@@ -242,10 +242,10 @@ var portraitRenderer = null;
 export function renderPortrait(build, opts) {
   var THREE = T(); opts = opts || {}; var w = opts.w || 128, h = opts.h || 128;
   try {
-    if (!portraitRenderer) { portraitRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); if (THREE.sRGBEncoding) portraitRenderer.outputEncoding = THREE.sRGBEncoding; }
+    if (!portraitRenderer) { portraitRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); }
     portraitRenderer.setPixelRatio(1); portraitRenderer.setSize(w, h, false);
     var scene = new THREE.Scene(); var cam = new THREE.PerspectiveCamera(opts.fov || 26, w / h, 0.1, 50);
-    scene.add(new THREE.HemisphereLight(0xc8d8ff, 0x302820, 0.9)); var key = new THREE.DirectionalLight(0xfff0dc, 1.4); key.position.set(2, 3, 4); scene.add(key); var rim = new THREE.DirectionalLight(0x8ab0ff, 0.9); rim.position.set(-3, 2, -3); scene.add(rim);
+    scene.add(new THREE.HemisphereLight(0xc8d8ff, 0x302820, LI(0.9))); var key = new THREE.DirectionalLight(0xfff0dc, LI(1.4)); key.position.set(2, 3, 4); scene.add(key); var rim = new THREE.DirectionalLight(0x8ab0ff, LI(0.9)); rim.position.set(-3, 2, -3); scene.add(rim);
     var made = build(); scene.add(made.root);
     if (made.rig && made.head) { animateHumanoid(made, 0.01, { speed: 0 }); made.root.updateMatrixWorld(true); }
     var target = new THREE.Vector3(); var ht = made.height || 1.8;

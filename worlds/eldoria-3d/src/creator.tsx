@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Three-step character creator (Identity · Calling · Realm) with a live 3D preview.
 // Writes exactly the state the original creator wrote, plus the 3D avatar.
-import { T, GeoBuilder, prim, M, hex, runeCircleTex, bannerTex, glowTex, makeEnvironment } from "./three";
+import { T, GeoBuilder, prim, M, hex, runeCircleTex, bannerTex, glowTex, makeEnvironment, LI } from "./three";
 import { animateHumanoid, playAction } from "./anim";
 import { makeHumanoid, renderPortrait, SKIN_TONES, HAIR_COLORS, HAIR_STYLES, BUILDS, FACE_COUNT, CALLING_LOOK } from "./models";
 import { buildSettlement } from "./settlements";
@@ -28,13 +28,13 @@ export function describeLook(f) {
 // ------------------------------------------------------------------ 3D stage (courtyard, dais, castle)
 function Stage(container) {
   var THREE = T(); this.container = container; var w = container.clientWidth || 600, h = container.clientHeight || 600;
-  var r = new THREE.WebGLRenderer({ antialias: true, alpha: false }); r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); r.setSize(w, h); if (THREE.sRGBEncoding) r.outputEncoding = THREE.sRGBEncoding; r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+  var r = new THREE.WebGLRenderer({ antialias: true, alpha: false }); r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); r.setSize(w, h); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(r.domElement); r.domElement.style.display = "block"; r.domElement.style.touchAction = "none";
   this.r = r; var scene = this.scene = new THREE.Scene(); scene.background = new THREE.Color(0x7d93aa); scene.fog = new THREE.Fog(0x8fa2b6, 120, 900); r.toneMappingExposure = 0.85;
   this.cam = new THREE.PerspectiveCamera(34, w / h, 0.1, 1200); this.yaw = 0.25; this.dist = 7.4; this.pitch = 0.08;
-  scene.add(new THREE.HemisphereLight(0xb8cce8, 0x2a241c, 0.12)); try { scene.environment = makeEnvironment(r, 0x2c3e58, 0x6a7686, 0x262018).texture; } catch (e) { }
-  var sun = new THREE.DirectionalLight(0xffe6c4, 1.0); sun.position.set(-9, 12, 9); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); var sc = sun.shadow.camera; sc.left = -8; sc.right = 8; sc.top = 8; sc.bottom = -8; scene.add(sun);
-  var rim = new THREE.DirectionalLight(0x9ab8ff, 0.55); rim.position.set(6, 6, -8); scene.add(rim);
+  scene.add(new THREE.HemisphereLight(0xb8cce8, 0x2a241c, LI(0.12))); try { scene.environment = makeEnvironment(r, 0x2c3e58, 0x6a7686, 0x262018).texture; } catch (e) { }
+  var sun = new THREE.DirectionalLight(0xffe6c4, LI(1.0)); sun.position.set(-9, 12, 9); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); var sc = sun.shadow.camera; sc.left = -8; sc.right = 8; sc.top = 8; sc.bottom = -8; scene.add(sun);
+  var rim = new THREE.DirectionalLight(0x9ab8ff, LI(0.55)); rim.position.set(6, 6, -8); scene.add(rim);
   // dais
   var dais = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.7, 0.5, 48), [new THREE.MeshStandardMaterial({ color: 0x4a4846, roughness: 0.9 }), new THREE.MeshStandardMaterial({ map: runeCircleTex(), roughness: 0.75 }), new THREE.MeshStandardMaterial({ color: 0x3a3836 })]);
   dais.position.y = -0.25; dais.receiveShadow = true; scene.add(dais);
@@ -44,7 +44,7 @@ function Stage(container) {
   [[-5.5, -2.5], [5.5, -2.5], [-7, -7], [7, -7]].forEach(function (p, i) { B.add(prim("cyl16"), M(p[0], -0.5, p[1], 0, 0, 0, 1.6, 9, 1.6), stone, true); B.add(prim("boxb"), M(p[0], 8.5, p[1], 0, 0, 0, 2.2, 0.8, 2.2), stone); });
   var bm = new THREE.Mesh(B.build(), new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 })); bm.castShadow = true; bm.receiveShadow = true; scene.add(bm);
   this.fires = [];
-  [[-3.6, 1.6], [3.6, 1.6]].forEach(function (p) { var bz = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.3, 1.2, 12), new THREE.MeshStandardMaterial({ color: 0x2a2622, metalness: 0.6, roughness: 0.4 })); bz.position.set(p[0], 0.1, p[1]); scene.add(bz); var fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xff9a40, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); fl.position.set(p[0], 1.0, p[1]); fl.scale.set(1.6, 2.2, 1); scene.add(fl); var pl = new THREE.PointLight(0xff9040, 1.0, 8); pl.position.set(p[0], 1.4, p[1]); scene.add(pl); this.fires.push({ s: fl, l: pl }); }, this);
+  [[-3.6, 1.6], [3.6, 1.6]].forEach(function (p) { var bz = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.3, 1.2, 12), new THREE.MeshStandardMaterial({ color: 0x2a2622, metalness: 0.6, roughness: 0.4 })); bz.position.set(p[0], 0.1, p[1]); scene.add(bz); var fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xff9a40, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); fl.position.set(p[0], 1.0, p[1]); fl.scale.set(1.6, 2.2, 1); scene.add(fl); var pl = new THREE.PointLight(0xff9040, LI(1.0), 8, 0); pl.position.set(p[0], 1.4, p[1]); scene.add(pl); this.fires.push({ s: fl, l: pl }); }, this);
   this.bannerMat = new THREE.MeshStandardMaterial({ map: bannerTex("Aurelia"), side: THREE.DoubleSide, transparent: true, alphaTest: 0.1 });
   [[-5.5, -1.6], [5.5, -1.6]].forEach(function (p) { var b = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 3.2), this.bannerMat); b.position.set(p[0], 5.4, p[1]); scene.add(b); }, this);
   // mountains
@@ -77,7 +77,7 @@ Stage.prototype.setLook = function (look) {
 };
 Stage.prototype.frame = function (dt) {
   this.t += dt; if (this.char) animateHumanoid(this.char, dt, { speed: 0 });
-  this.fires.forEach(function (f, i) { var k = 1 + Math.sin(this.t * 13 + i * 2) * 0.08 + Math.sin(this.t * 7.3 + i) * 0.06; f.s.scale.set(1.5 * k, 2.1 * k, 1); f.l.intensity = 1.0 * k; }, this);
+  this.fires.forEach(function (f, i) { var k = 1 + Math.sin(this.t * 13 + i * 2) * 0.08 + Math.sin(this.t * 7.3 + i) * 0.06; f.s.scale.set(1.5 * k, 2.1 * k, 1); f.l.intensity = LI(1.0 * k); }, this);
   var h = this.char ? this.char.height : 1.8; var ty = h * 0.55; var cy = ty + Math.sin(this.pitch) * this.dist;
   this.cam.position.set(Math.sin(this.yaw) * Math.cos(this.pitch) * this.dist, cy, Math.cos(this.yaw) * Math.cos(this.pitch) * this.dist); this.cam.lookAt(0, ty, 0);
   var w = this.r.domElement.clientWidth, h = this.r.domElement.clientHeight; if (w > 1050) this.cam.setViewOffset(w, h, w * 0.1, 0, w, h); else if (this.cam.view) this.cam.clearViewOffset();

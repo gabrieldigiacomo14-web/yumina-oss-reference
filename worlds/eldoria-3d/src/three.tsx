@@ -1,31 +1,29 @@
 // @ts-nocheck
 // three.js bootstrap + low-level builders shared by every 3D module.
-// The Yumina sandbox strips npm imports, but its CSP allows https: scripts, so the
-// UMD build of three.js is injected from a pinned CDN URL (with a fallback mirror).
-var THREE_URLS = [
-  "https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js",
-  "https://unpkg.com/three@0.149.0/build/three.min.js"
-];
-var loading = null;
-export function loadThree() {
-  if (typeof window !== "undefined" && window.THREE && window.THREE.WebGLRenderer) return Promise.resolve(colorManage(window.THREE));
-  if (loading) return loading;
-  loading = new Promise(function (resolve, reject) {
-    var i = 0;
-    function next() {
-      if (i >= THREE_URLS.length) { loading = null; reject(new Error("Could not load the 3D engine (three.js) from the CDN. Check your connection and reload.")); return; }
-      var s = document.createElement("script"); s.src = THREE_URLS[i++]; s.async = true; s.crossOrigin = "anonymous";
-      s.onload = function () { if (window.THREE) resolve(colorManage(window.THREE)); else next(); };
-      s.onerror = function () { s.remove(); next(); };
-      document.head.appendChild(s);
-    }
-    next();
+// Yumina provides three.js itself (r180): `loadThree()` is injected into the card's scope like `useYumina`, and resolves
+// to { THREE, GLTFLoader, parseGLB, ... }. Cards must not load three from a CDN or paste it in (the platform's 3D guide);
+// Yumina's own player tooling cannot run a card that does. Every module reaches three through T() (window.THREE).
+var KIT = null, kitLoading = null;
+export function loadEngine() {
+  if (KIT) return Promise.resolve(KIT.THREE);
+  if (kitLoading) return kitLoading;
+  var lt = typeof loadThree === "function" ? loadThree : typeof window !== "undefined" && typeof window.loadThree === "function" ? window.loadThree : null;
+  if (!lt) return Promise.reject(new Error("This version of Yumina does not provide the built-in 3D engine (loadThree). Please update the app."));
+  kitLoading = Promise.resolve(lt()).then(function (kit) { KIT = kit; window.THREE = kit.THREE; return kit.THREE; }, function (e) {
+    kitLoading = null; throw new Error("Could not load the 3D engine: " + (e && e.message ? e.message : String(e)));
   });
-  return loading;
+  return kitLoading;
 }
 export function T() { return window.THREE; }
-// Treat every hex color as sRGB (three r149 defaults to legacy linear handling, which washes colors out).
-export function colorManage(THREE) { try { var CM = THREE.ColorManagement; if (CM) { if ("enabled" in CM) CM.enabled = true; else CM.legacyMode = false; } } catch (e) { } return THREE; }
+// Yumina's model reader: GLTFLoader with the meshopt decoder, reading embedded pictures through <img> (the sandbox refuses
+// the fetch(blob:) that createImageBitmap would use).
+export function kit() { return KIT; }
+// Lights: r149 (legacy lighting) multiplied every light's intensity by PI internally; from r155 lights are physical and do not.
+// Every intensity in Eldoria was tuned on r149, so they all go through LI() to keep the same look. Point lights also take
+// decay 0: r149's legacy falloff only faded towards the cutoff distance, with no inverse-square term.
+export function LI(intensity) { return intensity * Math.PI; }
+// Colour textures are sRGB (r152+: Texture.colorSpace replaced Texture.encoding).
+export function srgb(t) { t.colorSpace = T().SRGBColorSpace; return t; }
 
 // ------------------------------------------------------------------ merged, vertex-colored geometry
 // Thousands of houses, trees and rocks are baked into a handful of draw calls.
@@ -106,7 +104,7 @@ export function canvasTex(key, w, h, draw, repeat) {
   if (TEX[key]) return TEX[key];
   var THREE = T(); var c = document.createElement("canvas"); c.width = w; c.height = h; var ctx = c.getContext("2d"); draw(ctx, w, h);
   var t = new THREE.CanvasTexture(c); t.anisotropy = 4; if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding;
+  t.colorSpace = THREE.SRGBColorSpace;
   TEX[key] = t; return t;
 }
 // The silver tree of Aurelia on a royal-blue field (the banners in the reference art).
@@ -164,7 +162,7 @@ export function cobbleTex() {
     var o = (y * N + x) * 4; D[o] = (jr + (r - jr) * face) * 255; D[o + 1] = (jg + (g2 - jg) * face) * 255; D[o + 2] = (jb + (b - jb) * face) * 255; D[o + 3] = 255;
   }
   var tx = new THREE.DataTexture(D, N, N, THREE.RGBAFormat); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.magFilter = THREE.LinearFilter; tx.minFilter = THREE.LinearMipmapLinearFilter; tx.generateMipmaps = true; tx.anisotropy = 8;
-  if (THREE.sRGBEncoding) tx.encoding = THREE.sRGBEncoding; tx.needsUpdate = true; TEX.cobble = tx; return tx;
+  tx.colorSpace = THREE.SRGBColorSpace; tx.needsUpdate = true; TEX.cobble = tx; return tx;
 }
 export function noiseTex() {
   return canvasTex("noise", 256, 256, function (ctx, w, h) {
@@ -195,7 +193,7 @@ export function textSprite(text, opts) {
   var THREE = T(); opts = opts || {}; var fs = opts.size || 30; var c = document.createElement("canvas"); var ctx = c.getContext("2d");
   ctx.font = (opts.bold ? "600 " : "") + fs + "px Cinzel, Georgia, serif"; var w = Math.ceil(ctx.measureText(text).width) + 24; c.width = w; c.height = fs + 18;
   ctx.font = (opts.bold ? "600 " : "") + fs + "px Cinzel, Georgia, serif"; ctx.textBaseline = "middle"; ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.strokeText(text, 12, c.height / 2); ctx.fillStyle = opts.color || "#f2ead8"; ctx.fillText(text, 12, c.height / 2);
-  var t = new THREE.CanvasTexture(c); if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding;
+  var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   var m = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true, depthTest: opts.depthTest !== false }); var s = new THREE.Sprite(m); var k = (opts.scale || 0.012); s.scale.set(c.width * k, c.height * k, 1); s.renderOrder = 10; return s;
 }
 

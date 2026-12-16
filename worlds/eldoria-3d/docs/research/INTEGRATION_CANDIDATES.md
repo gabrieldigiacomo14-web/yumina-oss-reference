@@ -6,6 +6,28 @@ been implemented by the research pass unless marked **done**. Preserve: the seve
 settlement layouts, player and NPC state, the 3d6 system, creation and progression, real-time exploration with
 turn-based combat, mobile landscape controls and save compatibility.
 
+## Status, December 2026 (milestone Y1: Yumina runtime compatibility)
+
+Two months after the audit, Yumina (0.0.89, fork `main` `a302f56`) ships three.js **r180** inside the platform: `loadThree()`
+and `loadWorld()` are injected into card scope, and Yumina's 3D guide says never to load three from a CDN. In Yumina's real
+player (the connector's `screenshot_ui`), the published card stopped at "Could not load the 3D engine (three.js) from the CDN".
+The CSP still names `https:` for scripts, so ordinary players' browsers may have still loaded jsDelivr, but the platform's own
+tooling could not run the game and the CDN was an unsupported dependency. That became item 0.0 and drove the milestone.
+
+| # | Item | Status | Where |
+|---|---|---|---|
+| 0.0 | Run on Yumina's built-in three.js instead of jsDelivr r149 | **done** | `src/three.tsx` `loadEngine()`; lights `LI()` (×π, r149 legacy scale), `colorSpace`, point-light `decay: 0`; three-mesh-bvh 0.9.15 (`tools/gen_bvh.mjs`, tree-shaken to 56 KB) |
+| 0.1 | GLB textures under the fetch block | **done** | `src/rig.tsx` uses the kit's `parseGLB`; vendored `gltf-loader.tsx` and `meshopt-decoder.tsx` removed. Verified in Yumina's real player: 57/57 textures decoded |
+| 0.2 | HUD state in string-only `api.storage` | **done** | `src/hud.tsx` stores JSON text and ignores the old `"[object Object]"` |
+| 0.3 | Under the 10 MiB save limit, no `data:` text | **done** | GLBs moved to the creator's Yumina library (`assets/models/yumina-assets.json`); world 10.41 → 2.61 MiB; `tools/build.mjs` enforces budget and `data:` check |
+| 0.4 | Save when the app is backgrounded | **done** | `Game.saveNow()` on `pagehide` and hidden `visibilitychange` |
+| 0.5 | WebGL context loss | **done** | lost: stop rendering, lower render scale; restored: rebuild environment lighting and shadows |
+| 0.6 | Harness fidelity | **partly done** | harness provides r180 `loadThree`, the fetch block, string storage, `fetchAsset`; real CSP, opaque iframe and devices still missing. `screenshot_ui` on a draft card is the acceptance check |
+| 0.7 | Export validator | **partly done** | size and `data:` checks in `tools/build.mjs`, whose schema validation uses this branch's copy of Yumina (0.0.73), not the live 0.0.89; Yumina's own `validate_world` reported the live card clean |
+
+Browser suite after Y1: see README "Status". Not verified: a physical iPhone, an iPad, Android, Safari's WebGL, and the
+full game inside Yumina's player (only the runtime probe ran there; the game needs the JSON imported first).
+
 ## P0 — production correctness inside Yumina (found by reading the Yumina source)
 
 These are not graphics features. The audit found that the headless harness hides them because it has no Yumina shims

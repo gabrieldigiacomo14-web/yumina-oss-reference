@@ -2,7 +2,7 @@
 // Streaming terrain: chunks of the continent are generated a few rows per frame
 // around the player at three levels of detail, with instanced vegetation, road and
 // river ribbons, bridges, the sea, sky, day/night lighting and weather.
-import { T, GeoBuilder, prim, M, hex, cobbleTex, noiseTex, glowTex, cloudTex } from "./three";
+import { T, GeoBuilder, prim, M, hex, cobbleTex, noiseTex, glowTex, cloudTex, LI } from "./three";
 import { patchTerrain } from "./surfaces";
 import { MILE, heightAt, groundColor, vegetation, biomeAt, riverAt, roadAt, ROADS, RIVERS, landSD, placesNear, hash2, rng, insidePlace, smooth, CHUNK, LOD0_SEGS, meshHeight, roadBridges, onDeck, deckY, outsideTowns } from "./worldgen";
 import { addTree, addRock, addBridge, ribbon, styleOf } from "./settlements";
@@ -248,8 +248,8 @@ export function Environment(scene, renderer, quality) {
   this.uniforms = { top: { value: new THREE.Color(0x3a6aa8) }, horizon: { value: new THREE.Color(0xbcd0de) }, ground: { value: new THREE.Color(0x4a4a44) }, sunDir: { value: new THREE.Vector3(0.3, 0.6, -0.5) }, sunColor: { value: new THREE.Color(0xfff2d0) }, sunSize: { value: 1.0 } };
   this.sky = new THREE.Mesh(new THREE.SphereGeometry(2000, 32, 16), new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false }));
   this.sky.frustumCulled = false; this.sky.renderOrder = -10; scene.add(this.sky);
-  this.hemi = new THREE.HemisphereLight(0xc8dcff, 0x4a4030, 0.65); scene.add(this.hemi);
-  this.sun = new THREE.DirectionalLight(0xfff0d8, 1.6); this.sun.castShadow = quality.shadows; var sz = quality.shadowSize || 80;
+  this.hemi = new THREE.HemisphereLight(0xc8dcff, 0x4a4030, LI(0.65)); scene.add(this.hemi);
+  this.sun = new THREE.DirectionalLight(0xfff0d8, LI(1.6)); this.sun.castShadow = quality.shadows; var sz = quality.shadowSize || 80;
   this.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap); var sc = this.sun.shadow.camera; sc.left = -sz; sc.right = sz; sc.top = sz; sc.bottom = -sz; sc.near = 1; sc.far = 600; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.6;
   scene.add(this.sun); scene.add(this.sun.target);
   scene.fog = new THREE.Fog(0xbcd0de, 300, quality.far);
@@ -293,9 +293,9 @@ Environment.prototype.update = function (dt, center, minutes, weather, region, b
   var lightDir = elev > -0.08 ? sunDir.clone() : new THREE.Vector3(-az * 0.6, Math.max(0.2, -elev), 0.3).normalize();
   this.sun.position.set(center.x + lightDir.x * 300, center.y + lightDir.y * 300, center.z + lightDir.z * 300); this.sun.target.position.set(center.x, center.y, center.z);
   // a strong, warm key light and a weak fill: the image-based environment (game.tsx) supplies most of the ambient
-  this.sun.intensity = elev > -0.08 ? (0.3 + day * 2.5 * L.sun) * (1 - overcast * 0.5) : 0.22; this.sun.color.setRGB(L.tint[0], (0.78 + day * 0.14) * L.tint[1], (0.58 + day * 0.3) * L.tint[2]);
+  this.sun.intensity = LI(elev > -0.08 ? (0.3 + day * 2.5 * L.sun) * (1 - overcast * 0.5) : 0.22); this.sun.color.setRGB(L.tint[0], (0.78 + day * 0.14) * L.tint[1], (0.58 + day * 0.3) * L.tint[2]);
   if (elev <= -0.08) this.sun.color.setRGB(0.55, 0.65, 0.95);
-  this.hemi.intensity = 0.08 + day * 0.12 * L.fill; this.hemi.color.copy(U.horizon.value).lerp(new THREE.Color(0xffffff), 0.4); this.hemi.groundColor.setRGB(0.25 + day * 0.1, 0.22 + day * 0.08, 0.18);
+  this.hemi.intensity = LI(0.08 + day * 0.12 * L.fill); this.hemi.color.copy(U.horizon.value).lerp(new THREE.Color(0xffffff), 0.4); this.hemi.groundColor.setRGB(0.25 + day * 0.1, 0.22 + day * 0.08, 0.18);
   this.sky.position.copy(center); this.stars.position.copy(center); this.stars.material.opacity = Math.max(0, 1 - day * 1.6) * (1 - overcast);
   this.moon.position.set(center.x - lightDir.x * 1500, center.y + Math.max(200, -elev * 900 + 300), center.z - lightDir.z * 1500); this.moon.material.opacity = Math.max(0, 1 - day * 1.4);
   this.clouds.position.set(center.x, 0, center.z); this.clouds.rotation.y += dt * 0.002; this.clouds.children.forEach(function (c) { c.material.opacity = (0.35 + overcast * 0.55) * (0.3 + day * 0.7); c.material.color.copy(U.horizon.value).lerp(new THREE.Color(0xffffff), 0.5 * day); });
