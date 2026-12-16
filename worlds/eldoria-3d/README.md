@@ -243,6 +243,7 @@ Screenshots (headless Chromium, software WebGL; Medium tier unless noted):
 | Artist-made GLB characters, tuned creature GLB animations | Humans: built-in CC0-based model (see above). Creatures: procedural only |
 | Concentration, command-undead, summon duration | Simplified |
 | Settings card to edit `world3d-models` | Not built (edit the variable directly) |
+| Yumina runtime (milestone Y1, December 2026): built-in three.js r180, models from the asset library, 2.61 MiB world, string storage, save on pagehide, context-loss recovery | Done. Headless Chromium with the Yumina-like harness: 592/598 in the full suite; the 6 failures came from two scenarios (`support`, whose scripted battle ended early, and `persistence`'s known intermittent HP check), and both passed 27/27 twice when re-run alone. The look matches r149 (mean colour within 1/255). In Yumina's real player only the runtime probe ran (r180, fetchAsset, parseGLB 57/57 textures); the full game there awaits an import. Not verified on a physical iPhone |
 
 Tests: `node tools/unit.mjs`, `node tools/world-test.mjs`, `node tools/lint.mjs <harness>`,
 `PW_CORE=<playwright-core/index.mjs> node tools/browser-test.mjs <harness> [scenario...]`. Build the harness with
