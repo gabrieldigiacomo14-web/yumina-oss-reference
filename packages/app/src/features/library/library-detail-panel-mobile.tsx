@@ -77,7 +77,7 @@ import { SupportBadge, WorldTestersDialog } from "@/edition/slots";
 import { WorldReviewsSection, WorldPlaythroughsSection, LiveSeaBadge } from "@/edition/slots";
 import { FriendRoomsBar, MultiplayerStat, useCardMultiplayer } from "@/features/story-room/card-entry";
 import { GalleryStrip } from "@/components/world-gallery";
-import { formatTokenCount, galleryImageList, withWorldDetail } from "@/lib/world-detail-info";
+import { formatTokenCount, galleryMediaList, withWorldDetail, worldDetailFacts } from "@/lib/world-detail-info";
 import { LibraryDetailActivityCard } from "./library-detail-activity-card";
 import { WorldUpdateHistory } from "./world-update-history";
 import { ShareLinkDialog } from "@/components/share-link-dialog";
@@ -222,10 +222,14 @@ export function LibraryDetailPanelMobile({
   // (no gallery; a not-yet-loaded card has only what /api/library carries), so
   // the preview response the stats hook already reads fills what is missing.
   const shown = withWorldDetail(selectedItem, detail);
-  const galleryImages = galleryImageList(shown.galleryImages);
+  // What every turn sends, as the card page and the desktop detail show it.
+  const turnTokensFact = worldDetailFacts(shown).find((fact) => fact.key === "turnTokens");
+  // The card's video (only the preview response carries it) first, then its pictures.
+  const galleryImages = galleryMediaList(detail?.galleryVideos, shown.galleryImages);
   const galleryLabels = {
     open: t("detail.openGallery", { count: galleryImages.length }),
     imageAlt: (index: number, total: number) => t("detail.galleryImageAlt", { index, total }),
+    videoAlt: (index: number, total: number) => t("detail.galleryVideoAlt", { index, total }),
     previous: tCommon("imageViewer.prevImage"),
     next: tCommon("imageViewer.nextImage"),
     close: tCommon("imageViewer.close"),
@@ -568,6 +572,7 @@ export function LibraryDetailPanelMobile({
                     worldName={selectedItem.name}
                     currentUserId={userId}
                     size="sm"
+                    only="tip"
                     className="min-h-12 shrink-0 px-3"
                   />
                   )}
@@ -698,6 +703,18 @@ export function LibraryDetailPanelMobile({
                 ) : (
                   <span className="min-w-0 break-words font-semibold text-foreground">{selectedItem.creatorName || t("detail.unknown")}</span>
                 )}
+                {features.billing && (
+                  <SupportBadge
+                    creatorId={selectedItem.creatorId}
+                    creatorName={selectedItem.creatorName ?? undefined}
+                    worldId={selectedItem.id}
+                    worldName={selectedItem.name}
+                    currentUserId={userId}
+                    size="sm"
+                    only="club"
+                    className="ml-1 min-h-9 shrink-0 px-3"
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -742,10 +759,10 @@ export function LibraryDetailPanelMobile({
             </div>
             <div className="min-w-0 p-2 text-center sm:p-4">
               <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                {t("detail.created")}
+                {t(selectedItem.publishedAt ? "detail.published" : "detail.created")}
               </dt>
               <dd className="mt-1.5 break-words text-sm font-semibold tabular-nums text-foreground sm:text-base">
-                {new Date(selectedItem.createdAt).toLocaleDateString()}
+                {new Date(selectedItem.publishedAt ?? selectedItem.createdAt).toLocaleDateString()}
               </dd>
             </div>
             <div className="min-w-0 p-2 text-center sm:p-4">
@@ -756,6 +773,12 @@ export function LibraryDetailPanelMobile({
                 {formatTokenCount(shown.totalTokens)}
               </dd>
             </div>
+            {turnTokensFact && (
+              <div className="col-span-3 flex items-center justify-between gap-4 border-t border-white/8 px-3 py-2.5 sm:px-4">
+                <dt className="text-xs font-medium text-muted-foreground">{t(turnTokensFact.labelKey)}</dt>
+                <dd className="text-sm font-semibold tabular-nums text-foreground">{turnTokensFact.value}</dd>
+              </div>
+            )}
             {shown.approxTime && (
               <div className="col-span-3 flex items-center justify-between gap-4 border-t border-white/8 px-3 py-2.5 sm:px-4">
                 <dt className="text-xs font-medium text-muted-foreground">{t("detail.estTime")}</dt>
@@ -801,7 +824,7 @@ export function LibraryDetailPanelMobile({
                   <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-primary">{t("detail.announcement")}</h3>
                   <p className="mt-2 whitespace-pre-line text-base leading-[1.6] text-foreground/80">{shown.announcement}</p>
                   <span className="mt-3 block text-xs font-medium text-muted-foreground">
-                    {t("detail.created")} {new Date(selectedItem.createdAt).toLocaleDateString()}
+                    {t(selectedItem.publishedAt ? "detail.published" : "detail.created")} {new Date(selectedItem.publishedAt ?? selectedItem.createdAt).toLocaleDateString()}
                   </span>
                 </div>
               )}

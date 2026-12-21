@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { parseImageEmbeds, renderImageEmbedHtml } from "@yumina/engine";
 import { resolveImageUrl } from "./asset-url";
+import { renderVideoEmbedHtml, videoFromLine, type VideoEmbed } from "./video-embed";
 
 interface HtmlEmbedPayload {
   html: string;
@@ -550,6 +551,7 @@ export function renderCommunityMarkdown(
   // earlier would sprinkle stray <br /> between <tr>/<td>, which the HTML
   // parser hoists out of the table and turns into blank rows.
   const tableBlocks: string[] = [];
+  const videoEmbeds: VideoEmbed[] = [];
   // One kind of line break: a post written on Windows ends its lines in \r\n, and the line rules below (headings,
   // lists, rules, quotes) end at a bare \n, so its "## " headings showed as text (the 2026-11-16 launch post).
   let text = raw.replace(/\r\n?/g, "\n");
@@ -646,12 +648,8 @@ export function renderCommunityMarkdown(
       const bqLines: string[] = [];
       while (i < lines.length && /^>\s?/.test(lines[i])) {
         const content = lines[i].replace(/^>\s?/, "");
-        let escaped = escapeHtml(content);
-        escaped = escaped
-          .replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(ITALIC_RE, "<em>$1</em>");
-        bqLines.push(escaped);
+        // A link in a quote or a list item is a link, as it is in a paragraph (peach, 2026-12-16).
+        bqLines.push(applyInlineImagesAndLinks(applyInlineEmphasis(escapeHtml(content))));
         i++;
       }
       outputLines.push(
@@ -665,11 +663,7 @@ export function renderCommunityMarkdown(
       outputLines.push("<ul>");
       while (i < lines.length && /^\s*-\s+/.test(lines[i])) {
         const itemText = escapeHtml(lines[i].replace(/^\s*-\s+/, ""));
-        const formatted = itemText
-          .replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(ITALIC_RE, "<em>$1</em>");
-        outputLines.push(`<li>${formatted}</li>`);
+        outputLines.push(`<li>${applyInlineImagesAndLinks(applyInlineEmphasis(itemText))}</li>`);
         i++;
       }
       outputLines.push("</ul>");
@@ -681,14 +675,20 @@ export function renderCommunityMarkdown(
       outputLines.push("<ol>");
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
         const itemText = escapeHtml(lines[i].replace(/^\s*\d+\.\s+/, ""));
-        const formatted = itemText
-          .replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(ITALIC_RE, "<em>$1</em>");
-        outputLines.push(`<li>${formatted}</li>`);
+        outputLines.push(`<li>${applyInlineImagesAndLinks(applyInlineEmphasis(itemText))}</li>`);
         i++;
       }
       outputLines.push("</ol>");
+      continue;
+    }
+
+    // A YouTube or Bilibili link alone on its line plays there (lib/video-embed). Put back after the sanitiser: the
+    // player needs attributes it strips, and its HTML is built only from the id the link is checked down to.
+    const video = videoFromLine(line);
+    if (video) {
+      outputLines.push(`${VIDEO_TOKEN}${videoEmbeds.length}${VIDEO_TOKEN}`);
+      videoEmbeds.push(video);
+      i++;
       continue;
     }
 
@@ -746,8 +746,20 @@ export function renderCommunityMarkdown(
     ],
   });
 
+  if (videoEmbeds.length) {
+    html = html.replace(VIDEO_TOKEN_RE, (_match, idx) => {
+      const video = videoEmbeds[Number(idx)];
+      return video ? renderVideoEmbedHtml(video) : "";
+    });
+  }
+
   return html;
 }
+
+/** Stands in for a video player until the sanitiser has run; plain text, so it survives it. */
+const VIDEO_TOKEN = "\u2063YV\u2063";
+// The player is a block of its own, so the blank lines written around its link would each add an empty line more.
+const VIDEO_TOKEN_RE = /(?:<br\s*\/?>){0,2}\u2063YV\u2063(\d+)\u2063YV\u2063(?:<br\s*\/?>){0,2}/g;
 
 /**
  * Tags that only turn up when a description was written in HTML, the way

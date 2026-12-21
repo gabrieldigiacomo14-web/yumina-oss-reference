@@ -75,6 +75,21 @@ export async function loadMessagePage(
   };
 }
 
+/**
+ * A message row as a story-room member reads it. Three things on it are the save owner's alone: the note they
+ * wrote to the AI for the turn (给 AI 的话), what a reply cost them, and what it left in their wallet. The story
+ * itself (text, swipes, state) is shared.
+ */
+export function forRoomMember<T extends { playerNote: string | null; swipes: Array<Record<string, unknown>> | null }>(rows: T[]): T[] {
+  return rows.map((row) => ({
+    ...row,
+    playerNote: null,
+    swipes: Array.isArray(row.swipes)
+      ? row.swipes.map(({ creditCost: _cost, creditBalanceAfter: _balance, ...swipe }) => swipe)
+      : row.swipes,
+  }));
+}
+
 /** How many of the session's messages are older than `first` — so a client
  *  holding a page can number its rows by their place in the whole session. */
 export async function countMessagesBefore(

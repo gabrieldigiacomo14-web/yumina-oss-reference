@@ -127,12 +127,12 @@ test("the stored choice is cleaned on the way in", () => {
 
 // ── Variables, behaviours and the interface ──
 
-import { COMPILED_FORMAT_VERSION, hashRootFiles } from "@yumina/shared";
+import { COMPILED_FORMAT_VERSION, MINIFIER_VERSION, hashRootFiles } from "@yumina/shared";
 
 const UI_SOURCE = `export default function App() {\n${"  // the author's secret interface\n".repeat(60)}  return <div>hi</div>;\n}\n`;
 const uiRoot = () => {
   const files = { "index.tsx": UI_SOURCE };
-  return { id: "root", name: "UI", entryFile: "index.tsx", files, updatedAt: "", compiled: { code: "return function App(){}", filesHash: hashRootFiles("index.tsx", files), compilerVersion: COMPILED_FORMAT_VERSION, minified: true } };
+  return { id: "root", name: "UI", entryFile: "index.tsx", files, updatedAt: "", compiled: { code: "return function App(){}", filesHash: hashRootFiles("index.tsx", files), compilerVersion: COMPILED_FORMAT_VERSION, minified: true, minifier: MINIFIER_VERSION } };
 };
 const richCard = () => ({
   ...card(),
@@ -249,7 +249,7 @@ test("a card that does not allow derivative works keeps its source until a minif
 test("a gallery source the browser rewrites is kept once its copy was compiled after the same rewrite", () => {
   const gallery = `const KEY = "oncin:gallery:v2:";\nconst oswGalleryEmptyData = {};\nfunction oswNormalizeGalleryPayload(x) { return x; }\nfunction oswUseGalleryStore(api) {\n  return null;\n}\n${UI_SOURCE}`;
   const files = { "index.tsx": gallery };
-  const stamp = { code: "return function App(){}", filesHash: hashRootFiles("index.tsx", files), compilerVersion: COMPILED_FORMAT_VERSION, minified: true };
+  const stamp = { code: "return function App(){}", filesHash: hashRootFiles("index.tsx", files), compilerVersion: COMPILED_FORMAT_VERSION, minified: true, minifier: MINIFIER_VERSION };
   const plain = { ...richCard(), rootComponent: { ...uiRoot(), files, compiled: { ...stamp } } };
   const row = { id: "w-gallery", creatorId: AUTHOR, allowEdit: false };
   // A copy compiled from the stored source is not what the browser runs: the source stays.
@@ -339,4 +339,16 @@ test("the Studio assistant is told a kept part cannot be written, instead of it 
   assert.ok(keptPartWrite(world, "write_variable", { id: varId, behaviorRules: "x" }));
   assert.equal(keptPartWrite(world, "write_variable", { id: varId, defaultValue: 3 }), null);
   assert.equal(keptPartWrite(world, "write_entry", { id: "brand-new", content: "x" }), null);
+});
+
+test("a no-derivatives card whose minified copy came from an older minifier keeps its source until the copy is rebuilt", () => {
+  const old = richCard();
+  const compiled = old.rootComponent.compiled as Record<string, unknown>;
+  delete compiled.minifier;
+  const row = { id: "w-old-minifier", creatorId: AUTHOR, allowEdit: false };
+  // Version 1 broke cards that import something as React (12/12): the reader gets the source, not that copy.
+  assert.equal(redactSchemaFor({ ...row, schema: old }, old, null, "play"), old);
+  const current = richCard();
+  const sent = redactSchemaFor({ ...row, schema: current }, current, null, "play") as Rich;
+  assert.deepEqual(sent.rootComponent.files, {});
 });

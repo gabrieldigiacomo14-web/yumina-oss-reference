@@ -16,7 +16,9 @@ test("player note: the prompt block keeps the player's words and marks them out 
   // A trailing system message is hoisted above the story (Gemini, Claude) or
   // skipped (DeepSeek V3.2 hosts); a user turn is read where it sits.
   assert.equal(message.role, "user");
-  assert.match(message.content, /Out-of-character direction from the player, for this reply only/);
+  assert.match(message.content, /^\[Out-of-character direction from the player\. Follow it in how you write this reply\./);
+  // A kept note goes with every turn: the wording must not call it one reply's.
+  assert.doesNotMatch(message.content.split("\n")[0] ?? "", /\bonly\b|\bonce\b/i);
   assert.ok(message.content.endsWith("\nSlow the pacing down."));
 });
 

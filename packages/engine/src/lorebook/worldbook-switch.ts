@@ -56,15 +56,21 @@ export function matchWorldbookSwitches(
   for (const wb of worldbooks) {
     if (wb.enabled === false) continue;
     if (wb.activation.mode !== "keywords") continue;
+    // An enter word that only appears inside a leave phrase was not said:
+    // 「离开审讯室」 holds 「审讯」, and must not keep the player in, or open the
+    // room when said outside it.
+    const rest = withoutPhrases(text, wb.activation.leaveKeywords);
+    const saysHere = (words: unknown) =>
+      Array.isArray(words) && words.some((w) => typeof w === "string" && w.trim() && keywordMatches(rest, w, false));
     // A way out, said while inside: the latch opens. An enter word in the
     // same message wins (「从后仓出来又进后仓」 stays in), so it is checked first.
-    if (current[wb.id] === true && says(wb.activation.leaveKeywords) && !says(wb.activation.keywords)) { left.push(wb.id); continue; }
+    if (current[wb.id] === true && says(wb.activation.leaveKeywords) && !saysHere(wb.activation.keywords)) { left.push(wb.id); continue; }
     const words = wb.activation.keywords;
     if (!Array.isArray(words) || words.length === 0) continue;
     // Substring matching, like a lore entry's default: a creator writing
     // "地下室" means the word wherever it appears, and whole-word boundaries
     // do not exist in Chinese anyway.
-    if (!words.some((w) => typeof w === "string" && w.trim() && keywordMatches(text, w, false))) continue;
+    if (!saysHere(words)) continue;
     if (wb.activation.exclusive) exclusiveHit.push(wb.id);
     if (current[wb.id] !== true) on.push(wb.id);
   }
@@ -84,6 +90,22 @@ export function matchWorldbookSwitches(
   }
   for (const id of left) if (!off.includes(id)) off.push(id);
   return { on, off };
+}
+
+/** The text with every plain (non-pattern) phrase cut out, case ignored. */
+function withoutPhrases(text: string, phrases: unknown): string {
+  if (!Array.isArray(phrases)) return text;
+  let out = text;
+  for (const p of phrases) {
+    if (typeof p !== "string" || !p.trim() || p.startsWith("/")) continue;
+    const needle = p.trim().toLowerCase();
+    let lower = out.toLowerCase();
+    for (let i = lower.indexOf(needle); i !== -1; i = lower.indexOf(needle)) {
+      out = out.slice(0, i) + " " + out.slice(i + needle.length);
+      lower = out.toLowerCase();
+    }
+  }
+  return out;
 }
 
 /** Apply a switch result to the latch map, returning a new map (or the same

@@ -7,8 +7,10 @@
 const IMMUTABLE_GAME_RESOURCE=/^worlds\/pvz-previews\/[0-9a-f]{64}\/(?:main\.pak|properties\/(?:default\.xml|Layout\.xml|partner\.xml(?:\.sig)?|partner_logo\.jpg))$/;
 // Voice readouts are keyed by sha256(model|voice|text) and never rewritten.
 const IMMUTABLE_TTS_AUDIO=/^tts\/[0-9a-f]{64}\.mp3$/;
+// A card's compiled interface code is keyed by the sha256 of its bytes and never rewritten (lib/card-code/store.ts).
+const IMMUTABLE_CARD_CODE=/^card-code\/[0-9a-f]{64}\.js$/;
 const IMMUTABLE='public, max-age=31536000, immutable';
-const isImmutable=(key:string)=>IMMUTABLE_GAME_RESOURCE.test(key)||IMMUTABLE_TTS_AUDIO.test(key);
+const isImmutable=(key:string)=>IMMUTABLE_GAME_RESOURCE.test(key)||IMMUTABLE_TTS_AUDIO.test(key)||IMMUTABLE_CARD_CODE.test(key);
 // What the browser is told. Mutable media stays fresh for five minutes, as before. After that the browser may
 // show the copy it already holds at once and re-ask in the background, for up to a day: a cover you have seen
 // paints without a network wait, which is most of the wait on a slow connection. A deleted object answers 404

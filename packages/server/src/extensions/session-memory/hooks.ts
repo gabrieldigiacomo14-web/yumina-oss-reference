@@ -19,7 +19,7 @@ import {
   hasIneligibleSessionMemorySource,
   regenerateSessionMemoryForSession,
   scheduleSessionMemoryIncrementalUpdate,
-  scheduleSessionMemoryRepair,
+  scheduleSessionMemoryRepairWhenQuiet,
 } from "../../lib/session-memory.js";
 import { hasUncertainMemoryCoverage } from "../../lib/session-memory-core.js";
 import { dropMemoryVersions, dropMemoryVersionsFrom } from "../../lib/session-memory-versions.js";
@@ -267,7 +267,7 @@ function invalidateForChangedMessage(ctx: InvalidateContext): ExtensionInvalidat
               isNotNull(playSessions.sessionMemory),
               eq(playSessions.sessionMemoryProcessedMessageId, flags.id),
             ));
-          await scheduleSessionMemoryRepair(ctx.sessionId);
+          scheduleSessionMemoryRepairWhenQuiet(ctx.sessionId);
         }
         return;
       }
@@ -300,7 +300,7 @@ function invalidateForChangedMessage(ctx: InvalidateContext): ExtensionInvalidat
       await db.update(playSessions)
         .set({ summaryceptionStatus: "idle", summaryceptionSourceHash: null })
         .where(and(eq(playSessions.id, ctx.sessionId), eq(playSessions.summaryceptionStatus, "updating")));
-      await scheduleSessionMemoryRepair(ctx.sessionId);
+      scheduleSessionMemoryRepairWhenQuiet(ctx.sessionId);
     },
   };
 }

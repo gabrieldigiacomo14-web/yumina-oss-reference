@@ -57,6 +57,7 @@ import { useStudioStore, probeStreamBase } from "@/stores/studio";
 import { isPlaceholderCardName } from "@/lib/world-templates";
 import { PublishChecklist } from "./publish-checklist";
 import { markPlaytested } from "./lib/playtested";
+import { setPlaytestTier, usePlaytestTier } from "./lib/playtest-tier";
 import { MobileStudioShell } from "./mobile-studio-shell";
 import { rememberEditorChoice } from "@/features/editor/lib/editor-mode";
 import { VisualSurfaceSwitch } from "@/features/editor/visual-surface-switch";
@@ -65,7 +66,7 @@ import { isScreenFirst } from "@/lib/editor-surface";
 import { BlueprintStage } from "./blueprint-stage";
 import { StudioLearningCenter } from "./learn/studio-learning";
 import { LearningWorkspaceProvider } from "./learn/learning-workspace";
-import { BundleCreator, BundleImporter, CreditIndicator, ImportBundleModal, WorldPublishModal } from "@/edition/slots";
+import { BundleCreator, BundleImporter, ClubPlayAsPicker, CreditIndicator, ImportBundleModal, WorldPublishModal } from "@/edition/slots";
 import { useEdition } from "@/edition/edition";
 import { HOSTED_ROUTES } from "@/edition/routes";
 import { ExportCardMenu } from "../editor/export-card-menu";
@@ -331,6 +332,7 @@ function StudioDesktopShell({ guest, onReturnToPhone }: { guest?: GuestStudioExi
   }, []);
 
   const isPlaytest = mode === "playtest";
+  const playTier = usePlaytestTier(serverWorldId);
   const pageBeforePlay = useRef<"blueprint" | "frontend" | "generation" | null>(null);
   const togglePlay = useCallback(() => {
     // Playtesting needs a saved card, which a guest cannot have yet.
@@ -553,6 +555,12 @@ function StudioDesktopShell({ guest, onReturnToPhone }: { guest?: GuestStudioExi
             {isPlaytest ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
             <span data-bar-label="play">{t(isPlaytest ? "studio.stopPlay" : "studio.play")}</span>
           </button>}
+          {/* On a card that keeps parts for the club: play it as a non-member or as one tier's member. Picking one
+              starts 试玩 that way (a running test starts again). Nothing on other cards. */}
+          {!adminInspecting && !readOnlyInspect && serverWorldId && (
+            <ClubPlayAsPicker worldId={serverWorldId} value={playTier} compact
+              onChange={(next) => { setPlaytestTier(serverWorldId, next); if (!isPlaytest) togglePlay(); }} />
+          )}
           {/* Publish + review state in one control — the only review entry point
               in Studio. Green "Publish update" when live & clean; otherwise the
               button shows the state (not live / changes to submit / in review /

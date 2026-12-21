@@ -17,7 +17,7 @@ import type { ReplyRule } from "@yumina/engine";
 import type { RealtimeGame } from "@yumina/shared";
 import { createRoomRealtime, isRealtimeFrame, type RoomRealtime, type RoomRealtimeHandle } from "./room-realtime";
 import type { MessageButtonColor, PlayFontSize, SandboxCapabilities, SandboxEntry, SandboxLoreUiBinding, SandboxWorldbook, SandboxMode, SandboxState, LocalBridgeChannelData, TtsChannelData, VoiceInputChannelData, VoicePlaybackFrame, HostWindowChannelData, StoryRoomChannelData } from "./protocol";
-import { wrapMessage, postToParentWindow, type ApiCallMessage } from "./protocol";
+import { wrapMessage, postToParentWindow, setBeforeParentPost, type ApiCallMessage } from "./protocol";
 import { renderMarkdown } from "./chat/markdown";
 import { cleanComposeOutput, composeAssistMessages, COMPOSE_MAX_TOKENS } from "./chat/compose-assist";
 import { cleanNote, editReplyAction, restoreTurnNote, takeTurnNote } from "./chat/player-note-draft";
@@ -110,6 +110,9 @@ export interface BranchContext {
  * Reads: synchronous from locally-pushed state.
  * Writes: fire-and-forget or async via postMessage to parent.
  */
+/** What `api.callAi` resolves with. */
+export type AiCallAnswer = { text: string; fields: Record<string, unknown>; fallback: boolean; timedOut?: boolean; clubOnly?: true; rankName?: string | null };
+
 export interface SandboxedYuminaAPI {
   /** Internal compatibility hook for recognized legacy gallery sources. */
   __useLegacyGallery?: (options: LegacyGalleryOptions) => ReturnType<typeof useLegacyGallery>;
@@ -155,8 +158,19 @@ export interface SandboxedYuminaAPI {
    *    const { currentUser } = useYumina();
    *    return <img src={currentUser?.image} />;           // account-only */
   currentUser: { id: string; name?: string; image?: string | null } | null;
-  /** Role-played user. Persona-aware: follows the same rule as {{user}}. */
-  user: { name: string; avatar: string | null };
+  /** Role-played user. Persona-aware: follows the same rule as {{user}}. `chatFace` is the persona picture the player
+   *  chose to show beside their own lines in chat (that persona's "show in chat" switch), else null. */
+  user: { name: string; avatar: string | null; chatFace?: string | null };
+  /** The player and the card creator's club, as the server answered with the session. Read-only: frozen, never
+   *  stored in variables, and nothing the card does changes it. Members-only entries are already in or out of the
+   *  AI's context by the server; use this only to show or hide things in the interface.
+   *
+   *  - `member`: holds a paid rank in the creator's club (true for the creator and the card's team).
+   *  - `rankName`: the rank they hold, or null.
+   *  - `meetsRank(rankId)`: true when their rank's price is at or above that rank's.
+   *
+   *  Example: `{api.club.member ? <Bonus /> : <p>Join {creator}'s club for this scene.</p>}` */
+  club: ClubAPI;
   messages: Array<Record<string, unknown>>;
   isStreaming: boolean;
   streamingContent: string;
@@ -226,8 +240,19 @@ export interface SandboxedYuminaAPI {
   executeActionAndWait: (actionId: string, params?: Record<string, unknown>) => Promise<{ applied: true; variables: Record<string, unknown>; firedIds: string[] }>;
   /** Call one of the card's AIs (by id or name) with an optional input and
    *  get its answer back: its words, and the fields it was asked to fill.
-   *  null when it could not run (not in play, cooling down, busy). */
-  callAi: (ai: string, input?: unknown) => Promise<{ text: string; fields: Record<string, unknown>; fallback: boolean } | null>;
+   *  null when it could not run (not in play, cooling down, busy) or was
+   *  cancelled. `fallback` is true when every try failed and a fallback line
+   *  stands in; `timedOut` when the last try ran out of the time the card
+   *  gives it. Pass `signal` to drop the call when the screen has moved on:
+   *  the model is stopped and a late answer is written nowhere. `clubOnly`: the AI is kept for the creator's
+   *  club members from a rank this player is below (`rankName`); nothing ran. */
+  callAi: (ai: string, input?: unknown, options?: { signal?: AbortSignal }) => Promise<AiCallAnswer | null>;
+  /** Add a line to a memory the card declares for the game to write to
+   *  (`memories: [{ id, name, kind: "transcript" }]`): who said it, the words,
+   *  and optionally a small stamp of the moment. An AI that names the memory
+   *  (`sees.memories`) is handed its last lines when it is called. Resolves
+   *  false when the line was not kept (no such memory, no words, a preview). */
+  addToMemory: (memory: string, line: { who?: string; text: string; data?: unknown }) => Promise<boolean>;
   /** Hear an AI whose words go to an interface channel (its 「说在哪」 is
    *  not the story): `channel` filters, omitted hears every channel. */
   onAiOutput: (channelOrCb: string | ((out: { channel: string; id: string; name: string; text: string; fields: Record<string, unknown> }) => void), cb?: (out: { channel: string; id: string; name: string; text: string; fields: Record<string, unknown> }) => void) => () => void;
@@ -508,6 +533,9 @@ export interface SandboxedYuminaAPI {
   /** Text size the player picked for this card ("+" menu); null = follow Settings. */
   worldFontSize: PlayFontSize | null;
   setWorldFontSize: (size: PlayFontSize | null) => void;
+  /** The host shows the local time while playing; a setting of this device, not of the card. */
+  showClock: boolean;
+  setShowClock: (on: boolean) => void;
   setPlayColorMode: (mode: "dark" | "light") => void;
   /** "+" menu items pinned beside the "+" button, in pin order. */
   composerPins: string[];
@@ -556,6 +584,8 @@ export interface SandboxedYuminaAPI {
   /** Re-detect and reconnect the local runtime after it dropped. Resolves once
    *  the attempt is over — read `localBridge.status` for the outcome. */
   reconnectLocalBridge: () => Promise<void>;
+  /** Whether the tab running a local model for this device is online (see protocol). */
+  localRemoteOnline?: boolean | null;
   mixMode: boolean;
   modelPool: Array<{ modelId: string; weight: number; locked?: boolean }>;
   setPreferredProvider: (provider: "official" | "private") => Promise<{
@@ -1286,6 +1316,60 @@ export function useYumina(): SandboxedYuminaAPI {
 let callCounter = 0;
 const pendingCalls = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
+// A button that set eight variables and then fired a behavior sent eight
+// messages: the host saved the first value alone, then the other seven in a
+// second request, and the behavior waited for both. Writes made in one run of
+// the card's code now travel as one message, sent when that run ends or just
+// before anything else the card sends, so the host sees the same order. Only a
+// host that says it understands the batch gets one.
+let hostBatchesWrites = false;
+// The host can also take the held writes with a press (executeActionAndWait),
+// which saves them and runs the behavior in one request.
+let hostTakesWritesWithActions = false;
+let pendingWrites: unknown[][] | null = null;
+const writeFlush = typeof MessageChannel !== "undefined" ? new MessageChannel() : null;
+if (writeFlush) {
+  writeFlush.port1.onmessage = () => flushVariableWrites();
+  // Node (tests) keeps a listening port alive; a browser has no unref.
+  (writeFlush.port1 as { unref?: () => void }).unref?.();
+}
+setBeforeParentPost(() => flushVariableWrites());
+
+export function setHostBatchesVariableWrites(on: boolean, withActions = false): void {
+  hostBatchesWrites = on;
+  hostTakesWritesWithActions = on && withActions;
+  if (!on) flushVariableWrites();
+}
+
+/** The held writes, taken out to travel with a press; null when there are none or the host cannot take them. */
+function takeWritesForAction(): unknown[][] | null {
+  if (!hostTakesWritesWithActions || !pendingWrites) return null;
+  const batch = pendingWrites;
+  pendingWrites = null;
+  return batch;
+}
+
+function flushVariableWrites(): void {
+  const batch = pendingWrites;
+  if (!batch) return;
+  pendingWrites = null;
+  if (batch.length === 1) postToParent("setVariable", batch[0]!);
+  else postToParent("setVariables", [batch]);
+}
+
+function writeVariable(args: unknown[]): void {
+  if (!hostBatchesWrites || !writeFlush) {
+    postToParent("setVariable", args);
+    return;
+  }
+  if (!pendingWrites) {
+    pendingWrites = [];
+    // A message-channel task, not setTimeout: a background tab slows timers.
+    writeFlush.port2.postMessage(null);
+  }
+  pendingWrites.push(args);
+}
+
 function postToParent(method: string, args: unknown[]): void {
   const msg: ApiCallMessage = {
     type: "api-call",
@@ -1413,7 +1497,33 @@ function resolveAssetUrl(ref: string): string {
 
 // ── API factory ─────────────────────────────────────────────────────
 
+/** The card's read-only view of the player in the creator's club. */
+export interface ClubAPI {
+  readonly member: boolean;
+  readonly rankName: string | null;
+  readonly meetsRank: (rankId: string) => boolean;
+}
+
+const NO_CLUB: ClubAPI = Object.freeze({ member: false, rankName: null, meetsRank: () => false });
+const clubAPIs = new WeakMap<object, ClubAPI>();
+/** Frozen, and the same object while the server's answer is the same one. */
+export function clubAPI(view: SandboxState["club"]): ClubAPI {
+  if (!view || typeof view !== "object") return NO_CLUB;
+  const known = clubAPIs.get(view);
+  if (known) return known;
+  const all = view.all === true;
+  const meets = new Set(Array.isArray(view.meets) ? view.meets.filter((id): id is string => typeof id === "string") : []);
+  const api: ClubAPI = Object.freeze({
+    member: view.member === true,
+    rankName: typeof view.rankName === "string" ? view.rankName : null,
+    meetsRank: (rankId: string) => all || meets.has(rankId),
+  });
+  clubAPIs.set(view, api);
+  return api;
+}
+
 export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
+  setHostBatchesVariableWrites(state.batchedVariableWrites === true, state.variableWritesWithActions === true);
   const capabilities = state.capabilities ?? (
     state.mode === "guest-preview" ? guestPreviewCapabilities : sessionCapabilities
   );
@@ -1444,6 +1554,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     sessionId: state.sessionId,
     currentUser: state.currentUser,
     user: state.user,
+    club: clubAPI(state.club),
     messages: state.messages,
     isStreaming: state.isStreaming,
     streamingContent: state.streamingContent,
@@ -1515,14 +1626,30 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       generate: (request) => socialCall("social.generate", [request], 210_000),
     },
     setVariable: (id, value, options) =>
-      postToParent("setVariable", [id, value, options]),
+      writeVariable([id, value, options]),
     setLoreSlotActive: (slotId, active) =>
       postToParent("setLoreSlotActive", [slotId, active]),
     patchVariables: (values) => callParent("patchVariables", [values], 20_000),
     executeAction: (actionId) => postToParent("executeAction", [actionId]),
-    callAi: async (ai, input) => {
+    addToMemory: async (memory, line) => {
+      if (!sessionApisAvailable || state.readOnly || state.mode !== "session" || typeof memory !== "string" || !memory || !line || typeof line !== "object") return false;
+      return (await callParent("addToMemory", [memory, { who: line.who, text: line.text, ...(line.data !== undefined ? { data: line.data } : {}) }], 20_000)) === true;
+    },
+    callAi: async (ai, input, options) => {
       if (!sessionApisAvailable || state.readOnly || state.mode !== "session" || typeof ai !== "string" || !ai) return null;
-      return (await callParent("callAi", [ai, input], 130_000)) as { text: string; fields: Record<string, unknown>; fallback: boolean } | null;
+      const signal = options?.signal;
+      if (!signal) return (await callParent("callAi", [ai, input], 130_000)) as AiCallAnswer | null;
+      if (signal.aborted) return null;
+      // A signal cannot cross into the page that makes the request, so the call carries a name the
+      // page can cancel it by. Cancelled, the promise settles with null at once.
+      const cancel = `call-${++callCounter}-${Date.now()}`;
+      return await new Promise<AiCallAnswer | null>((resolve) => {
+        const onAbort = () => { postToParent("cancelAiCall", [cancel]); resolve(null); };
+        signal.addEventListener("abort", onAbort, { once: true });
+        callParent("callAi", [ai, input, { cancel }], 130_000)
+          .then((answer) => resolve(answer as AiCallAnswer | null), () => resolve(null))
+          .finally(() => signal.removeEventListener("abort", onAbort));
+      });
     },
     onAiOutput: (channelOrCb, maybeCb) => {
       const channel = typeof channelOrCb === "string" ? channelOrCb : null;
@@ -1538,7 +1665,9 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     executeActionAndWait: async (actionId, params) => {
       if (!sessionApisAvailable || (state.readOnly && !roomGuest) || state.mode !== "session") throw new Error("Actions are unavailable in this view.");
       if (typeof actionId !== "string" || !actionId) throw new Error("Invalid action ID.");
-      const result = await socialCall("executeActionAndWait", params && typeof params === "object" ? [actionId, params] : [actionId], 35_000);
+      const plainParams = params && typeof params === "object" ? params : null;
+      const writes = takeWritesForAction();
+      const result = await socialCall("executeActionAndWait", writes ? [actionId, plainParams, writes] : plainParams ? [actionId, plainParams] : [actionId], 35_000);
       if (result?.applied !== true || !result.variables || typeof result.variables !== "object" || Array.isArray(result.variables) || !Array.isArray(result.firedIds)) throw new Error("Action did not confirm saved state.");
       return result;
     },
@@ -1757,6 +1886,8 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     setMessageButtonColor: (color) => postToParent("setMessageButtonColor", [state.sessionId, color]),
     worldFontSize: state.worldFontSize ?? null,
     setWorldFontSize: (size) => postToParent("setWorldFontSize", [state.worldId, size]),
+    showClock: state.showClock === true,
+    setShowClock: (on) => postToParent("setShowClock", [on]),
     setPlayColorMode: (mode) => postToParent("setPlayColorMode", [mode]),
     composerPins: Array.isArray(state.composerPins) ? state.composerPins : [],
     setComposerPins: (ids) => postToParent("setComposerPins", [ids]),
@@ -1791,6 +1922,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     preferredProvider: state.preferredProvider ?? "official",
     localBridge: state.localBridge ?? null,
     reconnectLocalBridge: () => callParent("reconnectLocalBridge", []),
+    localRemoteOnline: state.localRemoteOnline ?? null,
     mixMode: state.mixMode ?? false,
     modelPool: state.modelPool ?? [],
     setPreferredProvider: (provider) => callParent("setPreferredProvider", [provider]),

@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 // "Post to the gallery" from a story illustration's menu (生图广场): its dialog.
-import { StoryPublishHost } from "@/edition/slots";
+import { ClubSessionNotices, StoryPublishHost } from "@/edition/slots";
 import { RealtimeVideoFloat, type RealtimeVideoOpenRequest } from "./realtime-video/realtime-video-float";
 import { getVideoController } from "./realtime-video/controller";
 import { StateGuardHost, StateGuardHostButton } from "./state-guard-host";
@@ -20,9 +20,11 @@ import { haltTts } from "@/lib/tts-stop-signal";
 import { cancelVoiceRecording } from "@/lib/voice-input";
 import { stripDirectivesForSandbox } from "@/lib/strip-directives";
 import { GameFrame } from "./game-frame";
-import { isFirstPartyGamePath } from "@yumina/shared";
+import { isFirstPartyGamePath, PERSONA_CHAT_FACE_PREF_KEY, normalizePersonaChatFace, storyPlayerName } from "@yumina/shared";
 import { SessionHeader } from "./session-header";
 import { SceneGalleryDialog, useSceneGallery } from "./scene-gallery";
+import { clockPlacement, PlayClock, PlayClockPill, PlayClockStrip, PlayClockTab, useElementWidth, type ClockPlacement } from "./play-clock";
+import { isDefaultChatInterface } from "@/features/studio/panels/blueprint/starter-state";
 import { type YuminaAPI } from "@/features/studio/lib/custom-component-renderer";
 import { safeParseWorldDef } from "@/lib/utils";
 import { recordOnlyWorldDef } from "@/lib/record-only-world";
@@ -361,6 +363,11 @@ export function ChatView({
   // is effectively fullscreen. Keep the variable so the immersive-toggle
   // effects (keyboard shortcut, fullscreen API) still fire.
   const fullScreenMode = Boolean(worldDef?.rootComponent);
+  // The time over fullscreen play: in the play bar on a card that draws its own screen, beside or above a plain chat.
+  const [playRoot, setPlayRoot] = useState<HTMLDivElement | null>(null);
+  const playWidth = useElementWidth(playRoot);
+  const ownScreen = useMemo(() => (worldDef ? !isDefaultChatInterface(worldDef) : true), [worldDef]);
+  const clockAt = clockPlacement(ownScreen, playWidth);
   const pendingChoices = useChatStore(s => s.pendingChoices);
   const streamingReasoning = useChatStore(s => s.streamingReasoning);
   const hasEarlierMessages = useChatStore(s => s.hasEarlierMessages);
@@ -412,21 +419,17 @@ export function ChatView({
     if (!raw) return null;
     const serverMetadata = (session as any)?.state?.metadata ?? {};
     const metadata = { ...serverMetadata };
-    // Fallback chain must match displayUserName: persona → username → displayUsername
-    // → name → playerName → "Player". expandMacros only knows personaName +
+    // Fallback chain must match displayUserName: persona → nickname → username
+    // → playerName → "Player". expandMacros only knows personaName +
     // world.settings.playerName, so we pre-fill personaName with the best
     // account-identity value we have. Leaving it undefined would make the
-    // engine fall through to playerName directly, which skips the username
-    // layer users expect for {{user}}.
+    // engine fall through to playerName directly, which skips the account
+    // name players expect for {{user}}.
     if (!metadata.personaName) {
       const u = (session as any)?.currentUser as
         | { username?: string | null; displayUsername?: string | null; name?: string | null }
         | undefined;
-      metadata.personaName =
-        u?.username
-        || u?.displayUsername
-        || u?.name
-        || undefined;
+      metadata.personaName = storyPlayerName(u ?? {}) ?? undefined;
     }
     return expandMacros(raw, worldDef, {
       variables: playerVariables,
@@ -686,21 +689,17 @@ export function ChatView({
 
   // Resolve {{user}} / {{char}} for display. Fallback chain:
   //   1. personaName from state.metadata (server-populated: active persona OR
-  //      account username)
-  //   2. currentUser.username (stable @handle — survives name changes)
-  //   3. currentUser.displayUsername (case-preserved variant)
-  //   4. currentUser.name (user-editable display name, last account fallback)
-  //   5. worldDef.settings.playerName (creator default)
-  //   6. "Player" (never literal "User" — see engine/macros.ts userHandler)
+  //      account name)
+  //   2. currentUser's nickname, or @username when it can't be used (storyPlayerName)
+  //   3. worldDef.settings.playerName (creator default)
+  //   4. "Player" (never literal "User" — see engine/macros.ts userHandler)
   const displayUserName = useMemo(() => {
     const meta = (session as any)?.state?.metadata;
     const u = (session as any)?.currentUser as
       | { username?: string | null; displayUsername?: string | null; name?: string | null }
       | undefined;
     return (meta?.personaName as string)
-      || u?.username
-      || u?.displayUsername
-      || u?.name
+      || storyPlayerName(u ?? {})
       || (worldDef?.settings as any)?.playerName
       || "Player";
   }, [session, worldDef]);
@@ -715,9 +714,7 @@ export function ChatView({
       | { username?: string | null; displayUsername?: string | null; name?: string | null; image?: string | null }
       | undefined;
     const name = (meta?.personaName as string)
-      || u?.username
-      || u?.displayUsername
-      || u?.name
+      || storyPlayerName(u ?? {})
       || (worldDef?.settings as any)?.playerName
       || "Player";
     // MUST be absolute: this value crosses into the sandbox iframe, where a raw
@@ -730,8 +727,14 @@ export function ChatView({
     // absoluteImageUrl is idempotent, so http(s) values pass through unchanged.
     const avatar =
       absoluteImageUrl((meta?.personaImage as string | undefined) || u?.image) ?? null;
-    return { name, avatar };
-  }, [session, worldDef]);
+    // Beside the player's own lines: only this chat's persona's picture, and only when the player switched
+    // "show in chat" on for that persona. Never the account picture.
+    const personaId = (session as any)?.sessionPersona?.persona?.id as string | undefined;
+    const chatFace = meta?.personaActive === true && personaId && normalizePersonaChatFace(playerPreferences?.[PERSONA_CHAT_FACE_PREF_KEY]).includes(personaId)
+      ? absoluteImageUrl(meta?.personaImage as string | undefined) ?? null
+      : null;
+    return { name, avatar, chatFace };
+  }, [session, worldDef, playerPreferences]);
 
   const displayCharName = useMemo(() => {
     const charEntry = worldDef?.entries?.find((e: any) => e.role === "character" && e.enabled);
@@ -795,12 +798,16 @@ export function ChatView({
         useChatStore.getState().executeActionRule(actionId),
       executeActionAndWait: (actionId: string, params?: Record<string, unknown>) =>
         useChatStore.getState().executeActionAndWait(actionId, params),
+      // A press that carries the card's variable writes from just before it (one request, not two).
+      executeActionWithWrites: (actionId: string, params: Record<string, unknown> | undefined, writes: ReadonlyArray<readonly [string, unknown]>) =>
+        useChatStore.getState().executeActionAndWait(actionId, params, undefined, writes.map(([id, value]) => [resolveVariableKey(id), value] as const)),
       switchGreeting: (index: number) =>
         useChatStore.getState().switchGreeting(index),
       variables: playerVariables,
       globalVariables: playerVariables,
       worldName: worldDef?.name ?? "",
       worldCover: absoluteImageUrl(session?.world?.thumbnailUrl),
+      club: session?.club ?? null,
       // Resolved here, not in the sandbox: only the host knows the cover URL
       // and which opening is running, and the sandbox should receive a picture
       // to paint rather than a list to choose from.
@@ -832,7 +839,7 @@ export function ChatView({
         return s.masterVolume;
       },
     }),
-    [gameState, playerVariables, resolvedMessages, resolveVariableKey, worldDef?.name, session?.currentUser, session?.room, session?.userId, session?.world?.id, session?.world?.thumbnailUrl]
+    [gameState, playerVariables, resolvedMessages, resolveVariableKey, worldDef?.name, session?.currentUser, session?.club, session?.room, session?.userId, session?.world?.id, session?.world?.thumbnailUrl]
   );
 
   // Fullscreen components (like VN) handle streaming internally via
@@ -1030,6 +1037,7 @@ export function ChatView({
   const realtimeVideoEnabled = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("rtv");
   return (
     <div
+      ref={setPlayRoot}
       className="play-page-root relative flex h-full w-full min-w-0 min-h-0 flex-1 flex-col overflow-hidden"
       data-message-button-color={buttonColor}
       data-admin-review-preview={moderationGroupKey ? "true" : undefined}
@@ -1044,13 +1052,22 @@ export function ChatView({
           revealNonce={barRevealNonce}
           onBack={navigateBackFromPlay}
           onSceneVideo={embedded ? undefined : openSceneVideo}
+          clockAt={clockAt}
         />
       )}
-      {theaterMode && <ImmersiveExitButton />}
+      {theaterMode && <ImmersiveExitButton showClock={clockAt === "bar"} />}
+      {theaterMode && clockAt === "corner" && <PlayClockTab />}
+      {theaterMode && clockAt === "bar" && <TheaterEdgeClock />}
+      {fullScreenMode && clockAt === "strip" && <PlayClockStrip />}
       <StateGuardHost />
       {!fullScreenMode && <StateGuardHostButton />}
       {!fullScreenMode && !theaterMode && <SessionHeader showSidebarToggle={false} onBack={navigateBackFromPlay} hideBack={embedded} />}
       {sessionId && !embedded && !moderationGroupKey && <RoomBar sessionId={sessionId} />}
+      {/* Also in a Studio playtest: the server sends these only to someone who misses parts, which for the author
+          means a test played as a non-member or one tier, so the test shows what that player sees. */}
+      {sessionId && !moderationGroupKey && session?.clubLocks && (
+        <ClubSessionNotices sessionId={sessionId} worldId={session.worldId} locks={session.clubLocks} started={messages.some((m) => m.role === "user")} />
+      )}
       <WorldRenderer
         onSettingsCatalog={setSettingsCatalog}
         entryFile={rc.entryFile}
@@ -1395,6 +1412,7 @@ function FullscreenFloatingBar({
   returnTo,
   hideBack = false,
   onSceneVideo,
+  clockAt,
 }: {
   moderationGroupKey?: string;
   onBack: () => void;
@@ -1410,6 +1428,8 @@ function FullscreenFloatingBar({
    *  the guaranteed way into the panel for worlds whose custom UI never
    *  renders the composer slots (no Memory pill). */
   onSceneVideo?: () => void;
+  /** Where the time shows: in this bar unless a plain chat has it in a band of its own above the story. */
+  clockAt: ClockPlacement;
 }) {
   const { t, i18n } = useTranslation("chat");
   const gallery = useSceneGallery();
@@ -1578,6 +1598,8 @@ function FullscreenFloatingBar({
           {t("view.backToEditor")}
         </button>
       )}
+      {/* the local time while the bar is away (the setting is off by default) */}
+      {!visible && clockAt === "corner" && <PlayClockTab />}
       {isTouch && !visible && (
         <div
           className="fixed left-1/2 z-40 -translate-x-1/2"
@@ -1673,6 +1695,7 @@ function FullscreenFloatingBar({
             setVisible(false);
           }}
           onFullscreen={toggle}
+          clock={clockAt === "strip" ? undefined : <PlayClock className="px-2" />}
           onInteractionStart={() => clearTimeout(timerRef.current)}
           onMenuOpenChange={(open) => {
             menuOpenRef.current = open;
@@ -1691,7 +1714,42 @@ function isEditorReturn(returnTo?: string): boolean {
   return !!returnTo && /^\/app\/(worlds\/create|worlds\/[^/]+\/edit|studio\/)/.test(returnTo);
 }
 
-function ImmersiveExitButton() {
+/**
+ * Theater mode on a computer, on a card that draws its own screen: the time shows only while the pointer is at the
+ * top edge (the same edge that brings the play bar down outside theater mode), then goes away again. Never drawn
+ * over the card the rest of the time. Touch has it in the play tab instead (ImmersiveExitButton).
+ */
+function TheaterEdgeClock() {
+  const isTouch = useTouchDevice();
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (isTouch) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reveal = () => {
+      setVisible(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setVisible(false), 3000);
+    };
+    const onMove = (e: MouseEvent) => {
+      if (e.clientY <= TOP_EDGE_ALWAYS_PX) reveal();
+    };
+    // The card's frame covers the play area and keeps its own pointer events: it reports top-edge hits instead.
+    const onMessage = (e: MessageEvent) => {
+      if (typeof e.data === "object" && e.data !== null && (e.data as { type?: unknown }).type === "yumina:top-edge") reveal();
+    };
+    window.addEventListener("mousemove", onMove, { passive: true });
+    window.addEventListener("message", onMessage);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [isTouch]);
+  if (isTouch || !visible) return null;
+  return <PlayClockTab />;
+}
+
+function ImmersiveExitButton({ showClock = false }: { showClock?: boolean }) {
   const { t } = useTranslation("chat");
   const { toggle } = useImmersiveMode();
   const [visible, setVisible] = useState(false);
@@ -1759,6 +1817,8 @@ function ImmersiveExitButton() {
           so legacy card controls remain exposed. Desktop keeps its hover controls. */}
       {/* Invisible hover zone (desktop only) */}
       {!isTouch && <div className="h-10 w-10" />}
+      {/* a card that draws its own screen: the time is here, in the tab the player opens, not over the card */}
+      {showClock && !exitCollapsed && <PlayClockPill />}
       {shouldOfferSystemFullscreen && !exitCollapsed ? (
         <button
           onClick={handleRequestSystemFullscreen}

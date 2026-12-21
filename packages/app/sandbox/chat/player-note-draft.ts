@@ -15,6 +15,14 @@
  * A regenerate with no open note sends none, and the server re-reads the note
  * stored with the turn (server lib/player-note.ts), so a swipe follows the same
  * direction. With a note open, that note replaces it.
+ *
+ * Kept (the pin on the field, Soleria on Discord: "a toggle to have the note
+ * for AI constantly on"): the note stays open after a send and goes with every
+ * turn, by every path above, until the player removes it or un-keeps it. The
+ * host stores it per chat (src/lib/kept-note.ts) and puts it back after a
+ * reload; this module reports each change the player makes to it
+ * (setKeptNoteReporter) and never reports the silent close when the composer
+ * goes away, so leaving the chat does not forget it.
  */
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -22,19 +30,70 @@ export const MAX_PLAYER_NOTE_CHARS = 500;
 
 /** null = the field is closed. */
 let draft: string | null = null;
+/** The open note stays for every turn. */
+let kept = false;
 /** Taken by the last send; put back if that send fails. */
 let inFlight: string | null = null;
+/** Composers showing the field. */
+let fields = 0;
 const listeners = new Set<() => void>();
 const emit = () => { for (const fn of listeners) fn(); };
+/** Tells the host what to keep for this chat: the note, or null for nothing. */
+let reportKept: (note: string | null) => void = () => {};
+/** What the host keeps for this chat, so a composer that comes back shows it. */
+let stored: string | null = null;
+const keep = (note: string | null) => {
+  stored = note;
+  reportKept(note);
+};
+
+export function setKeptNoteReporter(fn: (note: string | null) => void): void {
+  reportKept = fn;
+}
 
 export function getNoteDraft(): string | null {
   return draft;
+}
+
+export function isNoteKept(): boolean {
+  return kept;
 }
 
 export function setNoteDraft(next: string | null | ((current: string | null) => string | null)): void {
   const value = typeof next === "function" ? next(draft) : next;
   if (value === draft) return;
   draft = value;
+  if (kept) {
+    // Removing a kept note ends keeping it; typing in it keeps the new words.
+    if (value === null) kept = false;
+    keep(kept ? cleanNote(value) ?? null : null);
+  }
+  emit();
+}
+
+/** The pin on the field. Keeping opens the field if it was closed. */
+export function setNoteKept(on: boolean): void {
+  if (on === kept) return;
+  kept = on;
+  if (on && draft === null) draft = "";
+  keep(on ? cleanNote(draft) ?? null : null);
+  emit();
+}
+
+/** The host's stored note for this chat (null: none). Not reported back. */
+export function restoreKeptNote(note: string | null): void {
+  stored = (note === null ? undefined : cleanNote(note)) ?? null;
+  // No composer showing: the next one to open picks it up (useNoteDraft).
+  if (fields === 0) return;
+  if (!stored) {
+    if (!kept) return;
+    kept = false;
+    draft = null;
+  } else {
+    if (kept && draft === stored) return;
+    kept = true;
+    draft = stored;
+  }
   emit();
 }
 
@@ -42,8 +101,6 @@ export function subscribeNoteDraft(fn: () => void): () => void {
   listeners.add(fn);
   return () => { listeners.delete(fn); };
 }
-
-let fields = 0;
 
 /**
  * The composer's field: [text or null when closed, setter]. The note closes
@@ -53,10 +110,26 @@ let fields = 0;
 export function useNoteDraft(): [string | null, typeof setNoteDraft] {
   const value = useSyncExternalStore(subscribeNoteDraft, getNoteDraft, getNoteDraft);
   useEffect(() => {
-    fields++;
-    return () => { if (--fields === 0) setNoteDraft(null); };
+    // A kept note is back whenever a composer is.
+    if (++fields === 1 && stored && draft === null) {
+      draft = stored;
+      kept = true;
+      emit();
+    }
+    return () => {
+      if (--fields > 0) return;
+      // Closed without telling the host: a kept note stays stored for this chat.
+      if (draft === null && !kept) return;
+      draft = null;
+      kept = false;
+      emit();
+    };
   }, []);
   return [value, setNoteDraft];
+}
+
+export function useNoteKept(): boolean {
+  return useSyncExternalStore(subscribeNoteDraft, isNoteKept, isNoteKept);
 }
 
 /** A note as the server will take it, or undefined. */
@@ -68,18 +141,19 @@ export function cleanNote(raw: unknown): string | undefined {
 
 /**
  * The note a turn goes out with: the player's open note (taken: the field
- * closes, and it is kept until the send settles), joined with any note the
- * caller passed itself (a card's `options.note`). `take: false` when the send
- * will not go through anyway (streaming, read-only, a story room), so the open
- * note stays where it is.
+ * closes, and it is kept until the send settles; a kept note stays open),
+ * joined with any note the caller passed itself (a card's `options.note`).
+ * `take: false` when the send will not go through anyway (streaming,
+ * read-only, a story room), so the open note stays where it is.
  */
 export function takeTurnNote(explicit?: unknown, take = true): string | undefined {
   const own = cleanNote(explicit);
   if (!take) return own;
   const open = cleanNote(draft);
-  inFlight = open ?? null;
+  // A kept note is still in the field if the send fails: nothing to put back.
+  inFlight = kept ? null : open ?? null;
   // An empty field the player only just opened stays open.
-  if (open) {
+  if (open && !kept) {
     draft = null;
     emit();
   }
@@ -107,9 +181,12 @@ export function settleTurnNote(): void {
 /** Tests only. */
 export function __resetNoteDraft(): void {
   draft = null;
+  kept = false;
   inFlight = null;
   fields = 0;
   listeners.clear();
+  reportKept = () => {};
+  stored = null;
 }
 
 /**

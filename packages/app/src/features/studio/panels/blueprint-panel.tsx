@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CanvasThanksgivingExtra, QuickGenerate, SpotGenerate } from "@/edition/slots";
 import type { LandedAsset, QuickTarget } from "@/edition/slots.types";
 import { characterNames, characterPortraits, madeOnTheSpot } from "./blueprint/generate-actions";
@@ -171,10 +171,16 @@ import {
   type GateNodeData,
 } from "./blueprint/block-node";
 import { AI_RECEIVES_H, BLOCK_W, FRAME_GAP, FRAME_NOTE_H, FRAME_TITLE_H, TILE_ROW_LIMIT, TILE_WRITING_ROW_LIMIT, blockHeight, rowColumns, type BlockChrome, type FrameBox } from "./blueprint/board";
-import { LETTERHEAD_GAP, LETTERHEAD_W, TILE_WIDTHS, letterheadBeside, letterheadRoom, tileBoardLayout } from "./blueprint/tile-board";
+import { BOX_PAD, LETTERHEAD_GAP, LETTERHEAD_W, TILE_WIDTHS, letterheadBeside, letterheadRoom, tileBoardLayout } from "./blueprint/tile-board";
 import { sectionMove, endOfSection, hidesEmptySection, LORE_SECTION_LABEL, type SectionMoveRefusal } from "./blueprint/lore-sections";
 import { arrangeSituations, type SituationGroupBox } from "./blueprint/situation-map";
 import { aiBandHeads, entryReadBy, gameAiRows, gameBookIds, livesSomewhere, placeAis, storyAiIsCalled, type PlaceAis } from "./blueprint/place-ais";
+import { aiTouches, boxKey, boxUsers, mapAiOf, toggledLore, touchCss } from "./blueprint/ai-touch";
+import type { BoxUsersData } from "./blueprint/box-users";
+import { AI_BLOCK_W, AI_COL_GAP, aiBlockShape, aiColumnHeight, setAiTextMeasure } from "./blueprint/ai-blocks-layout";
+import { AiBlock, aiPartHandle } from "./blueprint/ai-block";
+import { HeldAiLinks } from "./blueprint/held-ai-links";
+import { aiColours, CARD_AI, cardMapOf, memoriesOf, MEMORY_READ_DEFAULT } from "@yumina/engine";
 import { CONCEPT_FOCUS_EVENT, STUDIO_ASK_EVENT, type StudioAskDetail } from "../lib/block-ask";
 import { OPEN_CODE_EVENT } from "./blueprint/customization-hints";
 import { frontendFilesStripHeight } from "./blueprint/frontend-files-strip";
@@ -194,6 +200,12 @@ import { useListDockStore } from "../lib/list-dock";
 import { setPendingCodeJump } from "@/lib/code-jump";
 import { moduleSceneState } from "@/features/editor/components/preview/scene-state";
 import { measureGaps, overlapping, snapToNeighbours, type Gap, type Rect as SnapRect, type Snap } from "./blueprint/helper-lines";
+/** How near (screen px) a dragged box must be to a neighbour's edge or centre
+ *  to jump onto it. Zero: it goes where the pointer puts it. At 8 a box on a
+ *  full board hopped from one line to the next, 16 to 21 px at a time and
+ *  against the pointer in 11 to 15 of 80 drag steps, which read as shaking
+ *  (owner, 12/19). A guide still draws when two edges line up exactly. */
+const SNAP_REACH_PX = 0;
 import { renderMessage } from "@/lib/markdown";
 import { BlueprintInspector, isDerivedEdge, type InspectorTarget } from "./blueprint/inspector";
 import { ObjectRelationshipsPanel, type RelationCandidate } from "./blueprint/object-relationships-panel";
@@ -369,6 +381,19 @@ function situationBooks(books: readonly Worldbook[] | undefined): Worldbook[] {
   return (books ?? []).filter((b) => b.id !== UNPLACED_WORLDBOOK_ID && !livesSomewhere(b));
 }
 
+/** A scenario's own AI: one that answers there and is not the card's. With the AIs in a column these
+ *  stand there under the scenario's name, and nowhere else. */
+/** The picked AI held over the board's left edge: its width on screen and the room around it. */
+const PINNED_AI_W = 400;
+const PINNED_AI_GAP = 12;
+/** Below this zoom a picked AI is always held: its block and what it uses do not read where they stand. */
+const HOLD_BELOW_ZOOM = 0.6;
+/** Between the held AI and what the camera frames: room for its lines to spread before they reach the blocks. */
+const PINNED_AI_LINES = 96;
+
+const scenarioOwnAi = (row: { key: string; away?: boolean; off?: boolean }, onCard: ReadonlySet<string>) =>
+  row.key !== "narrator" && !row.away && !row.off && !onCard.has(row.key);
+
 /** 「AI」 stands open at the foot of every frame, like any other block: a
  *  row per AI, its name and its type (owner, 10/6). */
 const blockCollapsed = (set: ReadonlySet<string>, id: string) => set.has(id);
@@ -403,6 +428,10 @@ function tileBoxes(
     headerH?: number | ((frameId: string) => number);
     /** Tile widths to choose from (see tileBoardLayout). */
     widths?: readonly number[];
+    /** The card's AIs stand beside its tile as a column of blocks, with the letterhead under them. */
+    aiColumn?: boolean;
+    /** Each block of a tile is a sheet of its own (tile-board's BOX_GAP and BOX_PAD). */
+    boxes?: boolean;
   },
 ): Map<string, FrameBox> {
   const noted = new Set(frames.filter((f) => typeof f.module?.data.note === "string" && f.module.data.note).map((f) => f.id));
@@ -419,13 +448,26 @@ function tileBoxes(
   // further away.
   const under = opts.widths?.length === 1 ? opts.widths[0]! : null;
   const letterheadHeights = letterhead.map((b) => opts.heightAt(b, under ?? LETTERHEAD_W));
-  const room = under ? { w: 0, h: 0 } : letterheadRoom(letterheadHeights);
+  // The AIs first in that right-hand column: who acts, level with what they know. The cover and the
+  // background are the card's face, and stand under them.
+  const aisBlock = opts.aiColumn ? (frames.find((f) => f.id === cardFrameId)?.blocks ?? []).find((b) => b.kind === "ais" && !b.ownerId) : undefined;
+  const aisH = aisBlock ? opts.heightAt(aisBlock, AI_BLOCK_W) : 0;
+  const faceRoom = under ? { w: 0, h: 0 } : letterheadRoom(letterheadHeights);
+  const room = aisBlock
+    ? { w: AI_COL_GAP + Math.max(AI_BLOCK_W, faceRoom.w ? LETTERHEAD_W : 0), h: aisH + (faceRoom.h ? LETTERHEAD_GAP + faceRoom.h : 0) }
+    : faceRoom;
   // The player's screen is the card's too, but not inside it (owner, 10/6):
   // its own block, stuck to the top of the card's tile, as wide as it.
   const screen = (frames.find((f) => f.id === cardFrameId)?.blocks ?? []).find((b) => b.kind === "frontend" && !b.ownerId);
+  // Who acts stands to the right of EVERYTHING it can know: with other tiles on the board (situations,
+  // an AI's own frame, a pinned pack) the column goes past the last of them, so nothing is kept free
+  // beside the card for it. Alone with the card it stands right beside it, as it always did. Packs
+  // nobody moved are dealt out under the card and are not in its way.
+  const loosePack = (id: string) => id.startsWith("module:") && isPackOwner(id.slice("module:".length)) && !opts.pinned[id];
+  const columnLast = !!aisBlock && !under && frames.some((f) => f.id !== cardFrameId && !loosePack(f.id));
 
   const boxes = tileBoardLayout(
-    frames.map((f) => ({ id: f.id, blocks: f.blocks.filter((b) => b.kind !== "card" && b.kind !== "background" && b.kind !== "multiplayer" && b !== screen) })),
+    frames.map((f) => ({ id: f.id, blocks: f.blocks.filter((b) => b.kind !== "card" && b.kind !== "background" && b.kind !== "multiplayer" && b !== screen && b !== aisBlock) })),
     opts.heightAt,
     {
       isOpen: opts.isOpen,
@@ -436,34 +478,53 @@ function tileBoxes(
       rowW: Math.max(1100, opts.viewWidth / TILE_ROW_ZOOM),
       headerH: opts.headerH,
       widths: opts.widths,
+      boxes: opts.boxes,
       // Without this the next module in the row is packed straight over the
       // letterhead: the packer lays out frames, and this is not one.
-      reserve: (id) => (id === cardFrameId && letterhead.length ? room : { w: 0, h: 0 }),
+      reserve: (id) => (id === cardFrameId && (letterhead.length || aisBlock) && !columnLast ? room : { w: 0, h: 0 }),
     },
   );
   const map = new Map(boxes.map((b) => [b.id, b]));
   const cardTile = map.get(cardFrameId);
-  if (cardTile && letterhead.length) {
-    let below = cardTile.y + cardTile.height + LETTERHEAD_GAP;
-    const spots = under
-      ? letterheadHeights.map((h) => { const at = { x: cardTile.x, y: below, width: under }; below += h + LETTERHEAD_GAP; return at; })
-      : letterheadBeside(cardTile, letterheadHeights);
-    letterhead.forEach((block, i) => {
-      const spot = spots[i]!;
-      map.set(block.id, { id: block.id, ...spot, height: letterheadHeights[i]!, blocks: {} });
-    });
-  }
   if (cardTile && screen) {
     const height = opts.heightAt(screen, cardTile.width);
     map.set(screen.id, { id: screen.id, x: cardTile.x, y: cardTile.y - height - SCREEN_STICK_GAP, width: cardTile.width, height, blocks: {} });
   }
   const books = opts.worldbooks ?? [];
+  let groups: SituationGroupBox[] = [];
   if (cardTile && books.length) {
     const byFrame = new Map(books.map((b) => [blockId.frame(b.id), b]));
-    const right = cardTile.x + cardTile.width + (letterhead.length ? room.w : 0);
-    opts.onGroups?.(arrangeSituations(map, (id) => byFrame.get(id), { startX: right + FRAME_GAP * 2, startY: cardTile.y, pinned: opts.pinned }));
-  } else {
-    opts.onGroups?.([]);
+    const right = cardTile.x + cardTile.width + ((letterhead.length || aisBlock) && !columnLast ? room.w : 0);
+    groups = arrangeSituations(map, (id) => byFrame.get(id), { startX: right + FRAME_GAP * 2, startY: cardTile.y, pinned: opts.pinned });
+  }
+  opts.onGroups?.(groups);
+  // The column's left edge: past the card, or past the last tile and the last group's outline when
+  // there are any. A tile somebody pinned is never moved for it: the column goes round by going past.
+  let columnX = cardTile ? cardTile.x + cardTile.width + AI_COL_GAP : 0;
+  if (cardTile && columnLast) {
+    let last = cardTile.x + cardTile.width;
+    for (const f of frames) {
+      if (f.id === cardFrameId || loosePack(f.id)) continue;
+      const box = map.get(f.id);
+      if (box) last = Math.max(last, box.x + box.width);
+    }
+    for (const g of groups) last = Math.max(last, g.x + g.width);
+    columnX = last + AI_COL_GAP;
+  }
+  if (cardTile && aisBlock) {
+    map.set(aisBlock.id, { id: aisBlock.id, x: columnX, y: cardTile.y, width: AI_BLOCK_W, height: aisH, blocks: {} });
+  }
+  if (cardTile && letterhead.length) {
+    let below = cardTile.y + cardTile.height + LETTERHEAD_GAP;
+    const spots = under
+      ? letterheadHeights.map((h) => { const at = { x: cardTile.x, y: below, width: under }; below += h + LETTERHEAD_GAP; return at; })
+      : aisBlock
+        ? letterheadBeside({ x: columnX - FRAME_GAP, y: cardTile.y + aisH + LETTERHEAD_GAP, width: 0 }, letterheadHeights)
+        : letterheadBeside(cardTile, letterheadHeights);
+    letterhead.forEach((block, i) => {
+      const spot = spots[i]!;
+      map.set(block.id, { id: block.id, ...spot, height: letterheadHeights[i]!, blocks: {} });
+    });
   }
   // Installed packs stand under the card, a row at a time, as wide as the
   // card and its letterhead: to the right is where the situations are
@@ -475,12 +536,13 @@ function tileBoxes(
       .filter((box): box is FrameBox => !!box);
     if (packs.length > 0) {
       let bottom = cardTile.y + cardTile.height;
-      for (const block of letterhead) {
+      // With the column past the other tiles, nothing of it stands over the packs' row.
+      for (const block of columnLast ? [] : aisBlock && !under ? [...letterhead, aisBlock] : letterhead) {
         const box = map.get(block.id);
         if (box) bottom = Math.max(bottom, box.y + box.height);
       }
       const left = cardTile.x;
-      const rowW = Math.max(cardTile.width + (letterhead.length && !under ? room.w : 0), ...packs.map((b) => b.width));
+      const rowW = Math.max(cardTile.width + ((letterhead.length || aisBlock) && !under && !columnLast ? room.w : 0), ...packs.map((b) => b.width));
       let x = left, y = bottom + FRAME_GAP * 2, rowH = 0;
       for (const box of packs) {
         if (x > left && x + box.width > left + rowW) { x = left; y += rowH + FRAME_GAP; rowH = 0; }
@@ -1599,6 +1661,21 @@ function BlueprintCanvas({
    *  cannot say which row was clicked: the card would stand beside the first
    *  one on the page and light every one of them. */
   const [aiOpenedIn, setAiOpenedIn] = useState<string | null>(null);
+  /** The picked AI (a click on its block in the column): its lines stay drawn and what it does not use
+   *  stays quiet until another is picked, the empty board is clicked, or Esc. Picking is not opening:
+   *  its settings open from the block's own control. */
+  const [chosenAi, setChosenAi] = useState<{ key: string; bookId?: string | null } | null>(null);
+  /** The picked AI is held at the screen's edge: only when it and what it uses were not all in view, readable, at the pick. */
+  const [holdFor, setHoldFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!chosenAi) return;
+    const clear = (event: KeyboardEvent) => {
+      const el = event.target as HTMLElement | null;
+      if (event.key === "Escape" && !(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)))) setChosenAi(null);
+    };
+    window.addEventListener("keydown", clear);
+    return () => window.removeEventListener("keydown", clear);
+  }, [chosenAi]);
   useEffect(() => {
     if (selection?.type !== "node" || !selection.id.startsWith("ai:")) setAiOpenedIn(null);
   }, [selection]);
@@ -2191,6 +2268,27 @@ function BlueprintCanvas({
       window.removeEventListener("drop", end, true);
     };
   }, [readOnly]);
+  /** 「这里的 AI」 of every frame, keyed by owner ("" is the card). */
+  const placeAisByOwner = useMemo(() => {
+    const map = new Map<string, PlaceAis>();
+    map.set("", placeAis(worldDraft, undefined, t as Translate));
+    for (const b of worldDraft.worldbooks ?? []) if (b.host === undefined) map.set(b.id, placeAis(worldDraft, b.id, t as Translate));
+    return map;
+  }, [worldDraft, t]);
+  /**
+   * What a scenario's tile says about AIs while its own AIs stand in the column (not on a phone): only
+   * what the column does not. The scenario's own AIs are blocks there, once; the tile keeps the card's
+   * AI carrying on or stepping aside (with the way to keep it) and an AI that is switched off. With
+   * nothing of that to say the tile has no AI rows at all.
+   */
+  const tileAiRows = useMemo(() => {
+    const onCard = new Set((placeAisByOwner.get("")?.rows ?? []).map((r) => r.key));
+    const map = new Map<string, PlaceAis["rows"]>();
+    for (const [owner, place] of placeAisByOwner) {
+      map.set(owner, !owner || isPhone ? place.rows : place.rows.filter((r) => !scenarioOwnAi(r, onCard)));
+    }
+    return map;
+  }, [placeAisByOwner, isPhone]);
   const multiplayerOn = normaliseMultiplayer(worldDraft.settings?.multiplayer) !== null;
   const blocks = useMemo(
     () =>
@@ -2243,20 +2341,121 @@ function BlueprintCanvas({
       // Who answers where: the card and every scenario end on their 「AI」
       // block, always — the card's own AI is one row of it — so the place
       // to add another is always where it would land.
-      .concat([placeAisBlock(), ...situationBooks(worldDraft.worldbooks).map((b) => placeAisBlock(b.id))])
+      .concat([placeAisBlock(), ...situationBooks(worldDraft.worldbooks).filter((b) => (tileAiRows.get(b.id) ?? []).length > 0 || !placeAisByOwner.has(b.id)).map((b) => placeAisBlock(b.id))])
       // The card's Context too: the engine draws one for every scenario.
       .concat([{ id: blockId.context(), kind: "context", headSlots: [], rows: [], hiddenCount: 0, total: 0, sharedCount: 0 } satisfies Block])
       // 联机, under the card's face, once friends can play it together.
       .concat(multiplayerOn ? [{ id: blockId.multiplayer, kind: "multiplayer", headSlots: [], rows: [], hiddenCount: 0, total: 0, sharedCount: 0 } satisfies Block] : []),
-    [multiplayerOn, boardGraph, forcedRowIds, presetEntryIds, budget.preferred, expandedBlocks, storyBoard, readOnly, teaching, inLesson, cardHasBackground, revealedSlots, worldDraft.worldbooks, gamePage, loreDrag],
+    [multiplayerOn, boardGraph, forcedRowIds, presetEntryIds, budget.preferred, expandedBlocks, storyBoard, readOnly, teaching, inLesson, cardHasBackground, revealedSlots, worldDraft.worldbooks, gamePage, loreDrag, tileAiRows, placeAisByOwner],
   );
-  /** 「这里的 AI」 of every frame, keyed by owner ("" is the card). */
-  const placeAisByOwner = useMemo(() => {
-    const map = new Map<string, PlaceAis>();
-    map.set("", placeAis(worldDraft, undefined, t as Translate));
-    for (const b of worldDraft.worldbooks ?? []) if (b.host === undefined) map.set(b.id, placeAis(worldDraft, b.id, t as Translate));
-    return map;
-  }, [worldDraft, t]);
+  /** What each AI is handed, knows and gives back: the engine's one picture of the card (the same one
+   *  the assistant's read_map describes), read here for the AI rows and for what a row lights. */
+  const cardMap = useMemo(() => cardMapOf(worldDraft, t as Translate), [worldDraft, t]);
+  /**
+   * The AIs as blocks of their own, in a column to the right of the card's tile: the card's, then
+   * each scenario's under its name. Not on a phone, where a tile is the screen's width and the AIs
+   * stay its last rows. Measured here so the board can place the column, and the cover under it,
+   * before anything is drawn.
+   */
+  /** Each AI its own colour while a glance can tell them apart (the engine's `aiColours`): on its block and on its pills. */
+  const aiColourOf = useCallback((row: { key: string; bookId?: string | null }) => {
+    const ai = mapAiOf(cardMap, { key: row.key, bookId: row.bookId ?? undefined });
+    return ai ? aiColours(cardMap.ais).get(ai.id) : undefined;
+  }, [cardMap]);
+  /** The memory picked in the card's Context: it opens to who adds to it and who reads it. One at a time. */
+  const [pickedMemory, setPickedMemory] = useState<string | null>(null);
+  /** Who uses each box (a shelf of lore, the variables, the memory): the pills on its head. */
+  const usersByBox = useMemo(
+    () => boxUsers(worldDraft, cardMap, [...placeAisByOwner.values()].flatMap((place) => place.rows)),
+    [worldDraft, cardMap, placeAisByOwner],
+  );
+  const aiWords = useMemo(() => ({ nothingIn: String(t("blueprint.cardMap.nothingIn")), knowsNothing: String(t("blueprint.aiBlock.knowsNothing")), knowsHanded: String(t("blueprint.aiBlock.knowsHanded")),
+    foldAmount: (n: number, how: string) => String(t("blueprint.cardMap.group.amount", { n, how })), foldTitle: String(t("blueprint.cardMap.group.title")) }), [t]);
+  // The chips' words are measured in the board's own font, so the column is laid out with the lines
+  // it will really have; measured again once the font has loaded.
+  const [aiFontTick, setAiFontTick] = useState(0);
+  useLayoutEffect(() => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return;
+    const family = getComputedStyle(document.body).fontFamily || "sans-serif";
+    ctx.font = `500 11.5px ${family}`;
+    setAiTextMeasure((text) => ctx.measureText(text).width * 1.03);
+    setAiFontTick((n) => n + 1);
+    let live = true;
+    void document.fonts?.ready.then(() => { if (live) setAiFontTick((n) => n + 1); });
+    return () => { live = false; setAiTextMeasure(null); };
+  }, []);
+  /** The column's height as drawn (it tells the board once it is on the page), which is what places the cover under it. */
+  const [aiColumnDrawnH, setAiColumnDrawnH] = useState<number | null>(null);
+  const aiColumn = useMemo(() => {
+    if (isPhone) return null;
+    const card = placeAisByOwner.get("")?.rows ?? [];
+    const onCard = new Set(card.map((r) => r.key));
+    // A scenario's own AIs. The card's AI carrying on there, and one that is not answering, are
+    // said on the scenario's tile ("who answers here"); they are not another AI.
+    // One AI, one block: a call in the code that reads two scenarios is listed under the first of
+    // them (its name says both). Two blocks for it opened and lit together when it was picked.
+    const listed = new Set(onCard);
+    const more = (worldDraft.worldbooks ?? []).filter((b) => b.host === undefined && b.id !== UNPLACED_WORLDBOOK_ID).flatMap((b) => {
+      const rows = (placeAisByOwner.get(b.id)?.rows ?? []).filter((r) => scenarioOwnAi(r, onCard) && !listed.has(r.key));
+      for (const r of rows) listed.add(r.key);
+      return rows.length ? [{ owner: b.id, title: b.name, rows }] : [];
+    });
+    // With several AIs each is one row and the picked one is open; a card's only AI stands open.
+    const all = [...card, ...more.flatMap((m) => m.rows)];
+    const heights = all.map((row) => aiBlockShape(mapAiOf(cardMap, { key: row.key, bookId: row.bookId ?? undefined }), row, aiWords, undefined, all.length > 1 && row.key !== chosenAi?.key).height);
+    return { more, height: aiColumnHeight(heights, aiBandHeads(card) + more.length) };
+    // aiFontTick: the measure changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPhone, placeAisByOwner, worldDraft.worldbooks, cardMap, aiWords, aiFontTick, chosenAi?.key]);
+  /**
+   * The picked AI, held on screen at the board's left edge while the board moves under it (not on a
+   * phone). On a big card the AI's column and what it uses are screens apart: with the AI held here,
+   * what it knows and changes can be looked at with the AI still in view.
+   */
+  // Which other lorebooks an AI knows, changed on its block (in the AI column or held at the edge).
+  /** An AI named by the creator on its block: a situation's AI in that situation's settings (as its
+   *  settings card renames it), any other in the board's layout (graphLayout.aiNames). Emptied, the name
+   *  the card's code or note gives comes back. */
+  const renameAi = useMemo(() => readOnly ? undefined : (row: { key: string; bookId?: string | null; name: string }, next: string) => {
+    const store = useEditorStore.getState();
+    const name = next.trim().slice(0, 60);
+    if (name === row.name) return;
+    if (row.bookId) {
+      const book = (store.worldDraft.worldbooks ?? []).find((b) => b.id === row.bookId);
+      const patch = book && name ? renameAiPatch(book, name) : null;
+      if (patch) store.updateWorldbook(book!.id, patch);
+      return;
+    }
+    const layout = store.worldDraft.graphLayout ?? { version: GRAPH_LAYOUT_VERSION, nodes: {} };
+    const names = { ...(layout.aiNames ?? {}) };
+    if (name) names[row.key] = name; else delete names[row.key];
+    store.setGraphLayout({ ...layout, aiNames: Object.keys(names).length ? names : undefined });
+  }, [readOnly]);
+  const loreChoiceOfAi = useMemo(() => readOnly ? undefined : (row: { key: string; bookId?: string | null; type?: string }) => {
+    const ai = mapAiOf(cardMap, { key: row.key, bookId: row.bookId ?? undefined });
+    if (!ai?.lore || !row.bookId) return undefined;
+    const own = ai.lore.own;
+    const known = ai.lore.known;
+    const others = cardMap.boxes.filter((b) => b.lore !== undefined && b.lore !== own).map((b) => ({ lore: b.lore!, title: b.title }));
+    if (others.length === 0) return undefined;
+    return {
+      known, others,
+      onShare: (lore: string, on: boolean) => {
+        const st = useEditorStore.getState();
+        const book = (st.worldDraft.worldbooks ?? []).find((b) => b.id === row.bookId);
+        if (!book?.station) return;
+        st.updateWorldbook(book.id, { station: { ...book.station, sees: { ...book.station.sees, lore: toggledLore(known, lore, on) } } } as never);
+        captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: on ? "knows_add" : "knows_stop", ai: row.type ?? "turn" });
+      },
+    };
+  }, [readOnly, cardMap]);
+  const pinnedAi = useMemo(() => {
+    if (isPhone || !aiColumn || !chosenAi || holdFor !== `${chosenAi.key}|${chosenAi.bookId ?? ""}`) return null;
+    const rows = [...placeAisByOwner.values()].flatMap((p) => p.rows);
+    return rows.find((r) => r.key === chosenAi.key && (r.bookId ?? null) === (chosenAi.bookId ?? null))
+      ?? rows.find((r) => r.key === chosenAi.key) ?? null;
+  }, [isPhone, aiColumn, chosenAi, placeAisByOwner, holdFor]);
   const lineup = useMemo(() => {
     if (!showAiLineup) return null;
     const cardName = worldDraft.graphLayout?.cardTitle?.trim() || worldDraft.name?.trim() || String(t("blueprint.frame.cardFrame"));
@@ -3064,6 +3263,40 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         // (Godot's companions, 1984's room director): the engine's recipe is
         // not the whole story, and the block says so.
         if (frontendFacts.aiCalls) cardRows.push({ key: "code", icon: "in", text: t("blueprint.ctx.row.codeContext", { count: frontendFacts.aiCalls }), title: t("blueprint.custom.contextIntro"), tag: String(t("blueprint.aiType.custom")), onClick: open });
+        // The card's other memories, a line each (owner, 12/14): a history an AI keeps, the notes one
+        // writes for others, a memory the game writes to. Picked, a memory says who adds to it and who
+        // reads it, each AI as its own pill. The engine's `memoriesOf` is the one list of them.
+        if (!isPhone) {
+          const aiRows = [...placeAisByOwner.values()].flatMap((place) => place.rows);
+          const who = (id: string): NonNullable<ContextRowView["who"]> => {
+            const row = aiRows.find((r) => r.bookId === id) ?? (id === CARD_AI ? aiRows.find((r) => r.key === "narrator") : undefined);
+            const ai = mapAiOf(cardMap, row ?? { key: id, bookId: id });
+            return {
+              name: row?.name || ai?.name || id,
+              colour: (row && aiColourOf(row)) ?? aiColourOf({ key: id, bookId: id }),
+              ...(row ? { onPick: () => setChosenAi((was) => (was?.key === row.key ? null : { key: row.key, bookId: row.bookId })) } : {}),
+            };
+          };
+          for (const memory of memoriesOf(worldDraft)) {
+            if (memory.where !== "card" || memory.kind === "conversation") continue;
+            const picked = pickedMemory === memory.id;
+            const sub = memory.note || String(t(`blueprint.cardMap.keeps.${memory.kind}`));
+            cardRows.push({ key: `mem:${memory.id}`, icon: "memory", text: cardMap.boxes.find((box) => box.id === `mem:${memory.id}`)?.title ?? memory.name, sub, title: sub, picked, onClick: () => setPickedMemory((was) => (was === memory.id ? null : memory.id)) });
+            if (!picked) continue;
+            const written = memory.kind === "transcript";
+            const adds: ContextRowView[] = [
+              ...(memory.byCode ? [{ key: `mem:${memory.id}:adds:game`, icon: "memory" as const, text: String(t("blueprint.memoryBox.byCode")), who: { name: String(t("blueprint.memoryBox.game")) } }] : []),
+              ...memory.writers.map((id) => ({ key: `mem:${memory.id}:adds:${id}`, icon: "memory" as const, text: String(t("blueprint.memoryBox.says")), who: who(id) })),
+            ];
+            const reads: ContextRowView[] = memory.readers.map((id) => {
+              const limit = ((worldDraft.worldbooks ?? []).find((b) => b.id === id)?.station as { sees?: { memories?: { id: string; limit?: number }[] } } | undefined)?.sees?.memories?.find((m) => m.id === memory.id)?.limit;
+              return { key: `mem:${memory.id}:reads:${id}`, icon: "memory" as const, text: written ? String(t("blueprint.memoryBox.last", { n: limit ?? MEMORY_READ_DEFAULT })) : "", who: who(id) };
+            });
+            if (adds[0]) adds[0] = { ...adds[0], label: String(t("blueprint.memoryBox.adds")) };
+            if (reads[0]) reads[0] = { ...reads[0], label: String(t("blueprint.memoryBox.reads")) };
+            cardRows.push(...adds, ...reads);
+          }
+        }
         return cardRows;
       }
       if (!book) return rows;
@@ -3120,7 +3353,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       });
       return rows;
     },
-    [worldDraft.worldbooks, worldDraft.rootComponent, (worldDraft as { game?: unknown }).game, contextBadges, cardHistoryLimit, cardSummaryOn, frontendFacts.aiCalls, frontendFacts.scene, frontendFacts.sceneEvents, poolTint, t],
+    [worldDraft, contextBadges, cardHistoryLimit, cardSummaryOn, frontendFacts.aiCalls, frontendFacts.scene, frontendFacts.sceneEvents, poolTint, t, isPhone, placeAisByOwner, cardMap, aiColourOf, pickedMemory],
   );
 
 
@@ -3291,15 +3524,16 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       })() : {}),
       ...(block.kind === "context" ? { contextRows: contextRowsFor(block).length } : {}),
       ...(block.kind === "ais" ? {
-        aiRows: placeAisByOwner.get(block.ownerId ?? "")?.rows.length ?? 1,
-        aiBands: aiBandHeads(placeAisByOwner.get(block.ownerId ?? "")?.rows ?? []),
+        aiRows: tileAiRows.get(block.ownerId ?? "")?.length ?? 1,
+        aiBands: aiBandHeads(tileAiRows.get(block.ownerId ?? "") ?? []),
+        ...(aiColumn && !block.ownerId ? { aiColumnH: aiColumnDrawnH ?? aiColumn.height } : {}),
       } : {}),
       ...(block.kind === "scene" ? { sceneWide: device === "desktop", sceneBare: isBareScene(block) } : {}),
       ...(block.kind === "frontend" ? { frontendDesktop: !!gameScreen || device === "desktop", frontendFilesH: defaultChat || gameScreen ? 0 : frontendFilesStripHeight(frontendFacts.files.length) } : {}),
       ...(hasPackDoor(block) ? { packDoor: true } : {}),
       ...(!isWritingBlock(block) && isUnfolded(block) ? { unfolded: true } : {}),
     }),
-    [isUnfolded, openGroupsOf, collapsedSet, openedTexts, openRowIds, editorMeasurements, contextRowsFor, placeAisByOwner, glance, phone, phoneHeadOnly, device, worldDraft.description, worldDraft.entries, defaultChat, isWritingBlock, writingEntriesFor, isBareScene, hasPackDoor, entryFolders, presetsTitle, collapsedFolders, cardHasBackground, anyOpeningWritten, screenFolded, frontendFacts, gateLayoutFor, gameScreen],
+    [isUnfolded, openGroupsOf, collapsedSet, openedTexts, openRowIds, editorMeasurements, contextRowsFor, placeAisByOwner, tileAiRows, aiColumn, aiColumnDrawnH, glance, phone, phoneHeadOnly, device, worldDraft.description, worldDraft.entries, defaultChat, isWritingBlock, writingEntriesFor, isBareScene, hasPackDoor, entryFolders, presetsTitle, collapsedFolders, cardHasBackground, anyOpeningWritten, screenFolded, frontendFacts, gateLayoutFor, gameScreen],
   );
   /** Whether a face block (the card's interface, a module's scene) has a
    *  real preview to show — which puts it on a row of its own, full width. */
@@ -3369,6 +3603,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       viewWidth: view.width,
       worldbooks: situationBooks(useEditorStore.getState().worldDraft.worldbooks),
       headerH: (id) => headerHForRef.current(id),
+      aiColumn: !phoneRef.current,
+      boxes: !phoneRef.current,
       ...(phoneRef.current ? { widths: phoneTileWidths(view.width) } : readOnlyRef.current ? { widths: readOnlyTileWidths(view.width) } : {}),
     });
     const pos: Record<string, { x: number; y: number }> = {};
@@ -3435,7 +3671,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   /** Node ids currently being dragged — the rebuild pass must not move them. */
 
   const insetsRef = useRef(edgeInsets);
-  insetsRef.current = edgeInsets;
+  // The held AI covers the board's left edge: what is framed stands clear of it.
+  insetsRef.current = pinnedAi ? { left: (edgeInsets?.left ?? 0) + PINNED_AI_W + PINNED_AI_GAP + PINNED_AI_LINES, right: edgeInsets?.right ?? 0 } : edgeInsets;
 
   /** Frame id → its measured box, for sizing the node and for hit-testing a
    *  drop. Recomputed with the formation, never guessed from the DOM. */
@@ -3469,6 +3706,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       worldbooks: situationBooks(worldDraft.worldbooks),
       onGroups: (groups) => { situationGroupsRef.current = groups; },
       headerH: headerHFor,
+      aiColumn: !isPhone,
+      boxes: !isPhone,
       ...(isPhone ? { widths: phoneTileWidths(view.width) } : readOnly ? { widths: readOnlyTileWidths(view.width) } : {}),
     });
     // The signature carries every block height, so a block that grows for a
@@ -3646,7 +3885,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   teachingRef.current = teaching;
 
   const fitBetweenDocks = useCallback(
-    (duration = 0, wholeBoard = false, only?: ReadonlySet<string>, dryRun = false, reserve: { right?: number; bottom?: number; zoom?: number } = {}): number | false | void | Promise<boolean> => {
+    (duration = 0, wholeBoard = false, only?: ReadonlySet<string>, dryRun = false, reserve: { right?: number; bottom?: number; zoom?: number; start?: boolean } = {}): number | false | void | Promise<boolean> => {
       const flow = flowViewportRef.current;
       const rect = containerRef.current?.getBoundingClientRect();
       const nodes = only ? flow.getNodes().filter((n) => only.has(n.id)) : flow.getNodes();
@@ -3659,7 +3898,21 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       // right. The viewport then centred that phantom, which put the card's
       // own block off the left edge of the screen on every card in the
       // library. React Flow warns about exactly this in the console.
-      let b = flow.getNodesBounds(nodes);
+      // Measured sizes: a block sized by its content has none on the node the board hands
+      // back after a rebuild, only in React Flow's own lookup (a scenario's lore block came out 0×0
+      // and the camera stayed where it was).
+      let b = flow.getNodesBounds(nodes.map((n) => { const drawn = flow.getInternalNode(n.id); return drawn?.measured?.width ? drawn : n; }));
+      // Not measured at all: where they are drawn on the screen, in board units.
+      if (!(b.width > 0) || !(b.height > 0)) {
+        const boxes = nodes
+          .map((n) => containerRef.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(n.id)}"]`)?.getBoundingClientRect())
+          .filter((r): r is DOMRect => !!r && r.width > 0 && r.height > 0);
+        if (boxes.length) {
+          const a = flow.screenToFlowPosition({ x: Math.min(...boxes.map((r) => r.left)), y: Math.min(...boxes.map((r) => r.top)) });
+          const z = flow.screenToFlowPosition({ x: Math.max(...boxes.map((r) => r.right)), y: Math.max(...boxes.map((r) => r.bottom)) });
+          b = { x: a.x, y: a.y, width: z.x - a.x, height: z.y - a.y };
+        }
+      }
       if (!(b.width > 0) || !(b.height > 0)) return;
       // The whole board is its loose notes, pictures and areas too: "see everything" left them off screen.
       if (wholeBoard && !only) {
@@ -3709,7 +3962,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       setBoardOverflows(b.width * zoom > availW - pad || b.height * zoom > availH - pad);
       return flow.setViewport(
         {
-          x: left + availW / 2 - (b.x + b.width / 2) * zoom,
+          // `reserve.start`: wider than the strip at the floor, it is shown from its left end, next to
+          // what stands on the left (a held AI), not centred with both ends cut.
+          x: reserve.start && b.width * zoom > availW - pad * 2 ? left + pad - b.x * zoom : left + availW / 2 - (b.x + b.width / 2) * zoom,
           y: top + ((storyBoardRef.current || reserve.zoom) && b.height * zoom > availH - pad ? pad : availH / 2 - b.height * zoom / 2) - b.y * zoom,
           zoom,
         },
@@ -4487,6 +4742,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           width: box?.width ?? 236,
           height: box?.height ?? 46,
           open,
+          boxed: !isPhone,
           total: frame.total,
           own: frame.own,
           shared: frame.shared,
@@ -4559,6 +4815,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         // foot of a long tile they read as its footnote, and zoomed out they
         // were not there at all). The ones answering the player first.
         speakers: speakersOf(placeAisByOwner.get(frame.ownerId ?? "")),
+        // The card's title keeps its AI pills with the AI blocks beside it (owner, 12/14: the pills are
+        // the architecture: a tile says who answers in it; the blocks say what each of them gets).
         // In a playtest, the place whose AI just answered lights up too.
         aiLit: (litFrames?.has(frame.id) ?? false) || (ranLastTurn?.owner != null && ranLastTurn.owner === (frame.ownerId ?? "")),
         ...(g && typeof g.data.note === "string" ? { note: g.data.note } : {}),
@@ -4592,7 +4850,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       // out above the card's tile in board coordinates and drawn whether or
       // not that tile is open. Everything else lives in a frame and goes with
       // it.
-      const isFace = block.kind === "card" || block.kind === "background" || block.kind === "multiplayer" || (block.kind === "frontend" && !block.ownerId);
+      // The card's AIs, as a column of blocks, stand beside its tile the same way.
+      const isFace = block.kind === "card" || block.kind === "background" || block.kind === "multiplayer" || (block.kind === "frontend" && !block.ownerId) || (!!aiColumn && block.kind === "ais" && !block.ownerId);
       if (!block.loose && !isFace && !openNow.has(frameId)) continue;
       // The card's openings are alternatives with one switch between them, so
       // only the one in hand is on the board. The others have no box in the
@@ -4604,6 +4863,114 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       // Without this it fell back to BLOCK_W and came out as two 300px
       // squares above a 1160px tile instead of spanning it.
       const ownBox = isFace ? frameBoxes.get(block.id) : undefined;
+      /** The pills on a box's head: the AIs that use it. A click picks the AI (again: lets it go), as a
+       *  click on its block does; pointing at one lights what it uses. Not on a phone, where the AIs
+       *  are rows of the tile and nothing is picked. */
+      const usersFor = (block: Block): BoxUsersData | undefined => {
+        if (isPhone || block.loose || (block.kind !== "lore" && block.kind !== "state" && block.kind !== "context")) return undefined;
+        const found = usersByBox.get(boxKey(block.kind, block.ownerId));
+        if (!found?.length) return undefined;
+        // A lorebook drawn as several sections: how much of it an AI knows is said of the book, not of each section.
+        const sections = block.kind === "lore" && blocks.filter((b) => b.kind === "lore" && (b.ownerId ?? "") === (block.ownerId ?? "") && !b.loose).length > 1;
+        return {
+          users: sections ? found.map(({ amount: _amount, ...user }) => user) : found,
+          pickedKey: chosenAi?.key ?? null,
+          onPick: (user) => {
+            frameOnPickRef.current = true;
+            setChosenAi((was) => (was?.key === user.key ? null : { key: user.key, bookId: user.bookId }));
+            captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: "pick_from_box", ai: block.kind });
+          },
+          onHover: (user) => lightAiRef.current(user ? { key: user.key, bookId: user.bookId } : null),
+        };
+      };
+      /** 「这里的 AI」 of one place, with everything a row or a block of it can do. `host` is the board
+       *  block it is drawn in: a place's own, or the card's column for the AIs of every place. */
+      const aisDataFor = (owner: string, host: string) => ({
+                ...placeAisByOwner.get(owner)!,
+                // A row opens in the floating editor beside it, like every object on the board:
+                // an AI on its settings, the card's own AI on its judge. The
+                // open one is lit the way a selected row is.
+                // Every row opens on `ai:<its key>`: an AI on its book, the
+                // card's own AI on "narrator", a call in the code on its place.
+                ran: ranLastTurn?.keys,
+                mapAi: (row: { key: string; bookId?: string | null }) => mapAiOf(cardMap, { key: row.key, bookId: row.bookId ?? undefined }),
+                colourOf: (row: { key: string; bookId?: string | null }) => aiColourOf(row),
+                onHoverAi: (row: { key: string; bookId?: string | null } | null) => lightAiRef.current(row),
+                onGoToBox: (row: { key: string; bookId?: string | null }, box: string) => goToAiBoxRef.current(row, box),
+                pickedKey: chosenAi?.key ?? null,
+                onPickAi: (row: { key: string; bookId?: string | null; type?: string }) => {
+                  if (chosenAi?.key !== row.key) frameOnPickRef.current = true;
+                  setChosenAi((was) => (was?.key === row.key ? was : { key: row.key, bookId: row.bookId }));
+                  captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: "pick", ai: row.type ?? "turn" });
+                },
+                // Which other lorebooks an AI knows, changed on its block: the same write as "Also knows" in its settings.
+                loreChoiceOf: loreChoiceOfAi,
+                onRenameAi: renameAi,
+                onModelChanged: (row: { type?: string }) => captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: "model", ai: row.type ?? "turn" }),
+                openKey: selection?.type === "node" && (aiOpenedIn === null || aiOpenedIn === host)
+                  ? placeAisByOwner.get(owner)!.rows.find((r) => `ai:${r.bookId ?? r.key}` === selection.id)?.key ?? null
+                  : null,
+                onToggle: (key: string, _memory?: boolean, bookId?: string) => {
+                  // A bare code call has no object to inspect: open the code at the call.
+                  const row = placeAisByOwner.get(owner)!.rows.find((r) => r.key === key);
+                  // A call in the code opens like any AI, on what the code
+                  // says about it; the code itself is one button further.
+                  setAiOpenedIn(host);
+                  if (aiColumn) captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: "open", ai: row?.type ?? "turn" });
+                  setSelection({ type: "node", id: row && !row.bookId && (row.code || row.codeAt || row.game) ? `ai:${row.key}` : aiInspectorId(bookId) });
+                },
+                ...(readOnly ? {} : {
+                  onRemove: (bookId: string) => removeAi(bookId),
+                  removeOther: (key: string) => {
+                    const row = placeAisByOwner.get(owner)!.rows.find((r) => r.key === key);
+                    if (!row) return null;
+                    if (row.game) return "remove";
+                    const at = row.code ?? row.codeAt;
+                    if (!at) return null;
+                    // A compiled bundle has no source the assistant could edit.
+                    const line = worldDraft.rootComponent?.files?.[at.file]?.split("\n")[at.line - 1] ?? "";
+                    return line.length > 3000 ? null : "ask";
+                  },
+                  onRemoveOther: (key: string) => {
+                    const row = placeAisByOwner.get(owner)!.rows.find((r) => r.key === key);
+                    if (!row) return;
+                    if (row.game) {
+                      const game = (useEditorStore.getState().worldDraft as { game?: { ais?: unknown[] } | null }).game;
+                      if (!game || !Array.isArray(game.ais)) return;
+                      if (selection?.type === "node" && selection.id === `ai:${key}`) setSelection(null);
+                      useEditorStore.getState().setField("game" as never, { ...game, ais: game.ais.filter((_, i) => `game:${i}` !== key) } as never);
+                      return;
+                    }
+                    const at = row.code ?? row.codeAt;
+                    if (!at) return;
+                    const detail: StudioAskDetail = { prompt: t("blueprint.codeAi.removePrompt", { name: row.name, file: at.file, line: at.line }) };
+                    window.dispatchEvent(new CustomEvent(STUDIO_ASK_EVENT, { detail }));
+                  },
+                  onNote: () => addNoteOnRef.current(host),
+                  // A call written in the code, moved onto the card: written into the assistant's
+                  // composer, not sent. The creator reads the request before it costs anything.
+                  canMoveOntoCard: (key: string) => {
+                    const row = placeAisByOwner.get(owner)!.rows.find((r) => r.key === key);
+                    const at = row?.code ?? row?.codeAt;
+                    if (!at) return false;
+                    // A compiled bundle has no source the assistant could edit (the same test as removing a call).
+                    return (worldDraft.rootComponent?.files?.[at.file]?.split("\n")[at.line - 1] ?? "").length <= 3000;
+                  },
+                  onMoveOntoCard: (key: string) => {
+                    const row = placeAisByOwner.get(owner)!.rows.find((r) => r.key === key);
+                    const at = row?.code ?? row?.codeAt;
+                    if (!at) return;
+                    useStudioStore.getState().setAssistantMode("build");
+                    // A name the creator gave it on the board goes with it, so the AI on the card keeps it.
+                    const given = useEditorStore.getState().worldDraft.graphLayout?.aiNames?.[key]?.trim();
+                    const detail: StudioAskDetail = { prompt: t("blueprint.cardMap.move.prompt", { where: `${at.file}:${at.line}` }) + (given ? t("blueprint.cardMap.move.named", { name: given }) : "") };
+                    window.dispatchEvent(new CustomEvent(STUDIO_ASK_EVENT, { detail }));
+                  },
+                }),
+                ...(readOnly || !owner
+                  ? {}
+                  : { onKeepNarrator: (keep: boolean) => useEditorStore.getState().updateWorldbook(owner, { narratorHere: keep || undefined }) }),
+              });
       if (isWritingBlock(block)) {
         const kind = block.kind === "opening" ? "opening" : "setting";
         const gate = gateLayoutFor(block);
@@ -4613,7 +4980,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           // excerpt showing, the board 「看着太多东西」). Always, not by zoom:
           // switching by zoom re-packed the board under the pointer.
           kind, entries, readOnly, compact: true, quiet: false, linkCounts: entryLinkCounts, headOnly: phoneHeadOnly(block, gate), ownerId: block.ownerId, shared: block.sharedCount, total: block.total - block.sharedCount,
-          width: laid?.w, flush: !!laid && !block.loose, fillHeight: laid?.h,
+          width: laid?.w, flush: !!laid && !block.loose, boxed: !isPhone, fillHeight: laid?.h, users: usersFor(block),
           onPieceDrag, onPieceSelect,
           folders: gate?.folders ?? entryFolders, onSelectFolder: selectPieces, presetsTitle,
           collapsedFolders: gate?.collapsedFolders ?? collapsedFolders,
@@ -4709,10 +5076,10 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         // "还没有变量" tells someone who has never made one nothing at all.
         // Inside a module, where the creator has plainly found the feature,
         // the short form is the right one.
-        width: ownBox?.width ?? laid?.w, flush: !!laid && !block.loose, fillHeight: laid?.h,
+        width: ownBox?.width ?? laid?.w, flush: !!laid && !block.loose, boxed: !isPhone, fillHeight: laid?.h, users: usersFor(block),
         // A piece's top edge is a seam unless it is the first row, and its
         // left edge is one only when it shares the row with another piece.
-        seamTop: !!laid && laid.y > headerHFor(blockId.frame(block.ownerId ?? null)), seamLeft: !!laid && laid.x > 0,
+        seamTop: !!laid && laid.y > headerHFor(blockId.frame(block.ownerId ?? null)), seamLeft: !!laid && laid.x > (isPhone ? 0 : BOX_PAD),
         ownerId: block.ownerId ?? null, onPieceDrag, onPieceSelect,
         // "… N more" unfolds in place; 「收起」 folds it back.
         unfolded: isUnfolded(block),
@@ -4766,56 +5133,18 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         ...(block.kind === "ais" && placeAisByOwner.get(block.ownerId ?? "")
           ? {
               ais: {
-                ...placeAisByOwner.get(block.ownerId ?? "")!,
-                // A row opens in the floating editor beside it, like every object on the board:
-                // an AI on its settings, the card's own AI on its judge. The
-                // open one is lit the way a selected row is.
-                // Every row opens on `ai:<its key>`: an AI on its book, the
-                // card's own AI on "narrator", a call in the code on its place.
-                ran: ranLastTurn?.keys,
-                openKey: selection?.type === "node" && (aiOpenedIn === null || aiOpenedIn === block.id)
-                  ? placeAisByOwner.get(block.ownerId ?? "")!.rows.find((r) => `ai:${r.bookId ?? r.key}` === selection.id)?.key ?? null
-                  : null,
-                onToggle: (key: string, _memory?: boolean, bookId?: string) => {
-                  // A bare code call has no object to inspect: open the code at the call.
-                  const row = placeAisByOwner.get(block.ownerId ?? "")!.rows.find((r) => r.key === key);
-                  // A call in the code opens like any AI, on what the code
-                  // says about it; the code itself is one button further.
-                  setAiOpenedIn(block.id);
-                  setSelection({ type: "node", id: row && !row.bookId && (row.code || row.codeAt || row.game) ? `ai:${row.key}` : aiInspectorId(bookId) });
-                },
-                ...(readOnly ? {} : {
-                  onRemove: (bookId: string) => removeAi(bookId),
-                  removeOther: (key: string) => {
-                    const row = placeAisByOwner.get(block.ownerId ?? "")!.rows.find((r) => r.key === key);
-                    if (!row) return null;
-                    if (row.game) return "remove";
-                    const at = row.code ?? row.codeAt;
-                    if (!at) return null;
-                    // A compiled bundle has no source the assistant could edit.
-                    const line = worldDraft.rootComponent?.files?.[at.file]?.split("\n")[at.line - 1] ?? "";
-                    return line.length > 3000 ? null : "ask";
-                  },
-                  onRemoveOther: (key: string) => {
-                    const row = placeAisByOwner.get(block.ownerId ?? "")!.rows.find((r) => r.key === key);
-                    if (!row) return;
-                    if (row.game) {
-                      const game = (useEditorStore.getState().worldDraft as { game?: { ais?: unknown[] } | null }).game;
-                      if (!game || !Array.isArray(game.ais)) return;
-                      if (selection?.type === "node" && selection.id === `ai:${key}`) setSelection(null);
-                      useEditorStore.getState().setField("game" as never, { ...game, ais: game.ais.filter((_, i) => `game:${i}` !== key) } as never);
-                      return;
-                    }
-                    const at = row.code ?? row.codeAt;
-                    if (!at) return;
-                    const detail: StudioAskDetail = { prompt: t("blueprint.codeAi.removePrompt", { name: row.name, file: at.file, line: at.line }) };
-                    window.dispatchEvent(new CustomEvent(STUDIO_ASK_EVENT, { detail }));
-                  },
-                  onNote: () => addNoteOnRef.current(block.id),
-                }),
-                ...(readOnly || !block.ownerId
-                  ? {}
-                  : { onKeepNarrator: (keep: boolean) => useEditorStore.getState().updateWorldbook(block.ownerId!, { narratorHere: keep || undefined }) }),
+                ...aisDataFor(block.ownerId ?? "", block.id),
+                // A scenario's tile: without its own AIs, which stand once, in the column.
+                ...(block.ownerId ? { rows: tileAiRows.get(block.ownerId) ?? [] } : {}),
+                // The card's AIs stand in a column of their own beside its tile, each a block: who it
+                // is, what comes in, what it knows, what goes out. The AIs of its scenarios follow, under their names.
+                ...(aiColumn && !block.ownerId ? {
+                  asBlocks: true,
+                  words: aiWords,
+                  onColumnHeight: (height: number) => setAiColumnDrawnH((was) => (was !== null && Math.abs(was - height) < 2 ? was : height)),
+                  onFrameColumn: () => frameAiColumnRef.current(block.id),
+                  more: aiColumn.more.map((m) => ({ title: m.title, ais: { ...aisDataFor(m.owner, block.id), rows: m.rows, asBlocks: true, words: aiWords } })),
+                } : {}),
               },
             }
           : {}),
@@ -5057,7 +5386,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     packUpdates, worldDraft.installedBundles,
     blocks, gates, graph, positions, frameBoxes, collapsedSet, openedTexts, openRowIds, editorMeasurements, measureEditor, toggleOpenRow, selection, multiSelected, focusIds, firedBy,
     gateIndex, displayTitle, previewFor, graphById, draftById, t, readOnly, recentIds, turnMark,
-    budget, linkCounts, entryLinkCounts, liveGating, liveVars, recentChanges, lastTurn, lastWhy, onDrillPanel, toggleBlockCollapse, contextRowsFor, contextScopeFor, placeAisByOwner, aiOpenedIn,
+    aiColumn, aiWords, chosenAi, cardMap, loreChoiceOfAi, renameAi, usersByBox, aiColourOf, budget, linkCounts, entryLinkCounts, liveGating, liveVars, recentChanges, lastTurn, lastWhy, onDrillPanel, toggleBlockCollapse, contextRowsFor, contextScopeFor, placeAisByOwner, aiOpenedIn,
     toggleOpeningText, expandBlockRows, onRowClick, onRowDoubleClick, worldDraft.name, isPhone, phoneHeadOnly,
     worldDraft.description, previewOwnedElsewhere, previewDocked, sandboxedScreen, glance, phone, pickTrayItem, activationLabelFor, roster, litFrames, lightSources, headerHFor, clickRow, toggleMulti, screenFolded, toggleScreenFold,
     defaultChat, storyBoard, worldDraft.entries, chromeFor, presetsTitle, collapsedFolders, renamingFolderId, toggleFolder, gateLayoutFor, toggleGateGroup, cardHasBackground, blockTools, isWritingBlock, writingEntriesFor, showRelationships, blueprintDocumentKey, previewGreeting, previewGreetingId, selectPreviewOpening,
@@ -5145,13 +5474,188 @@ ${frontendFacts.sceneEvents.join(" · ")}`
    *  handles sit on the block, not inside the row, so a style rule names
    *  them by handle id (studio-theme.css hides every dot otherwise). */
   const rowDotsStyleRef = useRef<HTMLStyleElement | null>(null);
+  /** The AI row under the pointer lights what that AI touches (ai-touch.ts), the same way. */
+  const aiTouchStyleRef = useRef<HTMLStyleElement | null>(null);
   useEffect(() => {
     const el = document.createElement("style");
     el.setAttribute("data-row-dots", "");
     document.head.appendChild(el);
     rowDotsStyleRef.current = el;
-    return () => { el.remove(); rowDotsStyleRef.current = null; };
+    const touch = document.createElement("style");
+    touch.setAttribute("data-ai-touch", "");
+    document.head.appendChild(touch);
+    aiTouchStyleRef.current = touch;
+    return () => { el.remove(); rowDotsStyleRef.current = null; touch.remove(); aiTouchStyleRef.current = null; };
   }, []);
+  // The AI in hand: the one the pointer is on, or else the one whose settings are open. The board
+  // lights what it knows and changes and draws its lines; one AI's at a time, so seven AIs are never
+  // seven sets of lines at once.
+  const [hotAi, setHotAi] = useState<{ key: string; bookId?: string | null } | null>(null);
+  const lightAiRef = useRef<(row: { key: string; bookId?: string | null } | null) => void>(() => {});
+  lightAiRef.current = (row) => setHotAi((was) => (was?.key === row?.key ? was : row ? { key: row.key, bookId: row.bookId } : null));
+  const pickedAi = useMemo(() => {
+    if (selection?.type !== "node" || !selection.id.startsWith("ai:")) return null;
+    for (const place of placeAisByOwner.values()) {
+      const row = place.rows.find((r) => `ai:${r.bookId ?? r.key}` === selection.id || `ai:${r.key}` === selection.id || (r.key === "narrator" && selection.id === aiInspectorId(undefined)));
+      if (row) return { key: row.key, bookId: row.bookId };
+    }
+    return null;
+  }, [selection, placeAisByOwner]);
+  // Pointing at another AI previews its lines without changing the pick.
+  const aiInHand = hotAi ?? chosenAi ?? pickedAi;
+  useEffect(() => {
+    const style = aiTouchStyleRef.current;
+    if (!style) return;
+    const ai = aiInHand ? mapAiOf(cardMap, { key: aiInHand.key, bookId: aiInHand.bookId ?? undefined }) : undefined;
+    style.textContent = ai
+      ? touchCss(blocks, aiTouches(worldDraft, ai), { knows: String(t("blueprint.aiTouch.knows")), changes: String(t("blueprint.aiTouch.changes")), both: String(t("blueprint.aiTouch.both")) },
+          // An AI's settings open over the board, so the AI in hand is in practice the one pointed at:
+          // the shelves it does not use step back for as long as the pointer is on it.
+          { quietRest: !!aiColumn, foldedTile: (owner) => (openFrames.has(blockId.frame(owner)) ? null : blockId.frame(owner)), colour: aiColourOf(aiInHand!), pills: !isPhone })
+      : "";
+  }, [aiInHand, hotAi, chosenAi, pickedAi, cardMap, blocks, worldDraft, t, aiColumn, openFrames, aiColourOf, isPhone]);
+  // The card changed under a pointed-at AI (the assistant, an undo): the pointer's light is put out, not left on blocks that moved.
+  useEffect(() => { setHotAi(null); }, [worldDraft]);
+  // Letting go of the picked AI (its ×, Esc) unmounts the held block under the pointer, and an unmounted
+  // block never hears the pointer leave: put its light out here, or the board stays lit for an AI no longer held.
+  useEffect(() => { if (!chosenAi) setHotAi(null); }, [chosenAi]);
+  /**
+   * The lines of the AI in hand, on the board's own wires: from each block it knows to its KNOWS
+   * line, from the player's screen to IN when the game calls it, and from OUT back to what it
+   * changes (the lamp's gold, with the arrow at the block). No words on them: the AI's block says
+   * what, the line says where.
+   */
+  const aiEdges = useMemo<Edge[]>(() => {
+    if (!aiColumn || !aiInHand) return [];
+    // Held at the screen's edge: its own lines come from there (HeldAiLinks), not from the column a board away.
+    if (pinnedAi && pinnedAi.key === aiInHand.key) return [];
+    const ai = mapAiOf(cardMap, { key: aiInHand.key, bookId: aiInHand.bookId ?? undefined });
+    if (!ai) return [];
+    const column = blockId.ais();
+    const shown = (block: Block) => openFrames.has(blockId.frame(block.ownerId ?? null));
+    const quiet = "rgba(235, 231, 222, 0.5)";
+    const gold = "#f0c674";
+    const plain = { type: "wire" as const, selectable: false, focusable: false, deletable: false, interactionWidth: 0, zIndex: 6, data: { ai: true } };
+    const out: Edge[] = [];
+    for (const touch of aiTouches(worldDraft, ai)) {
+      for (const block of blocks) {
+        if (block.kind !== touch.kind || (block.ownerId ?? "") !== touch.owner || block.loose || !shown(block)) continue;
+        if (touch.knows) out.push({ ...plain, id: `ai-knows:${block.id}`, source: block.id, sourceHandle: "block-out", target: column, targetHandle: aiPartHandle(aiInHand.key, "knows"), style: { stroke: quiet, strokeWidth: 1.5 } });
+        if (touch.changes) out.push({
+          ...plain, id: `ai-changes:${block.id}`, source: column, sourceHandle: `${aiPartHandle(aiInHand.key, "out")}|from`, target: block.id, targetHandle: "block-in",
+          markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: gold }, style: { stroke: gold, strokeWidth: 1.6 },
+        });
+      }
+    }
+    // The game calls it: the line comes from the player's screen, which is where that code lives.
+    const screen = ai.from ? blocks.find((b) => b.kind === "frontend" && !b.ownerId) : undefined;
+    if (screen) out.push({ ...plain, id: `ai-in:${screen.id}`, source: screen.id, sourceHandle: "block-out", target: column, targetHandle: aiPartHandle(aiInHand.key, "in"), style: { stroke: quiet, strokeWidth: 1.5, strokeDasharray: "5 4" } });
+    return out;
+  }, [aiColumn, aiInHand, cardMap, worldDraft, blocks, openFrames, pinnedAi]);
+  const boardEdges = useMemo(() => (aiEdges.length ? [...rfEdges, ...aiEdges] : rfEdges), [rfEdges, aiEdges]);
+  /**
+   * A chip on an AI's block (a lorebook, the variables, a memory) goes to the blocks it names, at a
+   * size that can be read. The AI's column stands past everything it can know, so on a big card what
+   * it names can be a whole board away: its lines say where, the chip takes you there.
+   */
+  /** The blocks on the board an AI uses, all of them or only those one chip names. */
+  const blocksAiUses = (ai: NonNullable<ReturnType<typeof mapAiOf>>, box?: string) => {
+    const ids = new Set<string>();
+    // Drawn and with a size: a section holding nothing to show is on the board but hidden.
+    const seen = (id: string) => { const el = containerRef.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`); return !!el && el.offsetWidth > 0 && el.offsetHeight > 0; };
+    const picked = box === undefined ? ai : { ...ai, knows: ai.knows.filter((k) => k.box === box), outs: ai.outs.filter((o) => o.box === box) };
+    for (const touch of aiTouches(worldDraft, picked)) {
+      // A scenario folded to its tile: the tile is where it is.
+      const frame = blockId.frame(touch.owner || null);
+      if (touch.owner && !openFrames.has(frame)) { if (rf.getNode(frame)) ids.add(frame); continue; }
+      const found = blocks.filter((block) => block.kind === touch.kind && (block.ownerId ?? "") === touch.owner && !block.loose && seen(block.id));
+      for (const block of found) ids.add(block.id);
+      // What it uses is drawn in the scenario's tile itself: the tile, then.
+      if (!found.length && touch.owner && rf.getNode(frame)) ids.add(frame);
+    }
+    return ids;
+  };
+  /** Frames what one of an AI's chips names; false when it has no place on the board (an AI's own book that is not a scenario). */
+  const goToAiBoxRef = useRef<(row: { key: string; bookId?: string | null }, box: string) => boolean>(() => false);
+  goToAiBoxRef.current = (row, box) => {
+    const ai = mapAiOf(cardMap, { key: row.key, bookId: row.bookId ?? undefined });
+    if (!ai) return false;
+    const only = blocksAiUses(ai, box);
+    if (!only.size) {
+      // Not on the board: an AI's own lorebook and the notes it keeps are in that AI's settings.
+      const book = box.startsWith("lore:") ? box.slice(5) : box.startsWith("mem:notes:") ? box.slice(10) : null;
+      const owner = book ? [...placeAisByOwner.values()].flatMap((p) => p.rows).find((r) => r.bookId === book) : undefined;
+      if (!owner) return false;
+      setChosenAi({ key: owner.key, bookId: owner.bookId });
+      setAiOpenedIn(null);
+      setSelection({ type: "node", id: aiInspectorId(owner.bookId) });
+      captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: "go_to", ai: "settings" });
+      return true;
+    }
+    takeCamera();
+    captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: "go_to", ai: box.split(":")[0] ?? "" });
+    // Between the docks (the assistant floats over the board's right edge), at full size: a block
+    // too wide reads smaller, a tall one is shown from its top.
+    void fitBetweenDocks(350, false, only, false, { zoom: 1 });
+    return true;
+  };
+  /** An AI just picked: the board frames what it uses (the AI itself is held at the left edge). */
+  const frameOnPickRef = useRef(false);
+  const frameAiUsesRef = useRef<(row: { key: string; bookId?: string | null }) => void>(() => {});
+  frameAiUsesRef.current = (row) => {
+    const ai = mapAiOf(cardMap, { key: row.key, bookId: row.bookId ?? undefined });
+    if (!ai) return;
+    const only = blocksAiUses(ai);
+    if (!only.size) return;
+    takeCamera();
+    // At most full size, as a chip's jump: one small block at 120% read as a zoom, not a frame.
+    // Too wide to fit: from the left, beside the held AI; what is past the right edge gets its dashed line.
+    void fitBetweenDocks(350, false, only, false, { zoom: 1, start: true });
+  };
+  /**
+   * Whether a pick needs holding: no when the AI's block and every block it uses are already on
+   * the screen at a size that reads (a small card seen whole), and the board is left as it is.
+   */
+  const holdNeededRef = useRef<(pick: { key: string; bookId?: string | null }) => boolean>(() => true);
+  holdNeededRef.current = (pick) => {
+    const board = containerRef.current;
+    if (!board || rf.getZoom() < HOLD_BELOW_ZOOM) return true;
+    const pane = board.getBoundingClientRect();
+    const left = pane.left + (edgeInsets?.left ?? 0), right = pane.right - (edgeInsets?.right ?? 0);
+    const top = pane.top + topChromeRef.current, bottom = pane.bottom - BOTTOM_CHROME;
+    // Its head on the screen: a tall block may run on below.
+    const seen = (el: Element | null) => {
+      const r = el?.getBoundingClientRect();
+      return !!r && r.width > 0 && r.left >= left && r.right <= right && r.top >= top && r.top <= bottom - 40;
+    };
+    if (!seen(board.querySelector(`[data-ai-column] [data-place-ai="${CSS.escape(pick.key)}"]`))) return true;
+    const ai = mapAiOf(cardMap, { key: pick.key, bookId: pick.bookId ?? undefined });
+    if (!ai) return false;
+    return [...blocksAiUses(ai)].some((id) => !seen(board.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`)));
+  };
+  useEffect(() => {
+    const frame = frameOnPickRef.current;
+    frameOnPickRef.current = false;
+    if (!chosenAi || isPhone) { setHoldFor(null); return; }
+    // Measured once the pick is drawn (its block opens in the column). Not cancelled by the next
+    // render: the pick has been taken, and what it owes is owed.
+    const pick = chosenAi;
+    requestAnimationFrame(() => {
+      if (!holdNeededRef.current(pick)) { setHoldFor(null); return; }
+      setHoldFor(`${pick.key}|${pick.bookId ?? ""}`);
+      // After the held AI is drawn: the room it takes is known by then.
+      if (frame) requestAnimationFrame(() => requestAnimationFrame(() => frameAiUsesRef.current(pick)));
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosenAi?.key, chosenAi?.bookId]);
+  /** The AI column at full size, from its name over it on a board seen whole. */
+  const frameAiColumnRef = useRef<(id: string) => void>(() => {});
+  frameAiColumnRef.current = (id) => {
+    if (!rf.getNode(id)) return;
+    takeCamera();
+    captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: "frame_column", ai: "" });
+    void fitBetweenDocks(350, false, new Set([id]), false, { zoom: 1 });
+  };
   const lightRow = useCallback((id: string | null) => {
     const dots = rowDotsStyleRef.current;
     if (dots) {
@@ -5444,7 +5948,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
             const off = parentOffset(c.id);
             const me = { id: c.id, x: raw.x + off.x, y: raw.y + off.y, width: w, height: h };
             const targets = snapTargets(c.id);
-            const snap = snapToNeighbours(me, targets, 8 / zoom);
+            const snap = snapToNeighbours(me, targets, SNAP_REACH_PX / zoom);
             c.position = { x: snap.x - off.x, y: snap.y - off.y };
             dragRawRef.current[c.id] = { raw, applied: { ...c.position } };
             lastSnapRef.current[c.id] = { ...c.position };
@@ -5496,7 +6000,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           : { x: c.position.x, y: c.position.y };
         const off = parentOffset(c.id);
         const me = { id: c.id, x: raw.x + off.x, y: raw.y + off.y, width: box.width, height: box.height };
-        const snap = snapToNeighbours(me, targets, 8 / zoom);
+        const snap = snapToNeighbours(me, targets, SNAP_REACH_PX / zoom);
         // The release comes through as one more position change, computed
         // from the pointer and not from what we snapped to — snap it too, or
         // the frame lands three pixels off the line it was showing.
@@ -5916,7 +6420,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     // A block engaged without a selection (the caret in an opening's text)
     // has nothing to clear, so the empty canvas hands the overview back here.
     if (!selectionRef.current) leaveBlockFocusRef.current();
-    setSelection(null); setMultiSelected(EMPTY_MULTI);
+    setSelection(null); setMultiSelected(EMPTY_MULTI); setChosenAi(null);
   }, []);
 
   // -- Double-click a row: into its full editor --
@@ -8535,6 +9039,39 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       >
         <div aria-hidden className="studio-lamp-pool pointer-events-none absolute left-1/2 top-[-140px] z-0 h-[320px] w-[640px] -translate-x-1/2" />
         <CanvasPackLayer boardRef={containerRef} enabled={!isPhone && !readOnly} />
+        {pinnedAi && (() => {
+          const row = pinnedAi;
+          const openSettings = () => {
+            setAiOpenedIn(null);
+            setSelection({ type: "node", id: !row.bookId && (row.code || row.codeAt || row.game) ? `ai:${row.key}` : aiInspectorId(row.bookId ?? undefined) });
+          };
+          return (
+            <div
+              data-ai-held=""
+              className="absolute z-[25] overflow-y-auto overscroll-contain"
+              style={{ left: (edgeInsets?.left ?? 0) + PINNED_AI_GAP, top: topChromeRef.current + 8, width: PINNED_AI_W, maxHeight: `calc(100% - ${topChromeRef.current + 8 + BOTTOM_CHROME + PINNED_AI_GAP}px)` }}
+              onWheel={(e) => e.stopPropagation()}
+            >
+              <AiBlock
+                row={row}
+                ai={mapAiOf(cardMap, { key: row.key, bookId: row.bookId ?? undefined })}
+                colour={aiColourOf(row)}
+                words={aiWords}
+                open={false}
+                picked
+                readOnly={readOnly}
+                onPick={() => {}}
+                onOpen={openSettings}
+                onHover={(on) => lightAiRef.current(on ? row : null)}
+                onGoTo={(box) => { if (!goToAiBoxRef.current(row, box)) openSettings(); }}
+                lore={loreChoiceOfAi?.(row)}
+                onRename={renameAi ? (name) => { if (name !== null) renameAi(row, name); } : undefined}
+                onModelChanged={() => captureHubEvent("studio_ai_block", { world_id: eventWorldId(), action: "model", ai: row.type ?? "turn" })}
+                pinned={{ onClose: () => setChosenAi(null), closeLabel: String(t("blueprint.aiBlock.unpin")) }}
+              />
+            </div>
+          );
+        })()}
         {floatingPane && selection && !isPhone && (
           <FloatingEditor
             key={selection.id}
@@ -8543,6 +9080,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
             onClose={closeAuxiliary}
             width={floatingWide ? FLOATING_WIDE : undefined}
             dialog={entryDialogShown}
+            fit={inspectorTarget?.type === "node" && inspectorTarget.section === "ai"}
             label={inspectorTarget?.type === "node" ? inspectorTarget.title : undefined}
           >{floatingPane}</FloatingEditor>
         )}
@@ -8559,7 +9097,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         <ReactFlow
           inert={entryDialogShown || undefined}
           nodes={stagedNodes}
-          edges={rfEdges}
+          edges={boardEdges}
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           onMoveStart={onMoveStart}
@@ -8857,6 +9395,12 @@ ${frontendFacts.sceneEvents.join(" · ")}`
               } : {})}
             />
           )}
+          {pinnedAi && (() => {
+            const ai = mapAiOf(cardMap, { key: pinnedAi.key, bookId: pinnedAi.bookId ?? undefined });
+            if (!ai) return null;
+            const screen = ai.from ? blocks.find((b) => b.kind === "frontend" && !b.ownerId) : undefined;
+            return <HeldAiLinks aiKey={`${pinnedAi.key}|${pinnedAi.bookId ?? ""}`} resolve={(box) => [...blocksAiUses(ai, box)]} {...(screen && rf.getNode(screen.id) ? { from: screen.id } : {})} />;
+          })()}
           <ZoomCluster readOnly={readOnly} viewSlot={setCornerViewHost} onFit={() => {
             if (focusTimer.current) clearTimeout(focusTimer.current);
             cancelObjectCenter.current();

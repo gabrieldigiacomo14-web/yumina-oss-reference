@@ -10,11 +10,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { GenerateActions, assetOf } from "./generate-actions";
 import { Check, Field, Group, More, NumberInput, OpenToolButton, Row, Segmented, Stepper, Switch, inputClass, labelClass, rowControl } from "./controls";
 import { parseEditedValue } from "./variable-value";
+import { SharedLorebooks } from "./shared-lorebooks";
 import { CardContextForm, CardNarratorForm, HistoryWindowControl } from "./context-forms";
 import { StoryAiSettings } from "./story-ai-settings";
 import { resolveImageUrl } from "@/lib/asset-url";
 import { feedback } from "@/lib/feedback";
-import { ANY_MODULE, CARD_AI, UNPLACED_WORLDBOOK_ID, deriveSectionDefaultsForEntry, isAlwaysSendEntry, isVariableBoundEntry, sceneImageEmbed, seedKeyOf, type WorkerTrigger } from "@yumina/engine";
+import { ANY_MODULE, UNPLACED_WORLDBOOK_ID, deriveSectionDefaultsForEntry, isAlwaysSendEntry, isVariableBoundEntry, sceneImageEmbed, seedKeyOf, type WorkerTrigger } from "@yumina/engine";
 import type { CardGraph, Condition, GraphNode, GraphPatch, ModuleContextInput, SceneImage, Variable, WorldDefinition, WorldEntry } from "@yumina/engine";
 import { AssetPicker } from "@/features/editor/asset-picker";
 import { uploadSceneImageFiles } from "@/features/editor/sections/scene-image-upload";
@@ -32,7 +33,7 @@ import { isVariableOnScreen } from "../../lib/variable-on-screen";
 import { ConditionSentences, EffectSentences, WhenSentence } from "./behavior-sentence";
 import { VariableValueField } from "./variable-value-field";
 import { KeywordChips } from "./keyword-chips";
-import { NumberScale, ValueCards } from "./value-views";
+import { ValueCards } from "./value-views";
 import { shapeOf } from "./value-shape";
 import { VariableActivationEditor } from "@/features/editor/components/variable-activation-editor";
 import { VariableIdEditor, VariableNameReferenceHint } from "@/features/editor/components/variable-id-editor";
@@ -54,7 +55,8 @@ import { LiveCanonGroup, useLiveCanonAllState, useLiveCanonAllowed } from "./liv
 import { MultiplayerGroup } from "./multiplayer-group";
 import { ModuleActivationEditor } from "@/features/editor/components/module-activation-editor";
 import { ModuleContents } from "@/features/editor/components/module-contents";
-import { ShareModuleButton } from "@/edition/slots";
+import { ClubLockButton, ShareModuleButton } from "@/edition/slots";
+import { clubLockTargetOf } from "./board-club-lock";
 import { EntryPortraitField } from "@/features/editor/components/entry-portrait-field";
 import { EntryPortraitVideoField } from "@/features/editor/components/entry-portrait-video-field";
 import { liveCharacterPatch } from "@/features/editor/components/live-character-patch";
@@ -795,7 +797,6 @@ export function VariableForm({ variableId }: { variableId: string }) {
       )}
       {/* On a card that declares its game: which side of it this value is on. */}
       <GameSideControl variableId={variable.id} />
-      {variable.type === "number" && <NumberScale variable={variable} world={worldDraft} />}
       {/* What it is: the kind, in a row of four so the other three are seen;
           where it starts; the range a number lives in. */}
       <div data-learn="var-basics"><Group title="">
@@ -805,7 +806,7 @@ export function VariableForm({ variableId }: { variableId: string }) {
             options={types}
             label={t("blueprint.insp.type")}
             onChange={(type) => {
-              const defaultValue = type === "number" ? 0 : type === "boolean" ? false : type === "json" ? {} : "";
+              const defaultValue = type === "number" ? 0 : type === "boolean" ? false : type === "json" ? [] : "";
               commit({ type, defaultValue, ...settingsLeftBehind(variable, type) });
             }}
           />
@@ -906,8 +907,8 @@ export function VariableForm({ variableId }: { variableId: string }) {
         >
           {precise && variable.type === "number" && (
             <>
-              <Row label={t("variables.preciseDown")} hint={t("blueprint.tips.preciseStep")}><Stepper value={down} onChange={(deltaDown) => commit({ deltaDown })} label={t("variables.preciseDown")} /></Row>
               <Row label={t("variables.preciseUp")} hint={t("blueprint.tips.preciseStep")}><Stepper value={up} onChange={(deltaUp) => commit({ deltaUp })} label={t("variables.preciseUp")} /></Row>
+              <Row label={t("variables.preciseDown")} hint={t("blueprint.tips.preciseStep")}><Stepper value={down} onChange={(deltaDown) => commit({ deltaDown })} label={t("variables.preciseDown")} /></Row>
             </>
           )}
           {/* Only when something is wrong: the plain "−10 to +10 a turn"
@@ -920,6 +921,7 @@ export function VariableForm({ variableId }: { variableId: string }) {
           change; the AI reads it and never writes it. */}
       {variable.type === "number" && (
         <More key={`formula:${variableId}`} label={t("blueprint.insp.formula")} defaultOpen={!!variable.formula}>
+          <p className="pb-1.5 text-[11.5px] leading-relaxed text-foreground/60">{t("blueprint.insp.formulaHint")}</p>
           <input
             value={variable.formula ?? ""}
             data-var-formula=""
@@ -996,7 +998,7 @@ export function BehaviorForm({ reactionId }: { reactionId: string }) {
   // a tester called "you can't change the variable from here".
   const createVariable = ({ name, type }: { name: string; type: Variable["type"] }) => {
     const store = useEditorStore.getState();
-    const defaultValue: Variable["defaultValue"] = type === "number" ? 0 : type === "boolean" ? false : type === "json" ? {} : "";
+    const defaultValue: Variable["defaultValue"] = type === "number" ? 0 : type === "boolean" ? false : type === "json" ? [] : "";
     const id = store.ensureVariableByName(name, type, defaultValue);
     return useEditorStore.getState().worldDraft.variables.find((v) => v.id === id);
   };
@@ -1328,9 +1330,10 @@ export function AiFrameForm({ worldbookId, onOpenObject }: { worldbookId: string
     const trigger: WorkerTrigger = next === "ui" ? { on: "ui" }
       : next === "turns" ? { on: "turns", every: 3 }
       : next === "conditions" ? { on: "conditions", conditions: [] }
-      // Another AI that answers, else the card's own: every card has one, so
-      // the choice is never empty (dylerious, 11/24).
-      : next === "after" ? { on: "after", from: (allBooks ?? []).find((b) => b.id !== worldbookId && b.station?.kind === "narrator")?.id ?? CARD_AI }
+      // Whichever AI answered: the card's own or a situation's. Following one
+      // by name is the narrower pick, made in the console below. Waiting for
+      // one AI by default left a judge silent whenever another one answered.
+      : next === "after" ? { on: "after", from: ANY_MODULE }
       : { on: "module-closed", from: ANY_MODULE };
     // Behind the scenes it has nothing to work from but what is wired in; the
     // conversation is wired in unless something already is. One a button
@@ -1432,6 +1435,7 @@ export function AiFrameForm({ worldbookId, onOpenObject }: { worldbookId: string
           <More label={t("blueprint.aiForm.self")}>
             <ModuleContents book={book} editVia="studio" ownOnly onOpenObject={onOpenObject} />
           </More>
+          <SharedLorebooks book={book} />
           <StationInputs book={book} otherBooks={others} onChange={patchBook} />
         </div>
       </Group>
@@ -1746,7 +1750,7 @@ function BlockListForm({ rows, onOpenObject }: { rows: Array<{ id: string; title
   );
 }
 
-export function BlueprintInspector({ target, world, readOnly, onPatch, onDrill, onClose, onExpand, onOpenModule, onOpenObject, autoFocusName = false }: {
+export function BlueprintInspector({ target, world, readOnly, onPatch, onDrill, onClose, onExpand, onOpenModule, onOpenObject, autoFocusName = false, lead }: {
   target: InspectorTarget;
   world: WorldDefinition;
   /** The canvas's projection of `world`, handed down so the context strip
@@ -1765,6 +1769,8 @@ export function BlueprintInspector({ target, world, readOnly, onPatch, onDrill, 
   onOpenObject?: (objectId: string) => void;
   /** Focus a newly created variable's name once, without refocusing on edits. */
   autoFocusName?: boolean;
+  /** Read before the form: an AI's three lines on a phone, where the board has no block for them. */
+  lead?: React.ReactNode;
 }) {
   const { t } = useTranslation("editor");
   const nameFieldId = useId();
@@ -1775,6 +1781,7 @@ export function BlueprintInspector({ target, world, readOnly, onPatch, onDrill, 
   const cardAiTarget = aiTarget && target.type === "node" && target.node.kind === "world";
   const targetKey = target.type === "node" ? `${target.node.id}:${target.section ?? "settings"}` : target.type === "edge" ? target.edgeId : target.type === "codeAi" ? `code-ai:${target.row.key}` : target.blockId;
   const isVariable = target.type === "node" && target.node.kind === "variable";
+  const serverWorldIdForLock = useEditorStore((s) => s.serverWorldId);
 
   useEffect(() => {
     if (!autoFocusName || !isVariable || readOnly) return;
@@ -2011,6 +2018,7 @@ export function BlueprintInspector({ target, world, readOnly, onPatch, onDrill, 
       : KIND_STYLE[target.node.kind]
     : null;
   const Icon = memoryTarget ? History : iconStyle?.icon;
+  const clubLock = target.type === "node" && !readOnly && !memoryTarget ? clubLockTargetOf(target.node.id) : null;
 
   return (
     <div
@@ -2051,6 +2059,9 @@ export function BlueprintInspector({ target, world, readOnly, onPatch, onDrill, 
         {/* No chips under the name: kind, type and "精准" repeated what the
             tile and the fields below already say. */}
         <div className="flex items-center gap-0.5 self-start [grid-area:acts]">
+          {/* Members only: the same lock as the list view's, for a situation, an AI, an opening, an entry, a variable
+              or a behaviour. On a phone this page is where a part is locked (the board shows only the locked ones). */}
+          {clubLock && serverWorldIdForLock && <ClubLockButton worldId={serverWorldIdForLock} kind={clubLock.kind} id={clubLock.id} className="mr-0.5 self-center" />}
           {onExpand && (
             <button type="button" onClick={onExpand} title={t("blueprint.insp.openPage")} aria-label={t("blueprint.insp.openPage")} className="rounded-md p-1.5 text-foreground/50 transition-colors hover:bg-white/[0.07] hover:text-foreground">
               <Maximize2 className="h-4 w-4" />
@@ -2085,6 +2096,7 @@ export function BlueprintInspector({ target, world, readOnly, onPatch, onDrill, 
       <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3.5 pt-3.5 pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))]">
         {/* Where it is shared and what refers to it are the wires' business
             (视图 → 全部连线), not two lines above every form. */}
+        {lead}
         {body}
       </div>
     </div>

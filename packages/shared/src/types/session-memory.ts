@@ -319,6 +319,9 @@ export interface MemoryOverview {
   /** Average tokens per message over the recent window, for estimating
    *  other story-memory values. */
   avgMessageTokens: number;
+  /** The newest reply's whole prompt, tokens as the provider reported them,
+   *  against that turn's context limit. Null before a reply recorded it. */
+  lastPrompt?: { tokens: number; limit: number } | null;
   /** The player's pinned notes (free, never auto-edited). */
   pinned: string | null;
   pinnedMaxChars: number;

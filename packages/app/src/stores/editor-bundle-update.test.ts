@@ -120,3 +120,28 @@ test("without the old version, only settings values carry over", () => {
   assert.equal(out.entries.find((e) => e.name === "How she talks")?.content, "Short lines, warm.");
   assert.deepEqual(out.variables.find((v) => v.name === "companion")?.defaultValue, { name: "Yuki" });
 });
+
+test("without the old version, what changed is read against the card's copy", () => {
+  const base = editor.createEmptyWorld();
+  const world = editor.mergeBundleIntoWorld(base, v1());
+  const installId = world.installedBundles!.at(-1)!.installId;
+  const { report } = editor.updateBundleInWorld(world, installId, v2(), null, { dryRun: true });
+  assert.deepEqual(report.added, ["New tip"]);
+  assert.deepEqual([...report.changed].sort(), ["Character sheet", "How she talks", "Rapport"]);
+  assert.deepEqual(report.removed, ["Old tip"]);
+  assert.equal(report.interfaceChanged, false);
+  const same = editor.updateBundleInWorld(world, installId, v1(), null, { dryRun: true }).report;
+  assert.equal(same.added.length + same.changed.length + same.removed.length, 0, "the same pack changes nothing");
+});
+
+test("an install from a file is linked to the pack it is updated from, and the card's own items stay", () => {
+  const base = editor.createEmptyWorld();
+  const world = editor.mergeBundleIntoWorld(base, v1());
+  const installId = world.installedBundles!.at(-1)!.installId;
+  const own = { id: "mine", name: "My own entry", content: "Mine", role: "system", keywords: [], enabled: true, position: 9 } as never;
+  const { world: out } = editor.updateBundleInWorld({ ...world, entries: [...world.entries, own] }, installId, v2(), null, { sourceBundleId: "pack-9" });
+  const record = out.installedBundles!.find((b) => b.installId === installId)!;
+  assert.equal(record.sourceBundleId, "pack-9");
+  assert.equal(out.entries.find((e) => e.id === "mine")?.content, "Mine");
+  assert.equal(out.entries.some((e) => e.name === "Old tip"), false);
+});

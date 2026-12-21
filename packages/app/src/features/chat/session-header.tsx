@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useSceneGallery } from "./scene-gallery";
+import { PlayClock } from "./play-clock";
 import { TipButton } from "@/edition/slots";
 import { useFeature } from "@/edition/edition";
 import { BranchPopover } from "./branch-popover";
@@ -147,6 +148,8 @@ export function SessionHeader({
             <StreamingTimer startTime={streamStartTime} />
           )}
 
+          <PlayClock className="mr-1" />
+
           {billingEnabled && (
           <TipButton
             worldId={worldId}
@@ -228,6 +231,7 @@ export function SessionHeader({
         </div>
 
         <div className="play-header-mobile-trailing">
+          <PlayClock className="mr-1" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button

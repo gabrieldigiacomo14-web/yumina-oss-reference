@@ -10,6 +10,8 @@
   },
   "twoTapConfirm": "もう一度タップして確認",
   "shell": {
+    "overviewInPrimary": "カードの設定はメインのバージョンで編集します。",
+    "openPrimary": "メインを開く",
     "namePlaceholder": "このカードに名前を付ける",
     "moreActions": "その他の操作",
     "importBundle": "バンドルをインポート",
@@ -706,6 +708,9 @@
     "tagExistsError": "このタグはすでに存在します",
     "tagLengthError": "タグは50文字以内にしてください",
     "maxGalleryError": "ギャラリー画像は最大8枚までです",
+    "galleryVideoAdd": "動画",
+    "galleryVideoLimit": "動画は60 MB以下のMP4にしてください",
+    "galleryVideoRemoveFailed": "動画を削除できませんでした",
     "saveWorldFirst": "先にワールドを保存してください",
     "saveWorldForAssets": "アセットを参照するには、先にワールドを保存してください",
     "saveWorldForCover": "カバーを追加する前に保存してください",
@@ -759,7 +764,8 @@
     "deleteFailed": "このバージョンを削除できませんでした",
     "createFailed": "バージョンを作成できませんでした",
     "setPrimaryFailed": "主バージョンに設定できませんでした",
-    "languageVersions": "言語版"
+    "languageVersions": "言語版",
+    "needsUpdate": "要更新"
   },
   "updateNotify": {
     "title": "プレイヤーに通知しますか?",
@@ -772,6 +778,46 @@
     "failed": "更新メモを保存できませんでした。入力内容は残っています。",
     "heldDescription": "更新が承認されると投稿されます。",
     "heldNotify": "メモを保存"
+  },
+  "submitGroup": {
+    "together": "ほかの言語もまとめて提出",
+    "updateTranslations": "翻訳を更新（{{count}}）",
+    "inReview": "審査中：{{list}}",
+    "notPublished": "未公開のため、ここでは提出しません：{{list}}",
+    "draftsTitle": "まだ公開していない言語も一緒に公開",
+    "otherNotices": "ほかの言語のお知らせ",
+    "otherNoticesHint": "翻訳しました。確認してから提出してください。タイトルが空の言語はお知らせなしで提出します。",
+    "otherNoticesHintNone": "今回は翻訳できませんでした。言語ごとに自分で書くか、タイトルを空にしてお知らせなしにしてください。",
+    "retranslate": "もう一度翻訳",
+    "translateFailed": "翻訳できませんでした。自分で書くか、空のままにしてお知らせなしにしてください。",
+    "submitCount": "{{count}}言語を提出",
+    "submitCountWithNotice": "お知らせ付きで{{count}}言語を提出",
+    "translateFirst": "お知らせを翻訳して確認",
+    "resultsTitle": "提出結果",
+    "done": "OK",
+    "outcome": {
+      "submitted": "審査に提出しました",
+      "live": "公開中",
+      "in_review": "すでに審査中",
+      "no_changes": "新しい変更なし",
+      "not_published": "未公開のため未提出",
+      "failed": "提出できませんでした。もう一度お試しください。"
+,
+      "unpublished": "非公開にしました",
+      "not_live": "公開されていません"
+    },
+    "versionCount": "{{count}}バージョン",
+    "versionNumber": "バージョン {{n}}",
+    "issue": {
+      "LANGUAGE_REQUIRED": "言語が未設定",
+      "NAME_REQUIRED": "名前が未設定",
+      "COVER_REQUIRED": "カバーがありません",
+      "COVER_ART_REQUIRED": "カバー画像が未設定",
+      "GAME_PATH_NOT_ALLOWED": "ゲームページが使えません",
+      "REMIX_SOURCE_NOT_PUBLIC": "元のカードが非公開",
+      "REMIX_NOT_ALLOWED": "元の作者が改変を許可していません",
+      "other": "まだ公開できません"
+    }
   },
   "submitUpdate": {
     "title": "更新のお知らせ",
@@ -1203,7 +1249,8 @@
     "messageRendererOverwrite": "現在のメッセージレンダラーを置き換えます",
     "messageRendererNew": "メッセージレンダラーとして設定されます",
     "unrecognizedFileFormat": "認識できないファイル形式です",
-    "incompletePack": "このパックファイルには次の項目がないか、形式が違います：{{fields}}。何もインポートしていません。",
+    "incompletePack": "このファイルは完全なパックではありません。何もインポートしていません。",
+    "official": "Yumina 公式",
     "wholeCardFile": "これはパックではなくカード全体のファイルです。インポートするとこのカードの内容がすべて置き換わります。",
     "keepThisCard": "このカードを残す",
     "replaceThisCard": "このカードを置き換える",
@@ -1478,6 +1525,11 @@
       "blueprint": "キャンバス"
     },
     "aiChat": {
+      "stopNotice": {
+        "duplicateWrite": "停止しました：アシスタントが同じ修正を2回続けて行ったため、ループしないよう止めました。1回目の修正は保存済みです。結果を確認してから、まだ直したいところを伝えてください。",
+        "playStall": "停止しました：テストプレイが何度か続けて進まなかったため（プレイ用モデルが断った、またはプレビューで押せないボタンがあった）、マッシーを無駄にしないよう止めました。別のプレイ用モデルを選ぶか、どのモデルで試すかをアシスタントに伝えてください。",
+        "readSpiral": "停止しました：アシスタントが「{{id}}」を同じやり方で3回読み、毎回同じ結果でした。変えたい内容を伝えるか、カードにエラーがないか確認するよう頼んでください。"
+      },
       "imageProposal": {
         "title": "アシスタントが画像を生成したいと提案しています",
         "promptLabel": "画面の説明（編集可）",
@@ -1672,7 +1724,7 @@
         "serverRestart": "タスクの途中でサーバーが再起動しました。変更済みの部分は保存されています。",
         "superseded": "このタスクは新しいリクエストに置き換えられました。",
         "stopped": "停止しました。",
-        "noCredits": "続けるためのキノコが足りません。チャージしてから再試行してください。",
+        "noCredits": "続けるためのマッシーが足りません。チャージしてから再試行してください。",
         "byokAuth": "API キーが拒否されました（無効・期限切れ、またはこのモデルの権限がありません）。AI 設定でキーを確認してください。",
         "byokBalance": "API プロバイダーの残高または利用枠が尽きています。そちらでチャージするか、公式モデルに切り替えてください。",
         "byokModel": "プロバイダーがこのモデルを見つけられません。AI 設定でモデル名を確認するか、別のモデルを選んでください。",
@@ -1682,7 +1734,7 @@
         "byokContext": "リクエストがモデルのコンテキスト長を超えています。新しい会話を始めるか、より長いモデルを使ってください。",
         "continue": "止まったところから続ける"
       },
-      "turnEstimate": "約 {{count}} mushies〜",
+      "turnEstimate": "約 {{count}} マッシー〜",
       "digest": {
         "read": "「{{source}}」を通読中 · {{done}}/{{total}} 部",
         "merge": "資料集にまとめています · {{done}}/{{total}}",
@@ -1697,7 +1749,7 @@
       "turnTypicalShort": "{{low}}–{{high}} マッシー",
       "turnTypicalHint": "このモデルの直近2週間の実行：半分は {{low}} 以下、9割は {{high}} 以下。1回の返信は最低でも約 {{floor}}。",
       "conversationSpend": "この会話で {{count}}",
-      "turnCost": "このターン：{{count}} mushies",
+      "turnCost": "このターン：{{count}} マッシー",
       "generatingTool": "作成中：{{tool}}",
       "mode": {
         "label": "アシスタントのモード",
@@ -1957,6 +2009,7 @@
         "apply_changes": "まとめて変更",
         "edit_ui_doc": "画面を編集",
         "read_ui_doc": "画面を見る",
+        "read_map": "マップを見る",
         "read_entities": "カードの中身を見る",
         "read_entity": "カードの中身を見る",
         "grep_world": "カード内を検索",
@@ -3625,6 +3678,14 @@
       "actionShort": "ボタン",
       "open": "このターンに起きたことを表示",
       "title": "このターン",
+      "bg": {
+        "title": "バックグラウンド AI",
+        "running": "実行中…",
+        "waiting": "未実行",
+        "wrote": "変更",
+        "nothing": "変更なし",
+        "waitingWhy": "マッシュの消費を許可すると、次のターンから動きます。"
+      },
       "yourHint": "あなたが書いた内容：{{hint}}",
       "noHint": "いつ変わるかがまだ書かれていません。",
       "src": {
@@ -4116,6 +4177,7 @@
       "chipRejected": "却下",
       "chipHeldDraft": "未公開の変更",
       "chipNotLive": "未公開",
+      "chipLive": "公開中",
       "notLiveTitle": "このバージョンはまだ公開されていません",
       "notLiveBody": "この下書きはあなただけが見られます。「公開する」で審査に提出します。",
       "publishBtn": "公開する"
@@ -4142,6 +4204,19 @@
     "savePublish": "保存して公開"
   },
   "bundleEditor": {
+    "translations": {
+      "label": "翻訳",
+      "write": "手で書く",
+      "waiting": "審査待ち",
+      "outdated": "原文が変更済み",
+      "writtenIn": "元の言語",
+      "translating": "翻訳中…",
+      "done": "翻訳しました · {{count}} マッシー",
+      "failed": "翻訳できなかった言語：{{languages}}。",
+      "afterReview": "審査を通ると読者に表示されます。",
+      "language": "言語",
+      "settings": "設定フォーム"
+    },
     "namePlaceholder": "バンドル名",
     "descPlaceholder": "このバンドルの説明...",
     "editTitle": "バンドルを編集",
@@ -4591,8 +4666,8 @@
       "generate": "生成",
       "again": "もう一度生成",
       "candidate": "ボイス {{n}}",
-      "noCredits": "mushies が足りません",
-      "failed": "生成に失敗しました。mushies は返却されました。",
+      "noCredits": "マッシーが足りません",
+      "failed": "生成に失敗しました。マッシーは返却されました。",
       "saveFailed": "保存できませんでした。もう一度お試しください。",
       "expired": "この声は期限切れです。もう一度生成してください。",
       "unavailable": "AIボイスデザインは現在利用できません",
@@ -4638,6 +4713,108 @@
     }
   },
   "blueprint": {
+    "cardMap": {
+      "canvas": "キャンバス",
+      "move": {
+        "one": "カードに移す",
+        "prompt": "{{where}} の AI 呼び出しをカードに移してください。タスク、ゲームが渡すもの、返すものを書いた AI として宣言し、コードからは api.callAi で名前で呼び出してください。プレイヤーに見える内容は変えないでください。",
+        "named": " 作者はキャンバスでこれを「{{name}}」と名付けました。カード上の AI もこの名前にしてください。"
+      },
+      "share": {
+        "with": "{{name}}にも共有",
+        "stop": "共有をやめる"
+      },
+      "entry": {
+        "copyOrMove": "コピーまたは移動",
+        "copyTo": "コピー先",
+        "moveTo": "移動先",
+        "fewer": "折りたたむ"
+      },
+      "game": {
+        "cap": "ゲーム",
+        "title": "ゲーム",
+        "sub": "ゲーム自身のコード · AI を名前で呼び出す",
+        "subCode": "ゲーム自身のコード · コードの中で AI に直接聞く",
+        "subBoth": "ゲーム自身のコード · 名前で呼ぶ AI とコードで直接聞く AI",
+        "copy": "呼び出しをコピー",
+        "copied": "コピーしました"
+      },
+      "map": "マップ",
+      "lorebooks": "ロアブック",
+      "variables": "変数",
+      "memory": "記憶",
+      "whoActs": "動くもの",
+      "in": "受取",
+      "knows": "知識",
+      "out": "行動",
+      "gives": {
+        "reply": "返答",
+        "fields": "返答の項目: {{fields}}",
+        "notes": "メモ",
+        "sets": "{{name}}を変更",
+        "setsVariables": "変数を変更",
+        "keptIn": "{{name}}に記録",
+        "speaksLive": "ライブで話す"
+      },
+      "rules": "ルール",
+      "thisCard": "このカード",
+      "aRule": "ルール",
+      "whenMentioned": "話題に出た時",
+      "code": "カードのコードに書かれている",
+      "nothingIn": "渡されるものはなし",
+      "scope": {
+        "onlyDuring": "{{name}}の間だけ",
+        "sometimes": "条件付きでオン",
+        "savedForNext": "次回まで保存",
+        "perPlayer": "プレイヤーごとに別"
+      },
+      "group": {
+        "title": "条件付きのロアブック",
+        "label": "{{n}} 冊 · 条件付きでオン",
+        "amount": "{{n}} 冊 · {{how}}",
+        "count": "{{n}} 冊"
+      },
+      "keeps": {
+        "conversation": "すべての発言 · 古い場面は要約で残る",
+        "pool": "そこで起きたことだけ",
+        "thread": "自分のこれまでの呼び出し",
+        "notes": "ほかの AI に向けて書いたもの",
+        "transcript": "交わされた言葉。ゲームとその AI が書き足す"
+      },
+      "memName": {
+        "conversation": "会話",
+        "pool": "{{name}}の記憶",
+        "thread": "{{name}}のこれまでのやり取り",
+        "notes": "{{name}}のメモ"
+      },
+      "model": {
+        "player": "テキスト · プレイヤーのモデル",
+        "textNamed": "テキスト · {{model}}",
+        "textBuiltIn": "テキスト · 内蔵",
+        "speech": "読み上げ · 内蔵",
+        "listening": "聞き取り · 内蔵",
+        "video": "動画 · 内蔵",
+        "picture": "画像 · 内蔵",
+        "voiceLive": "音声 · ライブ"
+      },
+      "into": {
+        "line": "プレイヤーの発言",
+        "voice": "プレイヤーの声",
+        "game": "ゲームが渡すもの",
+        "gameTakes": "ゲームが渡すもの：{{what}}"
+      },
+      "when": {
+        "called": "ゲームに呼ばれたとき",
+        "wholeCall": "通話の間ずっと"
+      },
+      "amount": {
+        "all": "すべて",
+        "allN": "{{n}} 件",
+        "nOf": "{{total}} 件中 {{n}} 件",
+        "alwaysSent": "毎回送る分だけ",
+        "whileOn": "オンの時だけ"
+      }
+    },
     "folder": {
       "fileIn": "フォルダに入れる",
       "new": "新しいフォルダ",
@@ -4760,7 +4937,7 @@
       "add": "ここにAIを追加",
       "open": "設定を開く",
       "narratorStays": "カードの AI がここでも話す",
-      "narratorAway": "ここでは下の AI が話す",
+      "narratorAway": "ここではこのシナリオ自身の AI が話す",
       "keepNarrator": "カードの AI も",
       "dropNarrator": "カードの AI は外す",
       "memAll": "メインの会話をすべて覚えている",
@@ -4778,7 +4955,7 @@
       "jobConditions": "裏方・数値が条件を満たしたとき",
       "jobClosed": "裏方・ある場面が終わったとき",
       "jobBehind": "裏方",
-      "codeCallName": "インターフェースコード · {{file}}",
+      "codeCallName": "{{file}} の中の AI",
       "jobFromCode": "コードから呼び出し · {{file}} {{line}} 行目",
       "jobFromCodeHere": "このシナリオでコードから呼び出し",
       "memLoreMatched": "キーワードで項目を読む",
@@ -4975,7 +5152,31 @@
       "makeOwn": "ここに専用の AI を置く",
       "toPlace": "この AI をやめて普通のシチュエーションに戻す",
       "addTyped": "カードに{{type}}の AI を追加",
-      "cardTypeHint": "カード付きの AI はプレイヤーに返答し、種類は変えられません。別の種類を選ぶと AI がもう一つ増えます。"
+      "cardTypeHint": "カード付きの AI はプレイヤーに返答し、種類は変えられません。別の種類を選ぶと AI がもう一つ増えます。",
+      "alsoKnows": "ほかに知っていること"
+    },
+    "aiBlock": {
+      "caption": "AI",
+      "unpin": "閉じる",
+      "copyCall": "呼び出しをコピー",
+      "copied": "コピーしました",
+      "knowsNothing": "なし",
+      "knowsHanded": "渡されたものだけ",
+      "stopSharing": "共有をやめる",
+      "rename": "名前を変更"
+    },
+    "memoryBox": {
+      "adds": "書き込む",
+      "reads": "読む",
+      "game": "ゲーム",
+      "byCode": "コードが書く行",
+      "says": "自分の発言",
+      "last": "直近 {{n}} 行"
+    },
+    "aiTouch": {
+      "knows": "知っている",
+      "changes": "変更する",
+      "both": "知っている · 変更する"
     },
     "aiTable": {
       "view": "AI 分担表",
@@ -5223,6 +5424,7 @@
       "triggerQuiet": "しばらく静かになったら",
       "afterWho": "「{{name}}」が返事をした後",
       "afterCard": "カード本体の AI が返信した後",
+      "afterAny": "どの AI の返信の後でも",
       "afterPick": "プレイヤーに返事をする AI を選ぶ",
       "triggerAfter": "別の AI が返事をした直後",
       "quietSeconds": "誰も話さずに",
@@ -5294,8 +5496,9 @@
       "code": "コード（遊んでいる間カード内で実行）",
       "elseMessagePlaceholder": "ゴールドが足りない（{param.値段} 必要）",
       "elseMessage": "条件が合わないときに伝える",
-      "formulaPlaceholder": "例：基礎攻撃 * (1 + レベル * 0.1)",
-      "formula": "計算式（自動で計算）",
+      "formulaPlaceholder": "例：基礎攻撃 + レベル * 2",
+      "formulaHint": "入れると、ほかの変数に合わせて自動で変わり、AI はもう書き換えません。レベルごとに攻撃 +2 なら：基礎攻撃 + レベル * 2",
+      "formula": "ほかの変数から計算する",
       "sceneImageIntro": "画像を上げて、いつ表示するかを一言書いてください。物語がそこまで来ると自然に出ます。",
       "deleteSceneImageConfirm": "シーン画像「{{name}}」を削除しますか？AIはこの画像を表示できなくなります。",
       "name": "名前",
@@ -6182,7 +6385,10 @@
         "subtract": "減算",
         "multiply": "乗算",
         "toggle": "切替",
-        "append": "追記"
+        "append": "追記",
+        "merge": "マージ",
+        "push": "リストに追加",
+        "delete": "削除"
       }
     },
     "tray": {
@@ -6343,6 +6549,7 @@
       "wakeQuiet": "{{n}} 秒静かになったら · 話すかは自分で判断",
       "wakeAfter": "「{{name}}」が返事をした後に動く",
       "wakeAfterCard": "カード本体の AI が返信した直後に動く",
+      "wakeAfterAny": "どの AI が返信した後でも動く",
       "doesInterject": "プレイヤーに一言はさむ · 数値を変える",
       "seesScene": "現場 · プレイヤー画面が伝える",
       "seesSceneHint": "カードの画面は setScene で画面の内容を AI に伝えます。呼び出しのたびに送られます。",
@@ -7439,6 +7646,7 @@
   "packUpdate": {
     "title": "「{{name}}」を更新",
     "versions": "入っているのは v{{from}}、マーケットは v{{to}} です。",
+    "versionsOwn": "入っているのは v{{from}}、パックは今 v{{to}} です。",
     "authorNote": "作者による更新メモ",
     "added": "追加：",
     "changed": "変更：",
@@ -7457,7 +7665,13 @@
     "applyShort": "更新",
     "done": "「{{name}}」を v{{version}} にしました",
     "unavailable": "新しい版を読み込めませんでした。",
-    "badge": "v{{version}} あり"
+    "badge": "v{{version}} あり",
+    "interface": "画面",
+    "nothingChanged": "エントリ・変数・ビヘイビア・画面はこのカードのものと同じです。",
+    "doneSame": "「{{name}}」を更新しました",
+    "chooseSource": "新しい版を選んでください。",
+    "chooseFile": "ファイルを選ぶ",
+    "updateFrom": "新しい版で更新…"
   },
   "bundleVersion": {
     "newPack": "新しいパック",
@@ -7573,6 +7787,7 @@
     "publishGo": "公開",
     "publishedToast": "広場に公開しました",
     "unpublishedToast": "広場から取り下げました",
+    "savedToast": "保存しました",
     "samplesFailed": "サンプルを描けませんでした。後でもう一度お試しください",
     "errors": {
       "family": "この LoRA はここのベースモデルに合いません",
@@ -7627,7 +7842,8 @@
       "unavailable": "翻訳サービスは現在利用できません。後でお試しください。",
       "running": "この言語は翻訳中です。",
       "unknown": "エラーが発生しました。後でお試しください。",
-      "too_many": "同時に翻訳できるのは2枚までです。前の翻訳が終わってからお試しください。"
+      "too_many": "同時に翻訳できるのは2枚までです。前の翻訳が終わってからお試しください。",
+      "nothing_changed": "前回の翻訳から原作に変更はありません。"
     },
     "fail": {
       "interrupted": "翻訳が中断されました（サーバー再起動）。",
@@ -7635,11 +7851,13 @@
       "model_error": "AIサービスのエラーまたはタイムアウトで、大部分が翻訳されませんでした。再試行すれば通常は直ります。",
       "save_failed": "翻訳は終わりましたが、下書きを保存できませんでした。",
       "not_found": "翻訳中に元のカードが削除されました。",
-      "unavailable": "翻訳サービスは現在利用できません。後でお試しください。"
+      "unavailable": "翻訳サービスは現在利用できません。後でお試しください。",
+      "source_changed": "価格を表示したあとに元のカードが変わったため、翻訳も請求もしていません。もう一度更新を開いて新しい価格を確認してください。"
     },
     "notCharged": "料金はかかっていません。",
     "connectionLost": "接続が不安定です。翻訳はバックグラウンドで続いています。",
     "changeLanguage": "カードの言語を設定",
+    "keptWords": "カードのルールや画面コードがこの語で判定しているため、元のままにしました：",
     "problem": {
       "refused": "AIが翻訳を拒否したため原文のまま：",
       "missing": "翻訳されず原文のまま：",
@@ -7657,11 +7875,30 @@
       "entry": "エントリー",
       "variable": "変数",
       "behavior": "ルール",
-      "interface": "画面"
+      "interface": "画面",
+      "situation": "シチュエーション",
+      "media": "オーディオ・画像",
+      "settings": "カードの設定"
     },
     "where": "{{field}}「{{name}}」",
     "listSep": "、",
-    "openExisting": "開く"
+    "openExisting": "開く",
+    "changesLabel": "変更",
+    "changes": "{{count}} か所の変更",
+    "noChanges": "変更なし",
+    "nothingChanged": "前回の翻訳から原作に変更はありません。更新も支払いも不要です。",
+    "wholeCard": "今回はカード全体",
+    "updateAll": "すべての言語版を更新",
+    "notUpdatable": "ここからは更新できません",
+    "total": "合計",
+    "startAll": "{{count}} 言語を更新",
+    "queueNote": "同時に翻訳できるのは {{max}} 言語までです。残りは順番を待って自動で始まります。",
+    "queued": "順番待ち",
+    "doneRow": "完了 · {{count}} マッシー",
+    "failedRow": "失敗、請求なし",
+    "nothingDone": "更新が必要な部分はありませんでした。請求はありません。",
+    "allUpToDate": "すべての言語版が最新です。",
+    "backToLanguages": "言語一覧に戻る"
   },
   "collab": {
     "liveRestoredDeleted": "編集中に「{{label}}」が削除されました — あなたの変更は残してあります",

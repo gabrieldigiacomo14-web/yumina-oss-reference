@@ -70,7 +70,7 @@ export interface JsonModelRequest {
   /** Whose row the spend is logged under in usage_logs. */
   usageUserId: string;
   /** Registered in USAGE_ENDPOINT_BILLING_POLICY (usage-log.ts). */
-  endpoint: "world-ai-review" | "world-game-label";
+  endpoint: "world-ai-review" | "world-game-label" | "digest-cover-check";
   /** Room for the answer without thinking; a thinking retry gets eight times this. */
   maxTokens: number;
   timeoutMs?: number;
@@ -143,20 +143,26 @@ export async function reviewWorld(
   const REFUSAL = /blocked|safety|PROHIBITED|content filter|refus/i;
   const models = await Promise.all((opts.models ?? WORLD_REVIEW_MODELS).map(async (model) => {
     let lastError = "";
+    let refused = false; // sticky: a refusal, then a timeout on the retry, still never reaches a stand-in
     for (const [i, attempt] of [model, model, WORLD_REVIEW_FALLBACK_MODEL].entries()) {
       if (i === 2 && attempt === model) break;
+      if (i === 2 && refused && author.contentMode === "limited") break;
       if (i >= 1 && REFUSAL.test(lastError)) {
-        // A content filter firing on a card filed as Limited is itself a sign it
-        // isn't Limited: a person decides, no stand-in. On Limitless, filters
+        // A content filter firing on a card filed as Limited may be a sign it
+        // isn't Limited, so no stand-in model answers for it. But these filters
+        // misfire (12/13: Dr. Stone, a Limited card, refused by Grok's filter
+        // while Gemini passed it; in 30 days 9 of 13 such Limited cards a person
+        // approved unchanged), so the same model looks once more, and only a
+        // second refusal sends the card to a person. On Limitless, filters
         // refusing explicit art is expected, so the fallback answers instead.
-        if (author.contentMode === "limited") break;
-        if (i === 1) continue; // the fallback's answer is recorded under its own name
+        if (author.contentMode !== "limited" && i === 1) continue; // the fallback's answer is recorded under its own name
       }
       if (i === 1) await new Promise((resolve) => setTimeout(resolve, opts.retryDelayMs ?? 4_000));
       try {
         return { model: attempt, answer: await once(attempt) };
       } catch (error) {
         lastError = error instanceof Error ? error.message : String(error);
+        if (REFUSAL.test(lastError)) refused = true;
       }
     }
     return { model, error: lastError.slice(0, 200) };

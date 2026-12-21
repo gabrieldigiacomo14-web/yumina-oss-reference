@@ -40,7 +40,9 @@ test("entering needs the build stage, an original new world, and room under the 
   assert.equal(jamIsNewWorld(at("2026-11-30T23:59:59Z")), false);
   assert.equal(jamIsNewWorld(at("2026-12-01T00:00:00Z")), true);
   assert.equal(jamEntryRefusal({ ...ok, declaredOriginal: false }), "not_original");
-  assert.equal(jamEntryRefusal({ ...ok, entriesSoFar: 10 }), "too_many");
+  // The cap is the rules' own number (20 since 19 Dec): one under it enters, at it does not.
+  assert.equal(jamEntryRefusal({ ...ok, entriesSoFar: R.maxEntriesPerCreator - 1 }), null);
+  assert.equal(jamEntryRefusal({ ...ok, entriesSoFar: R.maxEntriesPerCreator }), "too_many");
   assert.equal(jamEntryRefusal({ ...ok, alreadyEntered: true }), "already_entered");
 });
 

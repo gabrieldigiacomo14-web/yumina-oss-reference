@@ -19,17 +19,39 @@ export const TTS_MODEL = "fish-audio/s2.1-pro";
 /** $15 per million UTF-8 bytes (OpenRouter pricing.prompt for the model). */
 export const TTS_PRICE_USD_PER_UTF8_BYTE = 15 / 1_000_000;
 
-/** The audio studio's 配音 (and its 试一句): Fish Audio Drama 3, which acts bracketed cues like [哽咽] / [whispers]
- *  without reading them out, in the same Fish voices (catalog, designed, cloned). Artificial Analysis speech arena
- *  #7 against S2.1 Pro's #24 (11/2026). */
-export const STUDIO_TTS_MODEL = "fish-audio/drama-3";
+/** Fish Audio Drama 3: acts bracketed cues like [哽咽] / [whispers] without reading them out, in the same Fish voices
+ *  (catalog, designed, cloned). Artificial Analysis speech arena #7 against S2.1 Pro's #24 (11/2026). */
+export const DRAMA_TTS_MODEL = "fish-audio/drama-3";
+
+/** The voice models 配音 offers for a Fish voice (catalog, designed, cloned), cheapest first. TTS_MODEL is the one
+ *  chat readouts use: S3 Pro on Fish's own account (lib/tts/fish-tts.ts; a cloned voice on S2.1, an OpenRouter
+ *  fallback on S2.1), $15 per million bytes. Drama 3 acts the cues harder at $50 per million bytes. Both read the
+ *  same voice ids, so switching keeps the voice. */
+export const STUDIO_TTS_MODELS = [TTS_MODEL, DRAMA_TTS_MODEL] as const;
+export type StudioTtsModel = (typeof STUDIO_TTS_MODELS)[number];
+
+/** What each is called where a creator picks it. */
+export const STUDIO_TTS_MODEL_NAMES: Readonly<Record<StudioTtsModel, string>> = {
+  [TTS_MODEL]: "Fish S3 Pro",
+  [DRAMA_TTS_MODEL]: "Fish Drama 3",
+};
+
+/** 配音 and 我的声音's 试一句 when nothing else is picked. S3 Pro since 2026-12-14: on 14 cue lines in zh/en/ja it
+ *  acted the cues and read no cue aloud, as Drama 3 did, at under a third of Drama 3's list price. */
+export const STUDIO_TTS_MODEL: StudioTtsModel = TTS_MODEL;
+
+/** A requested studio model, or the default when it is missing or not one of ours. */
+export function studioTtsModel(raw: unknown): StudioTtsModel {
+  return (STUDIO_TTS_MODELS as readonly unknown[]).includes(raw) ? (raw as StudioTtsModel) : STUDIO_TTS_MODEL;
+}
 
 /** Per-UTF-8-byte LIST price of each voice model we call. Drama 3 lists at $50 per million bytes on Fish's own
- *  pricing page (docs.fish.audio pricing-and-rate-limits, checked 2026-11-26), and OpenRouter passes Fish's price
- *  through. The $2 carried here from 2026-11-08 billed a fifth of the launch price and a 25th of the list price. */
+ *  pricing page (docs.fish.audio pricing-and-rate-limits, checked 2026-11-26 and 2026-12-14), and OpenRouter passes
+ *  Fish's price through. The $2 carried here from 2026-11-08 billed a fifth of the launch price and a 25th of the
+ *  list price. */
 export const TTS_MODEL_PRICES: Readonly<Record<string, number>> = {
   [TTS_MODEL]: TTS_PRICE_USD_PER_UTF8_BYTE,
-  [STUDIO_TTS_MODEL]: 50 / 1_000_000,
+  [DRAMA_TTS_MODEL]: 50 / 1_000_000,
 };
 
 /** Time-boxed provider promotions. Drama 3 launched at $10 per million bytes (80% off) until 2026-12-01 00:00 PT,
@@ -37,7 +59,7 @@ export const TTS_MODEL_PRICES: Readonly<Record<string, number>> = {
  *  extended it to 2026-12-14 (pricing page and OpenRouter both still at $10 on 2026-12-06). After `until` the list
  *  price applies without a deploy. */
 export const TTS_PROMO_PRICES: Readonly<Record<string, { perByte: number; until: number }>> = {
-  [STUDIO_TTS_MODEL]: { perByte: 10 / 1_000_000, until: Date.parse("2026-12-15T08:00:00Z") },
+  [DRAMA_TTS_MODEL]: { perByte: 10 / 1_000_000, until: Date.parse("2026-12-15T08:00:00Z") },
 };
 
 export const ttsPricePerByte = (model: string, now: number = Date.now()): number => {
@@ -45,6 +67,20 @@ export const ttsPricePerByte = (model: string, now: number = Date.now()): number
   if (promo && now < promo.until) return promo.perByte;
   return TTS_MODEL_PRICES[model] ?? TTS_PRICE_USD_PER_UTF8_BYTE;
 };
+
+/** A 配音 line as /tts/say reads it: runs of spaces closed up, blank lines dropped, ends trimmed. */
+export function normalizeStudioLine(text: string): string {
+  return text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+}
+
+/** What one 配音 line costs in mushies: its UTF-8 bytes at the model's price, times the 1.2 markup, rounded up to 0.1
+ *  (the server's providerCostUsdToCredits, the same expression). The studio shows it and the server charges it.
+ *  The 1e-7 takes off binary rounding dust before rounding up: 300 bytes of Drama 3 is exactly 18.0 mushies, but the
+ *  product came out 18.000000000000004 and was shown and charged as 18.1. */
+export function studioLineMushies(text: string, model: string, now: number = Date.now()): number {
+  const bytes = new TextEncoder().encode(normalizeStudioLine(text)).length;
+  return Math.ceil(bytes * ttsPricePerByte(model, now) * TTS_MARKUP * 1000 * 10 - 1e-7) / 10 || 0;
+}
 
 /** The platform markup on the provider's charge — the same 1.2 every chat
  *  model carries in model_prices. Voice is billed per byte with no price row,

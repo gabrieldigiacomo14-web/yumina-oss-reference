@@ -10,6 +10,8 @@
   },
   "twoTapConfirm": "Tap again to confirm",
   "shell": {
+    "overviewInPrimary": "Card settings are edited in the main version.",
+    "openPrimary": "Open main version",
     "namePlaceholder": "Name this card",
     "moreActions": "More actions",
     "importBundle": "Import Bundle",
@@ -789,6 +791,9 @@
     "tagExistsError": "Tag already exists",
     "tagLengthError": "Tag must be 50 characters or less",
     "maxGalleryError": "Maximum 8 gallery images allowed",
+    "galleryVideoAdd": "Video",
+    "galleryVideoLimit": "Video must be an MP4 of 60 MB or less",
+    "galleryVideoRemoveFailed": "Couldn't remove the video",
     "saveWorldFirst": "Save the world first",
     "saveWorldForAssets": "Save the world first to browse assets",
     "saveWorldForCover": "Save the world first to add a cover",
@@ -842,7 +847,8 @@
     "deleteFailed": "Couldn't delete this version",
     "createFailed": "Couldn't create the version",
     "setPrimaryFailed": "Couldn't set the primary version",
-    "languageVersions": "Language versions"
+    "languageVersions": "Language versions",
+    "needsUpdate": "Needs update"
   },
   "updateNotify": {
     "title": "Notify your players?",
@@ -855,6 +861,47 @@
     "failed": "Couldn't save the note. Your text is still here.",
     "heldDescription": "Posted when your update is approved.",
     "heldNotify": "Save note for players"
+  },
+  "submitGroup": {
+    "together": "Submit the other languages too",
+    "updateTranslations": "Update translations ({{count}})",
+    "inReview": "Already in review: {{list}}",
+    "notPublished": "Not published yet, so not submitted here: {{list}}",
+    "draftsTitle": "Also publish the languages not live yet",
+    "otherNotices": "The notice in other languages",
+    "otherNoticesHint": "Translated for you. Check them, then submit. A language with an empty title gets no notice.",
+    "otherNoticesHintNone": "Couldn't translate it this time. Write each one yourself, or leave a title empty to send no notice.",
+    "retranslate": "Translate again",
+    "translateFailed": "Couldn't translate this one. Write a line yourself, or leave it empty to send no notice.",
+    "submitCount": "Submit {{count}} languages",
+    "submitCountWithNotice": "Submit {{count}} languages with notice",
+    "translateFirst": "Translate the notice and check it",
+    "resultsTitle": "Submitted",
+    "done": "OK",
+    "outcome": {
+      "submitted": "Submitted for review",
+      "live": "Live now",
+      "in_review": "Already in review",
+      "no_changes": "No new changes",
+      "not_published": "Not published yet, not submitted",
+      "failed": "Didn't go through. Try again."
+,
+      "unpublished": "Taken down",
+      "not_live": "Not live"
+    },
+    "versionCount_one": "{{count}} version",
+    "versionCount_other": "{{count}} versions",
+    "versionNumber": "Version {{n}}",
+    "issue": {
+      "LANGUAGE_REQUIRED": "No language set",
+      "NAME_REQUIRED": "Needs a name",
+      "COVER_REQUIRED": "Needs a cover",
+      "COVER_ART_REQUIRED": "Cover art not set up",
+      "GAME_PATH_NOT_ALLOWED": "Game page not allowed",
+      "REMIX_SOURCE_NOT_PUBLIC": "Original isn't on Discover",
+      "REMIX_NOT_ALLOWED": "Original no longer allows edits",
+      "other": "Can't be published yet"
+    }
   },
   "submitUpdate": {
     "title": "Update notice",
@@ -1290,7 +1337,8 @@
     "messageRendererOverwrite": "Will replace your current message renderer",
     "messageRendererNew": "Will set as your message renderer",
     "unrecognizedFileFormat": "Unrecognized file format",
-    "incompletePack": "This pack file is missing or has the wrong type for: {{fields}}. Nothing was imported.",
+    "incompletePack": "This file isn't a complete pack. Nothing was imported.",
+    "official": "By Yumina",
     "wholeCardFile": "This file is a whole card, not a pack. Importing it replaces everything in this card.",
     "keepThisCard": "Keep this card",
     "replaceThisCard": "Replace this card",
@@ -1567,6 +1615,11 @@
       "blueprint": "Canvas"
     },
     "aiChat": {
+      "stopNotice": {
+        "duplicateWrite": "Stopped because the assistant made the exact same edit twice in a row. The first edit is saved. Check it, then tell the assistant what still needs to change.",
+        "playStall": "Stopped to save your mushies: several playtests in a row got nowhere (the play model refused, or the preview couldn't press a button). Pick another play model, or tell the assistant which one to test with.",
+        "readSpiral": "Stopped because the assistant read \"{{id}}\" the same way three times and got the same answer each time. Tell it what you want changed, or ask it to check the card for errors."
+      },
       "imageProposal": {
         "title": "The assistant wants to generate an image",
         "promptLabel": "Description (editable)",
@@ -2053,6 +2106,7 @@
         "apply_changes": "Several changes",
         "edit_ui_doc": "Edit the interface",
         "read_ui_doc": "Read the interface",
+        "read_map": "Look at the Map",
         "read_entities": "Look through the card",
         "read_entity": "Look through the card",
         "grep_world": "Search the card",
@@ -3756,6 +3810,14 @@
       "actionShort": "Button",
       "open": "Show what happened this turn",
       "title": "This turn",
+      "bg": {
+        "title": "Background AIs",
+        "running": "Running…",
+        "waiting": "Didn't run",
+        "wrote": "Changed",
+        "nothing": "Changed nothing",
+        "waitingWhy": "It runs from the next turn, once you allow it to spend mushies."
+      },
       "yourHint": "You wrote: {{hint}}",
       "noHint": "You haven't said when this should change.",
       "src": {
@@ -4257,6 +4319,7 @@
       "chipRejected": "Rejected",
       "chipHeldDraft": "Unpublished changes",
       "chipNotLive": "Not live",
+      "chipLive": "Live",
       "notLiveTitle": "This version isn't live yet",
       "notLiveBody": "Only you can see this draft. Publish to submit it for review.",
       "publishBtn": "Publish"
@@ -4283,6 +4346,19 @@
     "savePublish": "Save and publish"
   },
   "bundleEditor": {
+    "translations": {
+      "label": "Translations",
+      "write": "Write one",
+      "waiting": "Waiting for review",
+      "outdated": "Original changed",
+      "writtenIn": "Written in",
+      "translating": "Translating…",
+      "done": "Translated · {{count}} mushies",
+      "failed": "Not translated: {{languages}}.",
+      "afterReview": "Readers see it once it passes review.",
+      "language": "Language",
+      "settings": "Settings form"
+    },
     "namePlaceholder": "Bundle name",
     "descPlaceholder": "Describe what this bundle does...",
     "editTitle": "Edit Bundle",
@@ -4771,6 +4847,108 @@
     }
   },
   "blueprint": {
+    "cardMap": {
+      "canvas": "Canvas",
+      "move": {
+        "one": "Move onto the card",
+        "prompt": "Move the AI call at {{where}} onto the card. Declare it as an AI with its task, what the game passes it and what it answers with, then have the code call it by name with api.callAi. Keep what the player sees the same.",
+        "named": " The creator named it \"{{name}}\" on the canvas: give the AI on the card that name."
+      },
+      "share": {
+        "with": "Share with {{name}}",
+        "stop": "Stop sharing"
+      },
+      "entry": {
+        "copyOrMove": "Copy or move",
+        "copyTo": "Copy to",
+        "moveTo": "Move to",
+        "fewer": "Show fewer"
+      },
+      "game": {
+        "cap": "Game",
+        "title": "The game",
+        "sub": "its own code · calls the AIs by name",
+        "subCode": "its own code · asks the AIs in the code",
+        "subBoth": "its own code · some AIs by name, some asked in the code",
+        "copy": "Copy the call",
+        "copied": "Copied"
+      },
+      "map": "Map",
+      "lorebooks": "Lorebooks",
+      "variables": "Variables",
+      "memory": "Memory",
+      "whoActs": "Who acts",
+      "in": "Gets",
+      "knows": "Knows",
+      "out": "Does",
+      "gives": {
+        "reply": "A reply",
+        "fields": "an answer with {{fields}}",
+        "notes": "Notes",
+        "sets": "sets {{name}}",
+        "setsVariables": "sets variables",
+        "keptIn": "saved to {{name}}",
+        "speaksLive": "Speaks, live"
+      },
+      "rules": "Rules",
+      "thisCard": "This card",
+      "aRule": "A rule",
+      "whenMentioned": "when mentioned",
+      "code": "written in the card's code",
+      "nothingIn": "nothing is passed in",
+      "scope": {
+        "onlyDuring": "Only during {{name}}",
+        "sometimes": "Only when switched on",
+        "savedForNext": "Saved for next time",
+        "perPlayer": "Each player has their own"
+      },
+      "group": {
+        "title": "Lorebooks that switch on",
+        "label": "{{n}} lorebooks · only when switched on",
+        "amount": "{{n}} lorebooks · {{how}}",
+        "count": "{{n}} lorebooks"
+      },
+      "keeps": {
+        "conversation": "everything said · older scenes are kept as summaries",
+        "pool": "only what happens there",
+        "thread": "its own earlier calls",
+        "notes": "what it writes for other AIs",
+        "transcript": "what is said, added by the game and its AIs"
+      },
+      "memName": {
+        "conversation": "The conversation",
+        "pool": "{{name}}'s memory",
+        "thread": "{{name}}'s history",
+        "notes": "{{name}}'s notes"
+      },
+      "model": {
+        "player": "Text · the player's model",
+        "textNamed": "Text · {{model}}",
+        "textBuiltIn": "Text · built in",
+        "speech": "Speech · built in",
+        "listening": "Listening · built in",
+        "video": "Video · built in",
+        "picture": "Picture · built in",
+        "voiceLive": "Voice · live"
+      },
+      "into": {
+        "line": "The player's line",
+        "voice": "The player's voice",
+        "game": "what the game passes",
+        "gameTakes": "what the game passes: {{what}}"
+      },
+      "when": {
+        "called": "when the game calls it",
+        "wholeCall": "the whole call"
+      },
+      "amount": {
+        "all": "all",
+        "allN": "{{n}}",
+        "nOf": "{{n}} of {{total}}",
+        "alwaysSent": "only what's always sent",
+        "whileOn": "only when on"
+      }
+    },
     "folder": {
       "fileIn": "Put in folder",
       "new": "New folder",
@@ -4893,7 +5071,7 @@
       "add": "Add an AI here",
       "open": "Open settings",
       "narratorStays": "the card's AI carries on here",
-      "narratorAway": "the AIs below answer here instead",
+      "narratorAway": "this scenario's own AIs answer here instead",
       "keepNarrator": "Card's AI too",
       "dropNarrator": "Card's AI out",
       "memAll": "remembers everything in the main chat",
@@ -4911,7 +5089,7 @@
       "jobConditions": "behind the scenes · when a value meets a condition",
       "jobClosed": "behind the scenes · when a scenario ends",
       "jobBehind": "behind the scenes",
-      "codeCallName": "Interface code · {{file}}",
+      "codeCallName": "An AI in {{file}}",
       "jobFromCode": "called from the interface code · {{file}} line {{line}}",
       "jobFromCodeHere": "called from the interface code in this scenario",
       "memLoreMatched": "reads entries by keyword",
@@ -5108,7 +5286,31 @@
       "makeOwn": "Give this scenario its own AI",
       "toPlace": "Remove this AI and make it a plain scenario",
       "addTyped": "Add a {{type}} AI to the card",
-      "cardTypeHint": "The card's own AI replies to the player and keeps its type; picking another type adds a new AI."
+      "cardTypeHint": "The card's own AI replies to the player and keeps its type; picking another type adds a new AI.",
+      "alsoKnows": "Also knows"
+    },
+    "aiBlock": {
+      "caption": "The AIs",
+      "unpin": "Close",
+      "copyCall": "Copy the call",
+      "copied": "Copied",
+      "knowsNothing": "nothing",
+      "knowsHanded": "only what it is handed",
+      "stopSharing": "Stop sharing",
+      "rename": "Rename"
+    },
+    "memoryBox": {
+      "adds": "Adds to it",
+      "reads": "Reads it",
+      "game": "The game",
+      "byCode": "lines its code writes",
+      "says": "what it says",
+      "last": "the last {{n}} lines"
+    },
+    "aiTouch": {
+      "knows": "knows",
+      "changes": "changes",
+      "both": "knows · changes"
     },
     "aiTable": {
       "view": "AI table",
@@ -5357,6 +5559,7 @@
       "triggerQuiet": "After a quiet stretch",
       "afterWho": "After “{{name}}” replies",
       "afterCard": "After the card's own AI replies",
+      "afterAny": "After any AI replies",
       "afterPick": "Pick an AI that replies to the player",
       "triggerAfter": "Right after another AI replies",
       "quietSeconds": "Nobody speaks for",
@@ -5428,8 +5631,9 @@
       "code": "Code (runs in the card while playing)",
       "elseMessagePlaceholder": "Not enough gold, {param.price} needed",
       "elseMessage": "If the conditions don't hold, say",
-      "formulaPlaceholder": "e.g. Base attack * (1 + Level * 0.1)",
-      "formula": "Formula (worked out automatically)",
+      "formulaPlaceholder": "e.g. Base attack + Level * 2",
+      "formulaHint": "Once filled in, it follows the other variables by itself and the AI no longer changes it. For 2 more attack per level, write: Base attack + Level * 2",
+      "formula": "Work it out from other variables",
       "sceneImageIntro": "Upload a picture and write when to show it. When the story gets there, it appears on its own.",
       "deleteSceneImageConfirm": "Delete scene image \"{{name}}\"? The AI will no longer be able to show it.",
       "name": "Name",
@@ -6328,7 +6532,10 @@
         "subtract": "minus",
         "multiply": "times",
         "toggle": "toggle",
-        "append": "append"
+        "append": "append",
+        "merge": "merge in",
+        "push": "push",
+        "delete": "delete"
       }
     },
     "tray": {
@@ -6489,6 +6696,7 @@
       "wakeQuiet": "After {{n}}s of quiet · decides whether to speak",
       "wakeAfter": "Runs right after “{{name}}” replies",
       "wakeAfterCard": "Runs right after the card's own AI replies",
+      "wakeAfterAny": "Runs right after any AI replies",
       "doesInterject": "Steps in with a line · changes values",
       "seesScene": "The live scene · told by the player interface",
       "seesSceneHint": "The card's interface uses setScene to tell the AI what is on screen. It's sent with every call.",
@@ -7569,6 +7777,7 @@
   "packUpdate": {
     "title": "Update “{{name}}”",
     "versions": "You have v{{from}}. The market has v{{to}}.",
+    "versionsOwn": "You have v{{from}}. The pack is now at v{{to}}.",
     "authorNote": "What the author says is new",
     "added": "Added:",
     "changed": "Changed:",
@@ -7587,7 +7796,13 @@
     "applyShort": "Update",
     "done": "“{{name}}” is now v{{version}}",
     "unavailable": "The newer version can't be loaded right now.",
-    "badge": "v{{version}} available"
+    "badge": "v{{version}} available",
+    "interface": "Interface",
+    "nothingChanged": "Its entries, variables, behaviors and interface match this card's copy.",
+    "doneSame": "“{{name}}” is updated",
+    "chooseSource": "Pick the new version.",
+    "chooseFile": "Choose a file",
+    "updateFrom": "Update from…"
   },
   "bundleVersion": {
     "newPack": "New bundle",
@@ -7703,6 +7918,7 @@
     "publishGo": "Publish",
     "publishedToast": "Published to the Plaza",
     "unpublishedToast": "Removed from the Plaza",
+    "savedToast": "Saved",
     "samplesFailed": "The samples didn't come out. Try again later",
     "errors": {
       "family": "This LoRA doesn't fit this base model",
@@ -7757,7 +7973,8 @@
       "unavailable": "Translation is unavailable right now. Try again later.",
       "running": "This language is already being translated.",
       "unknown": "Something went wrong. Try again later.",
-      "too_many": "You can run 2 translations at a time. Try again when one finishes."
+      "too_many": "You can run 2 translations at a time. Try again when one finishes.",
+      "nothing_changed": "Nothing in the original changed since the last translation."
     },
     "fail": {
       "interrupted": "The translation was interrupted (server restart).",
@@ -7765,11 +7982,13 @@
       "model_error": "The AI service failed or timed out on most of the text. Retrying usually works.",
       "save_failed": "The translation finished but the draft could not be saved.",
       "not_found": "The original card was deleted during the translation.",
-      "unavailable": "Translation is unavailable right now. Try again later."
+      "unavailable": "Translation is unavailable right now. Try again later.",
+      "source_changed": "The original changed after the price was shown, so nothing was translated or charged. Open the update again to see the new price."
     },
     "notCharged": "You were not charged.",
     "connectionLost": "Connection unstable. The translation keeps running.",
     "changeLanguage": "Set the card's language",
+    "keptWords": "Kept as written, because the card's rules or code check these words:",
     "problem": {
       "refused": "The AI refused these; they stay in the original:",
       "missing": "Not translated; they stay in the original:",
@@ -7787,11 +8006,34 @@
       "entry": "Entry",
       "variable": "Variable",
       "behavior": "Rule",
-      "interface": "Interface"
+      "interface": "Interface",
+      "situation": "Scenario",
+      "media": "Audio or image",
+      "settings": "Card settings"
     },
     "where": "{{field}} \"{{name}}\"",
     "listSep": ", ",
-    "openExisting": "Open it"
+    "openExisting": "Open it",
+    "changesLabel": "Changes",
+    "changes": "{{count}} changes",
+    "changes_one": "1 change",
+    "changes_other": "{{count}} changes",
+    "noChanges": "No changes",
+    "nothingChanged": "Nothing in the original changed since the last translation. Nothing to update, nothing to pay.",
+    "wholeCard": "Whole card, this once",
+    "updateAll": "Update all language versions",
+    "notUpdatable": "Can't be updated from here",
+    "total": "Total",
+    "startAll": "Update {{count}} languages",
+    "startAll_one": "Update 1 language",
+    "startAll_other": "Update {{count}} languages",
+    "queueNote": "Up to {{max}} languages run at once. The rest wait and start on their own.",
+    "queued": "Waiting",
+    "doneRow": "Done · {{count}} mushies",
+    "failedRow": "Failed, not charged",
+    "nothingDone": "Nothing needed updating. You were not charged.",
+    "allUpToDate": "Every language version is up to date.",
+    "backToLanguages": "Back to languages"
   },
   "collab": {
     "liveRestoredDeleted": "Someone deleted “{{label}}” while you were editing it — your edits were kept",

@@ -64,7 +64,7 @@ import {
 } from "./account-deletion-cleanup-runner.js";
 import { isRogueInstance } from "./leader.js";
 import { hasStripeCleanupArtifacts } from "./account-deletion-policy.js";
-import { evaluateDeletionPreflight, type DeletionIssue, type DeletionPreflight } from "./account-deletion-preflight.js";
+import { CLUB_MEMBERS_PAID_MESSAGE, CLUB_NOT_CLOSED_MESSAGE, evaluateDeletionPreflight, type DeletionIssue, type DeletionPreflight } from "./account-deletion-preflight.js";
 import {
   closeStripeConnectAccount,
   isMissingStripeResource,
@@ -77,6 +77,8 @@ export type AccountDeletionBlockCode =
   | "ACCOUNT_DELETION_NOT_READY"
   | "ACCOUNT_DELETION_COOLDOWN"
   | "PENDING_CREATOR_EARNINGS"
+  | "CLUB_NOT_CLOSED"
+  | "CLUB_MEMBERS_PAID"
   | "BILLING_CLEANUP_UNAVAILABLE"
   | "SUBSCRIPTION_LOOKUP_FAILED"
   | "PAYMENT_SETTLEMENT_PENDING"
@@ -314,14 +316,16 @@ export async function getAccountDeletionPreflight(userId: string): Promise<Delet
       ),
     )
     .limit(1);
-  const unpaidYume = await hasUnpaidYumeEarnings(db, userId);
+  const yume = await yumeOnDeletion(db, userId);
+  const club = await clubHold(db, userId);
 
   const context = await getDeletionContext(userId);
-  return evaluateDeletionPreflight({ schemaReady: true, role: account.role,
+  const preflight = evaluateDeletionPreflight({ schemaReady: true, role: account.role,
     activeAdministrators: administratorCountRow?.value ?? 0,
     restricted: account.isBanned || account.isSuspended,
     latestDeletionAt: deletedIdentity?.latestDeletionAt,
-    unsettledEarnings: !!unsettledEarning || unpaidYume, stripeConfigured: !!stripe, billing: context });
+    unsettledEarnings: !!unsettledEarning || yume.owed, club, stripeConfigured: !!stripe, billing: context });
+  return yume.rewardLost > 0 ? { ...preflight, rewardYumeLost: yume.rewardLost } : preflight;
 }
 
 /**
@@ -333,19 +337,82 @@ export async function getAccountDeletionPreflight(userId: string): Promise<Delet
  * edition, a database from before the economy): the table is looked for first, since a failed statement would
  * abort the caller's transaction.
  */
-export async function hasUnpaidYumeEarnings(reader: Pick<typeof db, "execute">, userId: string): Promise<boolean> {
+/** Yume a player was given as a reward (the Jam invite prize), not paid by anyone for their work: nothing is owed
+ * on them, so they never hold an account back; the deletion only warns that they go with it. */
+export const REWARD_YUME_REASONS = ["jam_invite", "jam_invite_reversed"] as const;
+
+/** What a deletion does to the account's Yume: `owed` is creator income still held (tips, members, old dollar
+ * earnings) or a payout still being sent, which blocks it; `rewardLost` is reward Yume that would just be gone. */
+export async function yumeOnDeletion(reader: Pick<typeof db, "execute">, userId: string): Promise<{ owed: boolean; rewardLost: number }> {
   const rows = <T>(result: unknown) => (result as { rows: T[] }).rows;
   const [tables] = rows<{ earnings: boolean; payouts: boolean }>(await reader.execute(sql`
     SELECT to_regclass('public.yume_earnings') IS NOT NULL AS earnings, to_regclass('public.payout_requests') IS NOT NULL AS payouts`));
+  let owed = false;
+  let rewardLost = 0;
   if (tables?.earnings) {
-    const [held] = rows<{ balance: number }>(await reader.execute(sql`SELECT COALESCE(sum(delta), 0)::int AS balance FROM yume_earnings WHERE user_id = ${userId}`));
-    if (Number(held?.balance ?? 0) > 0) return true;
+    const rewards = sql.join(REWARD_YUME_REASONS.map(reason => sql`${reason}`), sql`, `);
+    const [held] = rows<{ balance: number; reward: number }>(await reader.execute(sql`
+      SELECT COALESCE(sum(delta), 0)::int AS balance,
+             COALESCE(sum(delta) FILTER (WHERE reason IN (${rewards})), 0)::int AS reward
+        FROM yume_earnings WHERE user_id = ${userId}`));
+    const balance = Number(held?.balance ?? 0);
+    const reward = Math.max(0, Number(held?.reward ?? 0));
+    // Spending takes from the whole balance; whatever is left beyond the rewards is income still owed.
+    owed = balance - reward > 0;
+    rewardLost = Math.max(0, Math.min(balance, reward));
   }
-  if (tables?.payouts) {
+  if (!owed && tables?.payouts) {
     const [open] = rows<{ id: string }>(await reader.execute(sql`SELECT id FROM payout_requests WHERE user_id = ${userId} AND status = 'requested' LIMIT 1`));
-    if (open) return true;
+    if (open) owed = true;
   }
-  return false;
+  return { owed, rewardLost };
+}
+
+export async function hasUnpaidYumeEarnings(reader: Pick<typeof db, "execute">, userId: string): Promise<boolean> {
+  return (await yumeOnDeletion(reader, userId)).owed;
+}
+
+/**
+ * Whether the account runs a club that still takes members, is giving its closing notice, or has a membership
+ * that has not ended. Deleting the account deletes the club and its memberships with it (ON DELETE CASCADE), and
+ * a provider that charges by itself (PayPal) would go on charging people for a club that no longer exists, with
+ * nothing left to tell it to stop. So the creator closes the club first: nobody renews while it closes, and each
+ * membership ends when its paid month runs out, which is when the provider is told to stop (lib/club.ts
+ * closeOwnClub, renewDue). A club that was never approved, or is closed with every membership ended, does not
+ * hold the account back; nor does one giving its notice once no membership is left, since nobody can join a club
+ * that is closing (joinChecks) and the creator could close it at once anyway. Answers false where the club tables do not exist (the open-source edition): the table
+ * is looked for first, since a failed statement would abort the caller's transaction.
+ */
+export async function ownsOpenClub(reader: Pick<typeof db, "execute">, userId: string, now = new Date()): Promise<boolean> {
+  return !!(await clubHold(reader, userId, now));
+}
+
+/**
+ * What holds the account back, as the deletion window says it (owner review, 2026-12-17: one sentence for two cases
+ * left the creator guessing): `open` while the club still takes members, so the way out is to close it; otherwise
+ * the club is closing and `until` is the day the last paid membership runs out (the paid month, at the latest the
+ * close day), or null once that day has passed and the membership is still waiting to be ended. Null: nothing holds
+ * the account. Same rules as ownsOpenClub, which is this answered yes or no.
+ */
+export async function clubHold(reader: Pick<typeof db, "execute">, userId: string, now = new Date()): Promise<{ open: boolean; until: Date | null } | null> {
+  const rows = <T>(result: unknown) => (result as { rows: T[] }).rows;
+  const [tables] = rows<{ clubs: boolean; memberships: boolean }>(await reader.execute(sql`
+    SELECT to_regclass('public.clubs') IS NOT NULL AS clubs, to_regclass('public.club_memberships') IS NOT NULL AS memberships`));
+  if (!tables?.clubs) return null;
+  const held = rows<{ open: boolean; until: string | Date | null }>(await reader.execute(sql`
+    SELECT (c.state = 'approved' AND c.closes_at IS NULL) AS open,
+           ${tables.memberships
+             ? sql`(SELECT max(LEAST(m.period_end, COALESCE(c.closes_at, m.period_end))) FROM club_memberships m WHERE m.club_id = c.id AND m.state <> 'ended')`
+             : sql`NULL::timestamptz`} AS until
+      FROM clubs c
+     WHERE c.creator_id = ${userId}
+       AND ((c.state = 'approved' AND c.closes_at IS NULL)
+         ${tables.memberships ? sql`OR EXISTS (SELECT 1 FROM club_memberships m WHERE m.club_id = c.id AND m.state <> 'ended')` : sql``})`));
+  if (!held.length) return null;
+  if (held.some((row) => row.open)) return { open: true, until: null };
+  const ends = held.map((row) => (row.until ? new Date(row.until) : null)).filter((at): at is Date => !!at && !Number.isNaN(at.getTime()));
+  const last = ends.length ? new Date(Math.max(...ends.map((at) => at.getTime()))) : null;
+  return { open: false, until: last && last.getTime() > now.getTime() ? last : null };
 }
 
 /** Final deletion is the default; only the email route may defer billing cleanup. */
@@ -1025,6 +1092,9 @@ export async function permanentlyDeleteAccount(
         "Creator earnings are still awaiting settlement. Contact support before deleting this account.",
       );
     }
+    const club = await clubHold(tx, userId);
+    if (club?.open) throw new AccountDeletionBlockedError("CLUB_NOT_CLOSED", CLUB_NOT_CLOSED_MESSAGE);
+    if (club) throw new AccountDeletionBlockedError("CLUB_MEMBERS_PAID", CLUB_MEMBERS_PAID_MESSAGE, club.until ?? undefined);
 
     // Before the context reads this account's assets: handed-over ones are no
     // longer its to purge.

@@ -5,83 +5,73 @@ description: Design layered worldbuilding AND multi-route cards — worldbooks (
 
 # Skill: Lore Design
 
-Plan lore as a layered world system, not a pile of unrelated entries.
-
-## Workflow
-
-1. Identify the lore job: foundation canon, factions, timeline, character lore, discoverable entries
-2. Read what already exists before replacing it.
-3. Decide the edit surface: entries only, entries + variables, entries + rules
+Plan lore as a layered system, not a pile of entries. Read what exists before replacing it.
 
 ## Where to Put Lore
 
 | Lore type | Section | Why |
 |-----------|---------|-----|
-| Core canon, character identity, scenario | system-presets | Always available to the AI, token-efficient (sent once, cached) |
-| Discoverable knowledge (factions, locations, items, history) | chat-history + keywords | Only sent when relevant — saves tokens, surfaces contextually |
-| Format enforcement, critical reminders | post-history | Strongest AI attention, use sparingly |
-
-**Token strategy**: system-presets entries are always sent but cached — a 2000-token character description costs little after the first turn. chat-history entries only appear when triggered — ideal for large lore libraries where most entries aren't relevant every turn.
+| Core canon, character identity, scenario | system-presets | Sent every turn; providers that cache prompts charge little for it after the first turn |
+| Discoverable knowledge (factions, locations, items, history) | chat-history + keywords | Sent only while a keyword is in the recent messages |
+| Format enforcement, critical reminders | post-history | Closest to the reply; use sparingly |
 
 ## Modules (Worldbooks / Knowledge Bases) — one card, many worlds
 
-A card can hold MULTIPLE worldbooks — full MODULES, not just entry groups. A module is a named, independently-activatable container for **entries + variables + behaviors + openings**: while a module is inactive, its entries leave the prompt, its variables leave `<game-state>` (values kept), and its behaviors never fire. One activation rule gates a whole mechanic/country/route/chapter. On the Studio Blueprint canvas each module is a container node and everything you write appears live as nodes and wires.
+A worldbook (the editor calls it a 情境) is a named module holding **entries + variables + behaviors + openings**. While it is inactive, its entries leave the prompt, its variables leave `<game-state>` (values kept), and its behaviors never fire. One activation rule gates a whole mechanic, country, route or chapter. Each module shows as a container node on the Studio canvas.
 
-- Membership is by `worldbookId` on the member: write_entry / write_variable / write_behavior all take `{ worldbookId }`; a greeting entry's `worldbookId` files that opening under the module. Members with no `worldbookId` live in the always-on **Core**.
-- A worldbook's `activation` mode decides when it's online:
-  - **always** — always online (like Core).
-  - **conditions** — online only while variable conditions pass (e.g. `route == "mayu"`). Same condition shape as entry `conditions`.
-  - **greeting** — online only when the player started on one of its bound openings (`greetingIds`).
-  - **keywords** — opens when the player says one of its `keywords` and stays open (a door: 「传送·医院」); `leaveKeywords` close it again; `exclusive: true` closes the other exclusive keyword books when this one opens.
-  - **manual** — no rule; the card's interface or a behavior (`@worldbooks.on.<id>`, rules skill) turns it on and off.
+- Membership is `worldbookId` on the member: write_entry / write_variable / write_behavior take `{ worldbookId }`; a greeting entry's `worldbookId` files that opening under the module. Members without one live in the always-on **Core**.
+- `activation` modes:
+  - **always**: always on.
+  - **conditions**: on while variable conditions pass (`route == "mayu"`); same shape as entry `conditions`.
+  - **greeting**: on when the player started on one of its `greetingIds`.
+  - **keywords**: opens when the player's newest message contains one of its `keywords` and stays open (a door: 「传送·医院」); `leaveKeywords` close it; `exclusive: true` closes the other exclusive keyword modules when this one opens.
+  - **manual**: the card's interface or a behavior (`@worldbooks.on.<id>`, rules skill) switches it.
 
-### Two-layer gating (read this before designing routes)
+### Two-layer gating
 
-Worldbook activation is the **OUTER** gate, evaluated FIRST. Then each surviving entry's own trigger (`alwaysSend` / `keywords` / `conditions`) runs **WITHIN** the active set:
+Module activation is the **outer** gate, checked first. Each surviving entry's own trigger (`alwaysSend` / `keywords` / `conditions`) runs inside the active set:
 
-- `alwaysSend` on an entry means "always send **while its worldbook is active**" — NOT globally. An alwaysSend entry in an *inactive* worldbook is dropped.
-- A keyword/condition entry in an active worldbook still needs its keyword/condition to fire.
+- An always-send entry is sent only while its module is active.
+- A keyword or condition entry in an active module still needs its keyword or condition.
 
-Mental model: **pick the active modules first → then run the usual matching inside them.** This is why putting two contradictory route books on `always` injects both — gate them by opening or condition instead. The same outer gate applies to member variables and behaviors (their own activation/conditions run WITHIN an active module).
+So two contradictory route modules both on `always` inject both; gate them by opening or condition. Member variables and behaviors follow the same outer gate.
 
-### Building routes (the headline use)
+### Building routes
 
-"One card, multiple routes" is built two complementary ways — usually together:
+"One card, multiple routes" uses two mechanisms, usually together:
 
-1. **Greeting-bound worldbook** — bind a worldbook to opening(s): set its activation to `greeting` with the opening's greeting `id`(s). Picking that opening turns the book on; the other routes' books stay off.
-2. **Opening seeds variables** — a greeting carries `initialVariables` (a map of `variableId` → starting value) seeded into session state when that opening is chosen. Use it to set a route flag (e.g. `route = "mayu"`) that `conditions`-mode worldbooks, conditional entries, and the frontend key off.
+1. **Greeting-bound module**: activation `greeting` with the opening's greeting `id`(s). Picking that opening turns it on; the other routes stay off.
+2. **Opening seeds variables**: a greeting's `initialVariables` (`variableId` → starting value) is written into state when that opening is chosen. Use it for a route flag (`route = "mayu"`) that `conditions` modules, conditional entries and the frontend read.
 
-The chosen opening is a first-class session fact (engine `activeGreetingId`), so greeting-mode activation is revert/branch safe — never store "current route" in a throwaway field; use a declared variable (via `initialVariables`) or the greeting binding.
+The chosen opening is stored by the engine (`activeGreetingId`), so greeting activation survives revert and branch. Keep "current route" in a declared variable (via `initialVariables`) or the greeting binding, never in an ad-hoc field. Creators edit per-opening values under **Variables → Per-opening values**.
 
-Per-opening starting values are edited in the editor under **Variables → Per-opening values** (a matrix; the First Message panel mirrors it read-only).
+### 模块总控 (station): a module that is its own AI
 
-### 模块总控 (station) — a module that is its own AI
-
-A module is a folder by default: its entries and variables join whichever AI is narrating, and that is what almost every module should stay. Give it a `station` and it becomes one of the AIs on the card.
+A module is a folder by default: its entries and variables join whichever AI is narrating, and almost every module should stay that way. A `station` makes it one of the card's AIs.
 
 ```
 write_worldbook { id: "wb-dungeon-1", station: {
-  kind: "narrator",            // its AI answers the player while this module is active
-  model: "…",                  // usually omit (follows the player); an exact catalog id, see below
-  onClose: "archive",          // DEFAULT — see below
+  kind: "narrator",            // answers the player while this module is active
+  model: "…",                  // usually omit; an exact catalog id, see below
+  onClose: "archive",          // the default for a narrator
   archivePrompt: "务必记录死因、拿到的道具、欠下的人情",
   inputs: [ … ]                // what context flows in
 }}
 ```
 
-**A module IS a run.** A narrator station's activation span is one attempt. The moment it deactivates (its conditions stop matching — `active-dungeon-id` changes), that span leaves the AI's context forever and is replaced by ONE auto-generated summary (【副本记忆 · 模块名 · 第N次】…), while the player's visible transcript keeps every word. Re-activation starts attempt #2 clean. This is the infinite-flow wipe (无限流), and it is the DEFAULT for a narrator — `onClose: "keep"` opts out.
+**A module is a run.** A narrator's activation span is one attempt. When the module deactivates (its conditions stop matching, e.g. `active-dungeon-id` changes), that span leaves the AI's context and is replaced by one generated summary (【副本记忆 · 模块名 · 第N次】…); the player's transcript keeps every word. Re-activation starts attempt #2 clean. This is the infinite-flow wipe (无限流); `onClose: "keep"` opts out.
 
-**Whose settings an AI uses.** Every AI call in a card follows the player's own Yumina settings unless the author deliberately sets a value, and set values are clamped to safe ranges. Default to following the player:
-- `model` — omit it. A narrator then uses the player's own model; a background AI (worker / quiet / ui) uses the session's summary model. Set one only when the job truly needs it, and only as an exact id from Yumina's model catalog (an unknown id is rejected — never guess or invent one). It is a request, never forced: a player whose plan cannot run it falls back instead of failing — a narrator to the player's own model, a background AI to the default summary model. The write result tells you when the model is above the free plan; pass that on to the creator.
-- `temperature` / `maxTokens` — background AIs only (worker / quiet / ui). Absent: temperature 0.2 (steady) and the kind's default length (800–900). Leave them out for bookkeeping, judging, summaries and briefings: a deterministic judge or scorekeeper is exactly what 0.2 is for. Raise `temperature` (0.7–1.0) only for an AI whose job is varied prose (a quiet narrator's ambient lines, an NPC's chatter); raise `maxTokens` (≤4000) only when its answers get cut off. Out-of-range values are rejected.
-- A **narrator** never takes `temperature` / `maxTokens`: it answers the player with the player's own sampling and reply length. Passing them is ignored with a note.
-- Never set these just to "tune" a card. The card-wide story sampling is `update_settings` (`samplingPolicy`), and it too stays on "player" unless the creator asks for a fixed style (even then the story AI's model and reply length stay the player's). If the creator wants players to know which model the card was written for, set `update_settings { recommendedModel }` — an exact catalog id, shown as a suggestion, never forced.
+**Whose settings an AI uses.** Every AI on a card follows the player's own settings unless the author sets a value:
+- `model`: omit it. A narrator then uses the player's model; a background AI (worker, including quiet and ui ones) uses the session's summary model. Set one only when the job needs it, as an exact id from Yumina's model catalog (unknown ids are rejected; never guess one). It is a request: a player whose plan cannot run it falls back (a narrator to the player's model, a background AI to the default summary model). The write result says when the model is above the free plan; tell the creator.
+- `temperature` (0–1.5) / `maxTokens` (50–4000): background AIs only. Absent: temperature 0.2 and the kind's default length (800 for a custom AI, 900 behind the scenes). Leave them out for bookkeeping, judging, summaries and briefings. Raise `temperature` to 0.7–1.0 only for varied prose (a quiet narrator's ambient lines, NPC chatter); raise `maxTokens` only when answers get cut off. Out-of-range values are rejected.
+- A **narrator** ignores `temperature` / `maxTokens` (the write result says so): it answers with the player's sampling and reply length.
+- Never set these just to "tune" a card. Card-wide story sampling is `update_settings { samplingPolicy }` and stays "player" unless the creator asks for a fixed style. To suggest the model a card was written for, set `update_settings { recommendedModel }` (exact catalog id, shown to players as a suggestion).
 
-**Several AIs, one game.** Two dungeons with a narrator station each means dungeon 1's AI never sees dungeon 2's context, because activation gates it, and the model and the context recipe are per-module too. At most one narrator is active at a time (ties break by `order`), so a player never receives two replies to one message.
+**Who answers the player.** The room the player talks into is the first active module (by `order`) that is a narrator or has AIs living in it; otherwise the card itself. AIs placed with `host` answer one after another: `host: "card"` answers after the card's narrator whenever the card is the room (no situation with its own AIs is on); `host: "<situation id>"` answers while that situation is on, instead of the narrator (`narratorHere: true` keeps the narrator too). Two or more voices in a room make a group chat. Two dungeons with a narrator each means dungeon 1's AI never sees dungeon 2's context; model and inputs are per module.
 
-**Memory pools.** By default every narrator remembers the whole conversation (the card's own pool). `memoryPool: "<name>"` narrows a narrator to the runs of every module naming the same pool: `{ memoryPool: "pool-ab" }` on A and on B means inside A the AI has A's and B's runs and nothing from C or D; `"pool-cd"` on C and D is the other group. A name used by one module alone is the tower — an AI that has never heard of the town. A pool is a VIEW: messages never leave the transcript, the player's scrollback keeps every word, and a narrator with no pool (the town) still sees everything. Cross-pool one-way reading is what `inputs` is for.
+**Memory pools.** By default every narrator remembers the whole conversation. `memoryPool: "<name>"` narrows a narrator to the runs of every module naming the same pool: `"pool-ab"` on A and B means inside A the AI has A's and B's runs and nothing from C or D. A pool used by one module alone is the tower: an AI that has never heard of the town. A pool is a view: messages never leave the transcript, and a narrator with no pool (the town) still sees everything. One-way reading across pools is what `inputs` is for.
 
-**Workers are the background AIs.** `kind: "worker"` never speaks to the player. It runs when triggered, and what it writes becomes context other modules can drink:
+**Workers are background AIs.** `kind: "worker"` never speaks to the player. Turn-driven triggers (`turns`, `conditions`, `after`, `module-closed`) run it after the reply is saved; `ui` runs it when the screen calls it; `quiet` after its idle seconds. What it writes becomes context other modules can read. With `output` fields it answers in JSON and each field goes where it is routed, so it can set variables (narrowed only by `writes.variables`) and behaviors react; it also sees its `sees.variables`, and other modules read its answer as `name: value` lines. Its writes land after the reply is saved, so the reply AI sees them next turn at the earliest:
 
 ```
 write_worldbook { id: "wb-chronicler", station: {
@@ -92,64 +82,58 @@ write_worldbook { id: "wb-chronicler", station: {
 }}
 ```
 
-The worker's own ENTRIES are who it is (史官 / 情报员 / 心理医生); `task` is the job. **A worker with no task or no trigger never runs** — the snapshot says so in those words, so check it before assuming a briefing is late. Other triggers: `{ on: "turns", every: N }` and `{ on: "conditions", conditions: […] }` (rising edge only, so a condition that stays true does not bill every turn).
+The worker's own entries are who it is (史官 / 情报员 / 心理医生); `task` is the job. **A worker with no task or no trigger never runs**, and the world snapshot flags it; check there before assuming a briefing is late. Other triggers: `{ on: "turns", every: N }`, `{ on: "conditions", conditions: […] }` (rising edge only, so a condition that stays true does not bill every turn), `{ on: "after", from: "<module id>" | "core" | "*" }` (`"*"`: after whichever AI answered, the editor's default 任何 AI 回复之后), `{ on: "quiet", seconds: N }`, `{ on: "ui" }`.
 
-**`inputs` is the wiring** — the lines a creator sees between gates on the blueprint board. A worker on `{ on: "ui" }` (a button calls it) or `{ on: "quiet" }` never reads them: the first sees what its `sees` gives it, the second reads the story. Each is `{ kind, from, as?, limit? }`:
+**`inputs` are the wires** the creator sees between modules on the canvas. Workers on `ui` or `quiet` ignore them (a `ui` one sees what its `sees` gives it; a `quiet` one reads the story). Each is `{ kind, from, as?, limit? }`:
 
 | kind | what flows | cost |
 |---|---|---|
-| `memory` | the source module's archived past runs | cheap — start here |
+| `memory` | the source module's archived past runs | cheap; start here |
 | `worker` | a worker module's written outputs | cheap |
-| `variables` | a snapshot of the source's variables by name (`from: "core"` for the card's own) | free |
-| `transcript` | the source module's raw messages, last N (max 40) | expensive — a long dungeon will not fit |
+| `variables` | a snapshot of the source's variables (`from: "core"` for the card's own) | free |
+| `transcript` | the source module's raw messages, last N (`limit` required, max 40) | expensive; a long dungeon will not fit |
 
-`as: "history"` (default) reads as the protagonist's lived past — carrying your own memories out of dungeon 1 into dungeon 2. `as: "lore"` reads as an archive or hearsay ABOUT it — a rumour board, an investigator's case files, a chronicler briefing a stranger. Pick by whether the receiving AI was THERE.
+`as: "history"` (default) reads as the protagonist's lived past (carrying your memories from dungeon 1 into dungeon 2). `as: "lore"` reads as an archive or hearsay about it (a rumour board, case files, a chronicler briefing a stranger). Pick by whether the receiving AI was there.
 
 Design rules:
 
-- One dungeon = one `conditions`-mode module keyed on a router variable (`active-dungeon-id == "happy-home"`). The frontend or a behavior writes the router variable to enter and leave.
-- Variables are NOT auto-reset when a span closes. Keep the run/account double ledger: run counters (`run-points`) settled into persistent ones (`account-points`) by behaviors on the gate flip.
-- The wipe is prompt-side and conservative: switching `onClose` to `keep` stops folding instantly, and reverting back INTO a closed span un-folds it automatically.
-- A "总结模块" is not a new object type. It is a worker with entries that give it a voice.
+- One dungeon = one `conditions` module keyed on a router variable (`active-dungeon-id == "happy-home"`). The frontend or a behavior writes the router variable to enter and leave.
+- Variables are not reset when a span closes. Keep a run/account double ledger: run counters (`run-points`) settled into persistent ones (`account-points`) by behaviors on the gate flip.
+- The wipe is prompt-side: switching `onClose` to `keep` stops folding at once, and reverting back into a closed span un-folds it.
+- A "总结模块" is not a separate object type: it is a worker with entries that give it a voice.
 
 ### Audience
 
-An entry's `audience` controls who receives its content: `"ai"` (prompt only — hidden director notes), `"player"` (UI-facing only — the AI is NOT told it verbatim), `"both"` (default). Use `"player"` for codex/setting text the UI surfaces but the model shouldn't recite.
+An entry's `audience`: `"ai"` (prompt only, e.g. hidden director notes), `"player"` (interface only, never in the prompt), `"both"` (default). Use `"player"` for codex text the UI shows but the model shouldn't see.
 
 ### Tools
 
-- `write_worldbook` — create/update a worldbook (`id`, `name`, `activation`, `enabled`, `order`). Activation is one of the five modes above.
-- `write_entry` with `worldbookId` — assign an entry to a book (omit / `""` = Core).
-- `write_entry` on a `role:"greeting"` entry with `initialVariables` — seed a route's variables.
-- `write_entry` with `audience` — set who sees an entry.
-- `write_lore_binding` — wire a frontend slot to an entry (`slotId`, `entryId`, optional extra `conditions`) for `<LoreButton>`/`<LoreSlot>` player-controlled lore. Delete via `delete_entities` on the `slotId`.
-
-Frontend-controlled lore (a player button toggles a book/entry on) uses `<LoreButton>` / `<LoreSlot>` in the rootComponent TSX (wired with `write_lore_binding`) — see the front-ui skill.
+- `write_worldbook`: create/update a module (`id`, `name`, `activation`, `enabled`, `order`, `station`, `host`).
+- `write_entry` with `worldbookId` (omit / `""` = Core), with `audience`, or on a greeting with `initialVariables`.
+- `write_lore_binding`: wire a frontend slot to an entry (`slotId`, `entryId`, optional extra `conditions`) for player-controlled lore with `<LoreButton>` / `<LoreSlot>` in the rootComponent (front-ui skill). Delete with `delete_entities` on the `slotId`.
 
 ## Keyword Trigger Strategy
 
-- Prefer a few strong keywords over many vague ones.
-- Use `matchWholeWords` when names collide with common language ("rose" the character vs "rose" the flower).
-- Use `secondaryKeywords` + `secondaryKeywordLogic` for multi-part reveals (primary: "ember court", secondary: "secret" with AND_ANY).
-- Use `conditions` when lore depends on game state, not text matches.
-- Use `preventRecursion` or `excludeRecursion` when chained lore would cause prompt bloat.
+- 2–4 strong keywords per entry. Every keyword is a trigger; synonyms and loose concepts make noisy matches.
+- `matchWholeWords` when a name collides with ordinary words ("rose" the character vs the flower).
+- `secondaryKeywords` + `secondaryKeywordLogic` (`AND_ANY` | `AND_ALL` | `NOT_ANY` | `NOT_ALL`) for multi-part reveals (primary "ember court", secondary "secret", `AND_ANY`).
+- `conditions` when lore depends on game state rather than text. Gate lore on state with `conditions` on the entry (or a `conditions` module), not with a behavior that toggles `@prompt.entry.<id>`.
+- Recursion: on a self-referencing lorebook, `lorebookRecursionDepth` > 0 fires most of the pool every turn. Keep it 0 unless chained reveals are essential, and set `preventRecursion: true` on hub entries (`excludeRecursion` keeps an entry from being triggered by recursion). The entries skill's "Lorebook Cost & Recursion" has the full fix order.
 
-## When to Add Variables or Behaviors
-
-- Add variables when lore depends on tracked state: reputation, faction membership, discovered locations, route flags
-- **To gate lore on game state, put `conditions` directly on the entry** (or a conditions-mode worldbook), not a behavior that toggles `@prompt.entry.<id>`.
-- If the user only asked for writing, don't invent mechanics unless the lore needs them to function
+Add variables only when lore depends on tracked state (reputation, faction membership, discovered places, route flags). If the creator asked only for writing, don't invent mechanics.
 
 ## Editing Guardrails
 
-- Preserve existing canon unless the user explicitly asks for a rewrite.
-- Reuse existing faction/place/character IDs when updating related lore.
-- If replacing a lore system, read current entries first and summarize the replacement scope.
-- For large worldbuilding: multiple focused entries > one monolith.
+- Preserve existing canon unless the creator asks for a rewrite; reuse existing faction/place/character IDs.
+- Replacing a lore system: read the current entries first and state the replacement scope.
+- Many focused entries beat one large one. A 10K-token entry in system-presets is paid every turn; split it, keeping only always-needed canon in system-presets.
+- Two entries making incompatible claims about one entity make the AI inconsistent: pick one version and merge or delete the other.
+- Hard constraints ("the character never does X") go in system-presets or post-history, not in a keyword entry that may not fire.
+- Every variable a conditional entry or macro references must exist.
 
-## Codeification Mode
+## Codeified Lore
 
-When the user wants AI-optimized lore, produce compact structured blocks:
+When the creator wants AI-optimized lore, write compact structured blocks:
 
 ```text
 [CODEIFIED_LORE::faction.ember-court]
@@ -166,32 +150,12 @@ ai_rules:
 - Mention ritual status before personal emotion.
 ```
 
-- Keep prose entries for atmosphere. Codeified entries are companion references, not replacements.
-- Put always-needed canon in system-presets. Put domain-specific codex in chat-history with keywords.
-- Use stable kebab-case identifiers and explicit facts over paragraphs.
+Use codeified blocks for factual reference (faction tables, timelines) with stable kebab-case IDs, and prose entries for atmosphere. They complement prose, not replace it.
 
 ## Multiplayer Lore
 
-For a card friends play together (story mode), load the **multiplayer** skill: how a round's actions reach the AI (`[Name · Role]: text` lines plus a roster line), roles linked to character entries, and how to write the narrator for several players. Lore itself is written as usual:
+For a card friends play together (story mode), load the **multiplayer** skill: how a round's actions reach the AI, roles linked to character entries, and narrating for several players. Lore is written as usual:
 
-- **Per-player state**: variables marked `perPlayer: true` (each player has their own; see the variables skill). No per-player entries.
-- **Character-linked lore**: chat-history entries with character name keywords, so lore surfaces when that character is discussed.
-- **Shared world state**: JSON variables for faction standings, world events and locations every player touches.
-
-## Anti-Patterns (avoid these)
-
-- **One mega-entry** — stuffing all the world lore into a single 10K-token entry in system-presets burns context every turn. Split into focused entries; put always-needed canon in system-presets, discoverable lore in chat-history.
-- **Keyword spam** — adding every synonym and related concept to `keywords`. Each keyword is a trigger; too many = noisy matches. Prefer 2-4 tight keywords per entry.
-- **Contradictory canon** — two entries that make incompatible claims about the same entity. The gameplay AI will pick one inconsistently. Pick one version and delete/merge the other.
-- **Codeified lore for atmosphere** — codeified format is compact but mechanical. Use prose for atmosphere (mood, tone, sensory detail), codeified for factual reference (faction tables, timelines).
-- **Recursion without guardrails** — on a self-referencing lorebook, `lorebookRecursionDepth` > 0 fires most of the pool every turn. Keep it at 0 unless chained reveals are essential, `preventRecursion: true` on hub entries; the entries skill's "Lorebook Cost & Recursion" has the full fix order.
-- **Hard constraints buried in lore** — "the character never does X" should be in a system-presets entry or post-history, not buried in a mid-tier lore entry that may not trigger.
-
-## Validation Checklist
-
-- [ ] Each entry has a clear, unique purpose (not duplicating another entry's scope)
-- [ ] system-presets entries are only those needed EVERY turn (character identity, core scenario, hard constraints)
-- [ ] chat-history entries have keywords OR conditions to trigger
-- [ ] No contradictions between entries (especially character descriptions)
-- [ ] Codeified lore uses stable kebab-case IDs and is paired with prose entries when atmosphere matters
-- [ ] Any referenced variables (for conditional entries or macros) exist
+- **Per-player state**: variables with `perPlayer: true` (variables skill). There are no per-player entries.
+- **Character lore**: chat-history entries keyed on the character's names.
+- **Shared world state**: JSON variables for faction standings, world events and locations.

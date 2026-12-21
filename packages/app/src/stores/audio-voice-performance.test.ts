@@ -277,3 +277,26 @@ test("rapid stop/start during partial restoration preserves the original BGM vol
   t.mock.timers.tick(1000);
   assert.equal(bgm.volume, 0.8);
 });
+
+test("a voice clip loaded ahead is the element that plays it; other clips get their own", () => {
+  const preload = (audioModule as unknown as { preloadVoiceClip: (url: string) => void }).preloadVoiceClip;
+  const url = "https://yumina.test/cdn/tts/ahead";
+  preload(url);
+  preload(url);
+  const ahead = created.filter((a) => a.src === url);
+  assert.equal(ahead.length, 1, "asked twice, loaded once");
+  assert.equal(ahead[0]!.preload, "auto");
+  void store.getState().playVoice("line", url);
+  assert.equal(created.filter((a) => a.src === url).length, 1, "the loaded element is reused");
+  assert.equal(ahead[0]!.paused, false);
+  void store.getState().playVoice("line", url);
+  assert.equal(created.filter((a) => a.src === url).length, 1, "a used preload is not handed out again");
+  assert.equal(created.at(-1)!.paused, false);
+  // only a few are kept, and leaving the session lets go of the rest
+  for (let i = 0; i < 6; i++) preload(`https://yumina.test/cdn/tts/n${i}`);
+  assert.equal(created.find((a) => a.preload === "auto" && a.src === "" && a !== ahead[0]) !== undefined, true, "the oldest preloads are released");
+  store.getState().stopAll();
+  const before = created.length;
+  void store.getState().playVoice("line", "https://yumina.test/cdn/tts/n5");
+  assert.equal(created.length, before + 1, "nothing loaded ahead survives stopAll");
+});

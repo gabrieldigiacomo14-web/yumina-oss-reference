@@ -114,7 +114,7 @@ export function DiscoverCoverFields() {
       initialCoverCrop={draft.coverCrop} initialLandscapeCrop={draft.landscapeCover ? draft.landscapeCoverCrop : undefined}
       fallbackLandscapeCrop={!draft.landscapeCover ? draft.galleryCoverCrop : undefined} saving={busy} error={error ?? undefined}
       phoneSrc={draft.landscapeCoverPhone || undefined} initialPhoneCrop={draft.landscapeCoverPhoneCrop}
-      initialDevice={crop === "landscapePhone" ? "mobile" : "desktop"}
+      initialDevice={crop === "landscapePhone" || !draft.landscapeCoverPhone ? "mobile" : "desktop"}
       phoneActions={{ upload: () => { target.current = "landscapePhone"; file.current?.click(); },
         pick: worldId ? () => { setCrop(null); setPicker("landscapePhone"); } : undefined,
         remove: () => void removePhoneCover() }}

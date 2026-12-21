@@ -6192,6 +6192,14 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
 @media (min-width: 1024px) {
   .community-announcements { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* On a phone the two cards stood one over the other and the first post began below the screen (2026-12-15). There
+   they are one row to swipe, each a little narrower than the screen so the next one shows, and shorter. */
+@media (max-width: 640px) {
+  .community-announcements { display: flex; gap: 0.625rem; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .community-announcements::-webkit-scrollbar { display: none; }
+  .community-announcements > .community-feature { flex: 0 0 88%; scroll-snap-align: start; }
+  .community-announcements > .community-feature:only-child { flex-basis: 100%; }
+}
 
 .community-action--static { color: var(--cm-ink-muted, #8a8275); }
 .community-action--sm { min-height: 2rem; padding: 0 0.8rem; font-size: 13px; }
@@ -6206,6 +6214,8 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
 /* Profile: the same underline tabs as the library. */
 .profile-tabs { gap: 2rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 .profile-tabs .library-tab-button { margin-bottom: -1px; }
+/* Two to a row on a phone: an odd one out (three or five tabs) takes the whole last row, not half of it. */
+@media (max-width: 767px) { .profile-tabs > .library-tab-button:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @media (max-width: 640px) {
   .community-feed-card { padding: 0.95rem 1rem 0.85rem; }
   .community-feed-card__head { flex-wrap: wrap; row-gap: 0.4rem; }
@@ -6375,3 +6385,6 @@ html:not([data-mobile-page-scroll]) main.app-shell-main > [data-bleed-bottom]:fi
     html:not([data-mobile-viewport]) [data-full-screen-page] { height: 100vh !important; }
   }
 }
+
+/* A Limitless pack's cover in a list, when the viewer blurs Limitless covers (hooks/use-blur-sensitive.ts useCoverBlur). */
+[data-cover-blurred] > img, [data-cover-blurred] > video, [data-cover-blurred] > span > img { filter: blur(22px) saturate(1.1); transform: scale(1.12); }

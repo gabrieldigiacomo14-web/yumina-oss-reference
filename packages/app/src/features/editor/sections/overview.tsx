@@ -32,6 +32,7 @@ import { DebouncedInput } from "../components/debounced-field";
 import { DescriptionField } from "../components/description-field";
 import { worldImportCounts } from "@/lib/import-summary";
 import { CoverCropDialog } from "../components/cover-crop-dialog";
+import { GalleryVideoField } from "../components/gallery-video-field";
 import { confirmAction } from "@/components/ui/global-confirm-dialog";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
 import { LiveCanonGroup } from "@/features/studio/panels/blueprint/live-canon";
@@ -576,6 +577,7 @@ export function OverviewSection({ embedded = false, focusCover, coverOnly = fals
 
           {/* The rules box once: the cover box just above already shows it. */}
           <div className="grid grid-cols-2 @[640px]:grid-cols-4 gap-3">
+            <GalleryVideoField onError={setGalleryError} />
             {galleryImages.map((url, index) => (
               <div
                 key={`${index}-${url}`}
@@ -849,6 +851,8 @@ export function OverviewSection({ embedded = false, focusCover, coverOnly = fals
           initialCoverCrop={cropDialog.coverCrop}
           initialLandscapeCrop={cropDialog.landscapeCoverCrop}
           fallbackLandscapeCrop={!worldDraft.landscapeCover && cropDialog.landscapeSrc === worldDraft.avatar ? worldDraft.galleryCoverCrop : undefined}
+          // The wide tile and Discover's wide cards show the 16:9 framing; the 21:9 banner is one tap away.
+          initialDevice="mobile"
           saving={cropSaving}
           error={cropError ?? undefined}
           onCancel={() => { if (!cropSaving) { setCropDialog(null); setCropError(null); } }}

@@ -160,6 +160,18 @@ cdnRoutes.get("/tts/:hash", async (c) => {
   return streamS3Object(c, `tts/${hash}.mp3`, "CDN TTS proxy error:");
 });
 
+// GET /cdn/card-code/:sha.js — a card's compiled interface code (lib/card-code/store.ts).
+// Named by the sha256 of its bytes and never rewritten, so browsers and the edge
+// keep it for a year. Knowing the name needs the code, or the card's row.
+cdnRoutes.get("/card-code/:file", async (c) => {
+  if (!isS3Configured()) {
+    return c.json({ error: "Asset storage not configured" }, 503);
+  }
+  const match = /^([a-f0-9]{64})\.js$/.exec(c.req.param("file"));
+  if (!match) return c.json({ error: "Invalid name" }, 400);
+  return streamS3Object(c, `card-code/${match[1]}.js`, "CDN card code proxy error:");
+});
+
 /** RFC 9110 weak comparison of an If-None-Match header against one entity tag. */
 export function etagMatches(header: string, etag: string): boolean {
   const bare = (tag: string) => tag.trim().replace(/^W\//, "");

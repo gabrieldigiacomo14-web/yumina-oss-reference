@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { editorClientId, useEditorStore, type RemoteSaveEvent } from "@/stores/editor";
+import { touchNewCard } from "./untouched-card";
 import { useSession } from "@/lib/auth-client";
 import { receiveAccessChange, receivePresence } from "@/features/collab/use-collab-presence";
 import { useCollabStore } from "@/features/collab/collab-store";
@@ -56,6 +57,7 @@ export function useExternalWrites(worldId: string | null | undefined) {
       try { event = JSON.parse((raw as MessageEvent).data); } catch { return; }
       // The Studio bar's 连接你的 AI button says who is at work.
       window.dispatchEvent(new CustomEvent(OUTSIDE_AI_WRITE_EVENT, { detail: { actor: event.actor } }));
+      touchNewCard(worldId);
       void useEditorStore.getState().refreshWorldSchema().then(() => {
         const t = tRef.current;
         const world = useEditorStore.getState().worldDraft;
@@ -74,6 +76,8 @@ export function useExternalWrites(worldId: string | null | undefined) {
     source.addEventListener("saved", (raw) => {
       let event: RemoteSaveEvent;
       try { event = JSON.parse((raw as MessageEvent).data); } catch { return; }
+      // Someone else's save (another tab, the assistant, a collaborator): the card has work on it.
+      if (event.clientId !== editorClientId) touchNewCard(worldId);
       useEditorStore.getState().applyRemoteSave(event);
     });
     // Who else has the card open, and changes to who may work on it.

@@ -21,6 +21,7 @@ export const PICKER_MODEL_FAMILIES: readonly PickerModelFamily[] = [
   { name: "Claude Sonnet", members: [["anthropic/claude-sonnet-5.5", "5.5"], ["anthropic/claude-sonnet-5", "5"]] },
   { name: "Claude Sonnet", members: [["anthropic/claude-sonnet-4.6", "4.6"], ["anthropic/claude-sonnet-4.5", "4.5"]] },
   // GPT-5.6 Sol costs twice as much as 6 / 6.1 upstream ($4 / $20), so it has its own row.
+  { name: "GPT Astra", members: [["openai/gpt-6.3-astra", "6.3"], ["openai/gpt-6.2-astra", "6.2"]] },
   { name: "GPT Sol", members: [["openai/gpt-6.2-sol", "6.2"], ["openai/gpt-6.1-sol", "6.1"], ["openai/gpt-6-sol", "6"]] },
   { name: "Grok", members: [["x-ai/grok-4.7", "4.7"], ["x-ai/grok-4.6", "4.6"], ["x-ai/grok-4.5", "4.5"]] },
   { name: "Grok", members: [["x-ai/grok-4.3", "4.3"], ["x-ai/grok-4.20", "4.20"]] },

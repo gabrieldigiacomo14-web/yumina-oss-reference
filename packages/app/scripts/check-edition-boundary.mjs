@@ -29,6 +29,7 @@ export const HOSTED_DIRS = [
   "features/invite-race/",
   "features/halloween/",
   "features/thanksgiving/",
+  "features/christmas/",
   "features/admin/",
   "features/community/",
   "features/dm/",
@@ -62,6 +63,7 @@ export const HOSTED_DIRS = [
 export const HOSTED_FILES = [
   "routes/app/invite-race",
   "routes/app/thanksgiving",
+  "routes/app/christmas",
   // Games that run Yumina characters (the game directory, a game's page, the developer console).
   "routes/app/mods.index",
   "routes/app/mods.$gameId",

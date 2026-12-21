@@ -139,4 +139,40 @@ test("a content filter refusing a card filed as Limited sends it to a person (no
   });
   assert.equal(review.outcome, "human");
   assert.ok(!calls.includes(WORLD_REVIEW_FALLBACK_MODEL));
+  assert.equal(calls.filter((m) => m === "gemini").length, 2, "the same model looks once more first");
+});
+
+test("on a Limited card, a filter that refuses once and then reads the card lets it pass", async () => {
+  const calls: string[] = [];
+  let refused = false;
+  const review = await reviewWorld(input, "u", {
+    models: ["m1", "grok"], retryDelayMs: 0,
+    ask: async (model) => {
+      calls.push(model);
+      if (model === "grok" && !refused) { refused = true; throw new Error("Response blocked by safety/content filter. Try regenerating"); }
+      return fine;
+    },
+  });
+  assert.equal(review.outcome, "approved");
+  assert.equal(calls.filter((m) => m === "grok").length, 2);
+  assert.ok(!calls.includes(WORLD_REVIEW_FALLBACK_MODEL), "no stand-in model on a Limited card");
+});
+
+test("on a Limited card, a refusal and then a timeout on the retry still never reaches a stand-in model", async () => {
+  const calls: string[] = [];
+  let n = 0;
+  const review = await reviewWorld(input, "u", {
+    models: ["m1", "grok"], retryDelayMs: 0,
+    ask: async (model) => {
+      calls.push(model);
+      if (model === "grok") {
+        n++;
+        throw new Error(n === 1 ? "Response blocked by safety/content filter. Try regenerating" : "The operation was aborted due to timeout");
+      }
+      return fine;
+    },
+  });
+  assert.equal(calls.filter((m) => m === "grok").length, 2);
+  assert.ok(!calls.includes(WORLD_REVIEW_FALLBACK_MODEL), "no stand-in model on a Limited card");
+  assert.notEqual(review.outcome, "approved");
 });

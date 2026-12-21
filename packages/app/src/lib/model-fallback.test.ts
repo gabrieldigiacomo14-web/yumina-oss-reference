@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiConfigSchema, DEFAULT_MODEL_FALLBACK_POLICY, modelFallbackText, PLAY_MODELS } from "@yumina/shared";
+import { aiConfigSchema, DEFAULT_MODEL_FALLBACK_POLICY, OTHER_MAKER_BACKUP_MODEL, modelFallbackText, PLAY_MODELS } from "@yumina/shared";
 import { fallbackDecision, fallbackRecord, parseFallbackError } from "./model-fallback";
 
 test("existing users ask by default; automatic retries stop after one backup", () => {
@@ -8,8 +8,33 @@ test("existing users ask by default; automatic retries stop after one backup", (
   const auto = { ...DEFAULT_MODEL_FALLBACK_POLICY, mode: "auto" as const };
   assert.equal(fallbackDecision(auto, "official", null, "hermes", false).autoRetry, true);
   assert.equal(fallbackDecision(auto, "official", null, "hermes", true).autoRetry, false);
-  assert.equal(fallbackDecision(auto, "official", null, auto.officialModel, false).autoRetry, false);
   assert.equal(fallbackDecision({ ...auto, mode: "stop" }, "official", null, "hermes", false).status, "stopped");
+});
+
+test("the default backup never repeats the failed model and leaves a maker that is down", () => {
+  const def = DEFAULT_MODEL_FALLBACK_POLICY;
+  // Another maker failed: the default Gemini backup is fine.
+  assert.equal(fallbackDecision(def, "official", null, "nousresearch/hermes-4-70b", false).suggestedModel, def.officialModel);
+  // Gemini failed: offer another maker, not a second Gemini.
+  assert.equal(fallbackDecision(def, "official", null, "google/gemini-3.8-flash", false).suggestedModel, OTHER_MAKER_BACKUP_MODEL);
+  // The default backup itself failed.
+  assert.equal(fallbackDecision(def, "official", null, def.officialModel, false).suggestedModel, OTHER_MAKER_BACKUP_MODEL);
+  // A retry of the player's own model through a backup that also failed never offers the model they started on.
+  const retried = fallbackDecision(def, "official", null, "google/gemini-3.5-flash-lite", false, def.officialModel);
+  assert.notEqual(retried.suggestedModel, def.officialModel);
+  assert.equal(retried.suggestedModel, OTHER_MAKER_BACKUP_MODEL);
+  // The other maker's backup failing leaves the default.
+  assert.equal(fallbackDecision(def, "official", null, OTHER_MAKER_BACKUP_MODEL, false).suggestedModel, def.officialModel);
+});
+
+test("a backup the player picked stays theirs unless it is the one that failed", () => {
+  const mine = { ...DEFAULT_MODEL_FALLBACK_POLICY, officialModel: "google/gemini-3.8-flash" };
+  assert.equal(fallbackDecision(mine, "official", null, "google/gemini-3.7-flash", false).suggestedModel, "google/gemini-3.8-flash");
+  assert.equal(fallbackDecision(mine, "official", null, "google/gemini-3.8-flash", false).suggestedModel, OTHER_MAKER_BACKUP_MODEL);
+});
+
+test("the other maker's backup is playable on every plan", () => {
+  assert.equal(PLAY_MODELS.find((m) => m.id === OTHER_MAKER_BACKUP_MODEL)?.minPlan, "free");
 });
 
 test("automatic private fallback cannot carry authorization across API keys", () => {

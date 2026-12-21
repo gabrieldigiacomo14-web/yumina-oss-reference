@@ -91,3 +91,20 @@ describe("notes between steps", () => {
     assert.equal(cardLanguageName("ko"), "Korean");
   });
 });
+
+describe("replyClaimsChange", () => {
+  it("catches a reply that opens by reporting a change", async () => {
+    const { replyClaimsChange } = await import("./harness-notes.js");
+    for (const t of ["改好了。开场那段记忆现在不写脸了", "已修复，选项改为单列垂直排列。", "已经把你这套规则完整改编并覆盖进了当前这张卡里",
+      "Fixed. Added overflow: hidden", "Done — salt is gone.", "**Done.** Here's what changed", "I've updated the opening."]) {
+      assert.ok(replyClaimsChange(t), t);
+    }
+  });
+  it("leaves answers, plans and questions alone", async () => {
+    const { replyClaimsChange } = await import("./harness-notes.js");
+    for (const t of ["好感度开局是 0。", "要我把开场白改短吗？", "I'll update the opening now.", "The opening is already short; nothing to change.",
+      "这张卡已经有好感度了，不用再加。", "Doneness of the steak is a variable."]) {
+      assert.ok(!replyClaimsChange(t), t);
+    }
+  });
+});

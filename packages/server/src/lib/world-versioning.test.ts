@@ -12,7 +12,7 @@ process.env.PGLITE_DATA_DIR = "memory://";
 process.env.BETTER_AUTH_SECRET = "isolated-world-version-regression";
 process.env.REDIS_URL = "";
 process.env.NODE_ENV = "test";
-const { db, ensureWorldsSchemaDerived } = await import("../db/index.js");
+const { db, ensureWorldsSchemaDerived, ensureWorldTagsConstraint } = await import("../db/index.js");
 const { lockWorldForVersioning, restoreStudioSnapshot, BEFORE_ROLLBACK_LABEL } = await import("./world-versioning.js");
 const { applyWorldCover, writeStudioWorldSchema, getPendingEdit, commitPendingEditsForGroup } = await import("./pending-edit.js");
 const { checkpointWorld, readVersionState, assetIsVersioned } = await import("./world-version-store.js");
@@ -35,6 +35,7 @@ before(async () => {
   // Only the tables used by these production transactions. All data is in RAM.
   for (const ddl of [
     WORLDS_TABLE_SQL,
+    `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS gallery_videos JSONB DEFAULT '[]'::jsonb`,
     `CREATE TABLE world_versions (id text PRIMARY KEY, world_id text NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
       created_by text NOT NULL, actor_id text, name text NOT NULL, note text, schema jsonb NOT NULL, created_at timestamp NOT NULL DEFAULT now())`,
     `CREATE TABLE world_snapshots (id text PRIMARY KEY, world_id text NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
@@ -52,6 +53,7 @@ before(async () => {
   ].flatMap(ddl => ddl.split(";").map(part => part.trim()).filter(Boolean))) await db.execute(sql.raw(ddl));
   for (const statement of WORLD_VERSION_SCHEMA_SQL.split(";").filter(s => s.trim())) await db.execute(sql.raw(statement));
   await ensureWorldsSchemaDerived();
+  await ensureWorldTagsConstraint();
   await db.execute(sql`CREATE TABLE IF NOT EXISTS "user" (id text PRIMARY KEY, is_banned boolean DEFAULT false, is_muted boolean DEFAULT false, muted_until timestamp)`);
   await db.execute(sql`CREATE TABLE IF NOT EXISTS admin_actions (id text PRIMARY KEY, admin_id text, action_type text NOT NULL, target_type text NOT NULL, target_id text NOT NULL, metadata jsonb, created_at timestamp DEFAULT now())`);
   await db.execute(sql`INSERT INTO "user" (id) VALUES (${creatorId}) ON CONFLICT DO NOTHING`);
@@ -213,6 +215,29 @@ test("automatic publish refuses a superseded submission even if a newer material
   assert.equal((await getPendingEdit(worldId))!.status, "pending");
 });
 
+
+test("only the approved version controls the live Multiplayer tag, including on rollback", async () => {
+  const { makeVersionLive } = await import("./world-version-history.js");
+  await db.update(worlds).set({ isPublished: true, tags: ["Roleplay"] }).where(eq(worlds.id, worldId));
+  const tags = async () => (await db.select({ tags: worlds.tags }).from(worlds).where(eq(worlds.id, worldId)))[0]!.tags;
+  const submit = async (enabled: boolean) => {
+    await db.insert(worldPendingEdits).values({ worldId, createdBy: creatorId, groupKey: worldId, status: "pending",
+      schema: { ...schema(enabled ? "COOP" : "SOLO"), settings: { multiplayer: { enabled } } }, ageRating: "all" });
+    await db.insert(worldReviewSubmissions).values({ worldId, groupKey: worldId, submittedBy: creatorId, submissionType: "edit" });
+  };
+  await submit(true);
+  assert.deepEqual(await tags(), ["Roleplay"]);
+  assert.ok((await commitPendingEditsForGroup(worldId, creatorId)).handled);
+  const versionId = await latestLiveVersionId(db, worldId);
+  assert.deepEqual(await tags(), ["联机", "Roleplay"]);
+  await db.update(worlds).set({ tags: ["Roleplay"] }).where(eq(worlds.id, worldId));
+  await submit(false);
+  assert.deepEqual(await tags(), ["联机", "Roleplay"]);
+  assert.ok((await commitPendingEditsForGroup(worldId, creatorId)).handled);
+  assert.deepEqual(await tags(), ["Roleplay"]);
+  await db.transaction(tx => makeVersionLive(tx, { worldId, creatorId, versionId: versionId! }));
+  assert.deepEqual(await tags(), ["联机", "Roleplay"]);
+});
 
 test("approval marks the submitted version live without creating another version or old live backup", async () => {
   const targetSchema = schema("APPROVED", "Approved name");

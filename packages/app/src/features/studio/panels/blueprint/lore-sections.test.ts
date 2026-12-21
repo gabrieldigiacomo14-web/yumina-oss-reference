@@ -1,9 +1,12 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Block, LoreSection } from "@yumina/engine";
-import { sectionMove, endOfSection, hidesEmptySection } from "./lore-sections";
-import { CARD_TILE_WIDTHS, tileBoardLayout, tileFrame, tileSections } from "./tile-board";
-import { canvasWritingNodeHeight, CANVAS_WRITING_NODE_HEADER_HEIGHT } from "./canvas-writing-node";
+// The store graph reads Vite's import.meta.env while it loads; this stands in for it under Node, so what
+// depends on it is imported after it (the same helper stores/library-refresh.test.ts and stores/models.test.ts use).
+import "@/lib/vite-env.test-helpers";
+const { sectionMove, endOfSection, hidesEmptySection } = await import("./lore-sections");
+const { CARD_TILE_WIDTHS, tileBoardLayout, tileFrame, tileSections } = await import("./tile-board");
+const { canvasWritingNodeHeight, CANVAS_WRITING_NODE_HEADER_HEIGHT } = await import("./canvas-writing-node");
 
 // The canvas's lore as the lorebook's own sections, one under another: the
 // section a row stands in is what kind of entry it is.

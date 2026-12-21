@@ -267,6 +267,27 @@ describe("cleanDisplayText (chat bubble, streaming and stored)", () => {
     expect(cleanDisplayText(`${STORY}\n[image: dawn_gate]`, { streaming: true })).toBe(STORY);
   });
 
+  it("holds back an object or list directive until its last bracket, however many inner lists it closes", () => {
+    const directive = `[npcs.guildhall: set {"name":"Golden Lion","quests":[{"id":"rats","tags":["cellar","f-rank"]},{"id":"herbs"}],"day":1}]`;
+    // Every cut of the directive: nothing of it reaches the player.
+    for (let n = 1; n < directive.length; n++) {
+      expect(cleanDisplayText(`${STORY}\n\n${directive.slice(0, n)}`, { variableIds: ids, streaming: true }), `cut at ${n}`).toBe(STORY);
+    }
+    expect(cleanDisplayText(`${STORY}\n\n${directive}`, { variableIds: ids, streaming: true })).toBe(STORY);
+    // A bracket inside a JSON string does not end it.
+    expect(cleanDisplayText(`${STORY}\n[rules: push ["no magic [yet]", "one`, { variableIds: ids, streaming: true })).toBe(STORY);
+    // The value is whole and only the closing bracket is missing.
+    expect(cleanDisplayText(`${STORY}\n[npcs: merge {"a":[1,2]}`, { variableIds: ids, streaming: true })).toBe(STORY);
+  });
+
+  it("does not hold back the story after a value directive that never closed", () => {
+    const text = `${STORY}\n[npcs: set {"a":[1],\n\nShe laughs.`;
+    expect(cleanDisplayText(text, { variableIds: ids, streaming: true })).toContain("She laughs.");
+    // Story brackets that are not value directives are untouched.
+    const day = `${STORY}\n[Day 3: Morning] [a list: one, two]\nMore.`;
+    expect(cleanDisplayText(day, { variableIds: ids, streaming: true })).toBe(day);
+  });
+
   it("keeps the leading speaker tag when asked", () => {
     expect(cleanDisplayText("[speaker: Mia] Hi. [hp: -1]", { keepSpeakerTag: true })).toBe("[speaker: Mia]\nHi.");
     expect(cleanDisplayText("[spea", { keepSpeakerTag: true, streaming: true })).toBe("[spea");

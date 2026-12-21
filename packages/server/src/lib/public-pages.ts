@@ -366,6 +366,9 @@ async function openingAndNote(worldId: string): Promise<{ opening: string | null
       WHERE g.value->>'role' = 'greeting'
         AND COALESCE(g.value->>'enabled', 'true') <> 'false'
         AND (g.value->'sealed') IS NULL
+        -- nor one the creator keeps for their club, alone or with its situation (lib/member-parts.ts)
+        AND NOT (COALESCE(${worlds.clubLocked}->'entries', '{}'::jsonb) ? COALESCE(g.value->>'id', ''))
+        AND NOT (COALESCE(${worlds.clubLocked}->'worldbooks', '{}'::jsonb) ? COALESCE(g.value->>'worldbookId', ''))
         AND length(COALESCE(g.value->>'content', '')) > 0
       ORDER BY g.ord
       LIMIT 1
@@ -377,11 +380,17 @@ async function openingAndNote(worldId: string): Promise<{ opening: string | null
   return { opening: row?.opening ?? null, announcement: row?.announcement ?? null };
 }
 
-/** Whether the world is a club world that has not opened to everyone yet. */
+/** Whether the world is a club world that has not opened to everyone yet: by its own row, or else by its language
+ *  group's (lib/club-access.ts, the same card in another language). */
 async function clubLocked(worldId: string): Promise<boolean> {
   const result = await readPublic().execute(sql`
-    SELECT 1 AS ok FROM club_worlds WHERE world_id = ${worldId} AND opened_at IS NULL AND (opens_at IS NULL OR opens_at > now()) LIMIT 1`);
-  return (result.rows as unknown[]).length > 0;
+    SELECT cw.opened_at, cw.opens_at FROM club_worlds cw
+    WHERE cw.world_id = ${worldId} OR cw.world_id IN (
+      SELECT g.id FROM worlds w JOIN worlds g ON g.language_group_id = w.language_group_id AND g.creator_id = w.creator_id
+      WHERE w.id = ${worldId} AND w.language_group_id IS NOT NULL)
+    ORDER BY (cw.world_id = ${worldId}) DESC, cw.created_at ASC LIMIT 1`);
+  const row = (result.rows as Array<{ opened_at: unknown; opens_at: unknown }>)[0];
+  return !!row && !row.opened_at && (!row.opens_at || new Date(row.opens_at as string).getTime() > Date.now());
 }
 
 const NO_EXTRAS: WorldExtras = { opening: null, announcement: null, similar: [], siblings: [] };

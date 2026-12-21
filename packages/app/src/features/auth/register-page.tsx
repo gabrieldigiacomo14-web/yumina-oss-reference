@@ -5,6 +5,7 @@ import { signUp, authClient } from "@/lib/auth-client";
 import { isOAuthResumeReturnTo, readSafeAuthReturnTo } from "@/lib/auth-return";
 import { getAuthErrorKey } from "@/lib/auth-errors";
 import { trackSignupConversion } from "@/lib/analytics";
+import { verifiedCallbackPath } from "@/lib/share-invite";
 import { Turnstile, type TurnstileHandle } from "@/components/turnstile";
 import { AuthLayout } from "./auth-layout";
 import { VerificationPending } from "./verification-pending";
@@ -77,9 +78,7 @@ export function RegisterPage() {
         // ?error= param and strands failed verifications on the hub, logged out.
         // A game return address (the PvZ invite flow) rides along so the
         // verified page can send the new player back into their friend's room.
-        callbackURL: returnTo
-          ? `/verified?returnTo=${encodeURIComponent(returnTo)}`
-          : "/verified",
+        callbackURL: verifiedCallbackPath(returnTo),
         ...turnstilePayload,
       } as any);
       if (result.error) {

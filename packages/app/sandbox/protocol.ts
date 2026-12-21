@@ -167,7 +167,9 @@ export interface SandboxState {
    *  - Not logged in → { name: "Player", avatar: null }
    *  Creators writing `<img src={user.avatar} />` / `{user.name}` in TSX get the
    *  correct identity without having to branch client-side on persona state. */
-  user: { name: string; avatar: string | null };
+  user: { name: string; avatar: string | null; chatFace?: string | null };
+  /** The player's standing in the creator's club (see SandboxClubView). Null outside a session. */
+  club?: SandboxClubView | null;
   messages: Array<Record<string, unknown>>;
   isStreaming: boolean;
   streamingContent: string;
@@ -218,6 +220,9 @@ export interface SandboxState {
    *  about local models for it — discovery lives in AI settings, not in a
    *  permanent row in front of every player without a GPU. */
   localBridge: LocalBridgeChannelData | null;
+  /** For a device that plays a local model through another tab (localBridge is
+   *  null here): whether that tab is online. Null until known. */
+  localRemoteOnline?: boolean | null;
   mixMode: boolean;
   modelPool: Array<{ modelId: string; weight: number; locked?: boolean }>;
   /** The player's thinking level ("none" = off) and streaming choice, as in AI settings. */
@@ -251,6 +256,8 @@ export interface SandboxState {
   messageButtonColor?: MessageButtonColor;
   /** Text size picked for this card in the "+" menu; null follows Settings. */
   worldFontSize?: PlayFontSize | null;
+  /** The host shows the local time while playing (browser-local). */
+  showClock?: boolean;
   playColorMode?: "dark" | "light";
   /** Composer "+" items pinned beside the "+" button (browser-local). */
   composerPins?: string[];
@@ -274,6 +281,10 @@ export interface SandboxState {
   storyRoomOffer?: boolean;
   /** Studio preview of a card this viewer may edit: api.images.generate works without a session. */
   studioImages?: boolean;
+  /** The host takes a burst of api.setVariable calls as one "setVariables" message. */
+  batchedVariableWrites?: boolean;
+  /** The host takes those writes as a third argument of executeActionAndWait, saved by the press. */
+  variableWritesWithActions?: boolean;
 }
 
 // ── Channel data shapes ─────────────────────────────────────────────
@@ -315,7 +326,7 @@ export interface SessionChannelData {
   /** Raw Yumina account. Prefer `user` below for persona-aware rendering. */
   currentUser: { id: string; name?: string; image?: string | null } | null;
   /** Role-played user — same branching as {{user}}: persona if active else account. */
-  user: { name: string; avatar: string | null };
+  user: { name: string; avatar: string | null; chatFace?: string | null };
   /** World lorebook entries (enabled only). Pushed on session load and when the
    *  world's schema changes. Card authors use these to inject character profiles
    *  into side LLM calls (`api.ai.complete`). */
@@ -329,7 +340,12 @@ export interface SessionChannelData {
   fullscreenActive?: boolean;
   supportAvailable?: boolean;
   composeAssistOff?: boolean;
+  /** The player's standing in the card creator's club, from the server with the session (api.club). */
+  club?: SandboxClubView | null;
 }
+
+/** What the server says of the player and the creator's club: member, rank, and the ranks they meet. Never written. */
+export interface SandboxClubView { member: boolean; rankName: string | null; all: boolean; meets: string[] }
 
 /** UI state — changes on user interaction */
 export interface UIChannelData {
@@ -355,6 +371,9 @@ export interface UIChannelData {
   installedExtensions: string[];
   preferredProvider: "official" | "private";
   localBridge: LocalBridgeChannelData | null;
+  /** For a device that plays a local model through another tab (localBridge is
+   *  null here): whether that tab is online. Null until known. */
+  localRemoteOnline?: boolean | null;
   mixMode: boolean;
   modelPool: Array<{ modelId: string; weight: number; locked?: boolean }>;
   /** The player's thinking level ("none" = off) and streaming choice, as in AI settings. */
@@ -391,6 +410,8 @@ export interface UIChannelData {
   /** The text size the player picked for this card in the "+" menu, or null
    *  to follow Settings. uiFontScale already includes it. Browser-local. */
   worldFontSize?: PlayFontSize | null;
+  /** The host shows the local time in the play header and over fullscreen play. Browser-local. */
+  showClock?: boolean;
   /** Mirrors the host chat store's sendFailureNonce: bumped on every
    *  terminally-failed send, including toast-only failures that never set
    *  `error`. The composer restores its swallowed text on change. */
@@ -417,6 +438,10 @@ export interface UIChannelData {
   storyRoomOffer?: boolean;
   /** Studio preview of a card this viewer may edit: api.images.generate works without a session. */
   studioImages?: boolean;
+  /** The host takes a burst of api.setVariable calls as one "setVariables" message. */
+  batchedVariableWrites?: boolean;
+  /** The host takes those writes as a third argument of executeActionAndWait, saved by the press. */
+  variableWritesWithActions?: boolean;
 }
 
 /** A story room as the chat UI needs it. The server sends each round to the
@@ -626,6 +651,13 @@ export interface RestoreComposerDraftMessage {
   text: string;
 }
 
+/** The 给 AI 的话 the player keeps for this chat (null: none), stored by the
+ *  host (src/lib/kept-note.ts). Sent when the chat opens or the frame reloads. */
+export interface RestoreKeptNoteMessage {
+  type: "restore-kept-note";
+  note: string | null;
+}
+
 /** A realtime multiplayer frame relayed from the game server (game-rt).
  *  The parent app owns the WebSocket (the sandbox has connect-src 'none');
  *  frames pass through verbatim: welcome/snap/delta/event/presence/ack/bye,
@@ -680,6 +712,7 @@ export type ParentMessage =
   | VoicePlaybackFrameMessage
   | FaceFrameMessage
   | RestoreComposerDraftMessage
+  | RestoreKeptNoteMessage
   | RoomFrameMessage
   | { type: "open-play-settings"; id?: string }
   | OpenMemoryPanelMessage
@@ -752,6 +785,13 @@ export interface ComposerDraftMessage {
   text: string;
 }
 
+/** The player kept a 给 AI 的话 for this chat, changed it, or stopped keeping
+ *  it (null). Sent on the player's own changes only. User content: never analytics. */
+export interface KeptNoteMessage {
+  type: "kept-note";
+  note: string | null;
+}
+
 export type SandboxMessage =
   | { type: "play-interaction" }
   | { type: "transcript-position"; position: TranscriptPosition }
@@ -762,7 +802,8 @@ export type SandboxMessage =
   | ComponentErrorMessage
   | RenderedMessage
   | DiagMessage
-  | ComposerDraftMessage;
+  | ComposerDraftMessage
+  | KeptNoteMessage;
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
@@ -835,7 +876,16 @@ export function isFromParent(event: MessageEvent): boolean {
 }
 
 /** Post to the embedding parent with the pinned target origin. */
+let beforeParentPost: (() => void) | null = null;
+
+/** Runs before every message to the host, so writes held for a batch always
+ *  leave ahead of whatever the card sends next. */
+export function setBeforeParentPost(fn: (() => void) | null): void {
+  beforeParentPost = fn;
+}
+
 export function postToParentWindow(data: unknown): void {
+  beforeParentPost?.();
   safePostMessage(window.parent, data, getParentOrigin());
 }
 

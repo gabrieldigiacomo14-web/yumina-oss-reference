@@ -30,7 +30,7 @@ import {
   ttsPoolForLang,
 } from "@yumina/shared";
 import { consumeTtsUserStop, registerTtsHalt } from "@/lib/tts-stop-signal";
-import { useAudioStore } from "@/stores/audio";
+import { preloadVoiceClip, useAudioStore } from "@/stores/audio";
 import { rememberVoiceSegment, rememberVoiceWords } from "./voice-words";
 import type { VoicePlaybackSource, VoiceWord } from "./voice-playback-performance";
 import { useUserProfileStore } from "@/stores/user-profile";
@@ -42,6 +42,27 @@ const apiBase = import.meta.env.VITE_API_URL || "";
 
 let _speakSerial = 0;
 let _speakController: AbortController | null = null;
+
+// A card's line made ahead of time (prefetchSpeech): where its clips are, so speaking the same line plays them
+// at once. Asking the server again was a cache hit that cost nothing, but it was a round trip of up to a second
+// or more, heard as a gap when a card speaks one sentence after another.
+const PREFETCH_KEEP_MS = 10 * 60_000;
+const PREFETCH_MAX = 24;
+const PREFETCH_WAIT_MS = 8_000;
+const _prefetched = new Map<string, { urls: string[]; at: number }>();
+const _prefetching = new Map<string, Promise<unknown>>();
+function prefetchKey(sessionId: string, text: string, voice: string, mode: TtsReadingMode, ownVoice: boolean): string {
+  return [sessionId, voice, mode, ownVoice ? "own" : "cast", text.trim()].join("\n");
+}
+function prefetchedUrls(key: string): string[] | null {
+  const hit = _prefetched.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > PREFETCH_KEEP_MS) {
+    _prefetched.delete(key);
+    return null;
+  }
+  return hit.urls;
+}
 let _cancelCompletion: ((reason: "cancelled" | "timeout") => void) | null = null;
 const COMPLETION_TIMEOUT_MS = 150_000;
 
@@ -209,10 +230,11 @@ async function playToCompletion(urls: string[], key: string, serial: number, sou
 }
 
 /** Synthesize a card's line ahead of time without playing it or touching
- *  playback state. The server keeps every synth in its CDN cache, so a later
- *  `speakMessage` with the same text and voice is a cache hit that starts at
- *  once (and costs nothing more). A card speaking sentence by sentence calls
- *  this for the next sentence while the current one plays. */
+ *  playback state. Its clips' addresses are kept and the first clip starts
+ *  loading, so a later `speakMessage` with the same text and voice plays at
+ *  once, without asking the server again (and costs nothing more). A card
+ *  speaking sentence by sentence calls this for the next sentence while the
+ *  current one plays. */
 export async function prefetchSpeech(
   sessionId: string,
   opts: { text?: string; voice?: string },
@@ -222,22 +244,44 @@ export async function prefetchSpeech(
   const text = typeof opts.text === "string" ? opts.text.trim() : "";
   if (!text) return { ok: false, reason: "empty" };
   const voice = opts.voice && isValidTtsVoice(opts.voice) ? opts.voice : cardVoiceFor(text, sessionId) ?? prefs.voice;
+  const key = prefetchKey(sessionId, text, voice, prefs.mode, !!opts.voice);
+  const request = (async (): Promise<{ ok: boolean; reason?: string }> => {
+    try {
+      const res = await fetch(`${apiBase}/api/sessions/${sessionId}/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          text,
+          voice,
+          ...(voice !== prefs.voice ? { fallbackVoice: prefs.voice } : {}),
+          mode: prefs.mode,
+          ...(opts.voice ? {} : { casting: true, playerVoice: prefs.voice, cast: castFor(sessionId), picks: voicePicksFor(sessionId) }),
+        }),
+      });
+      if (!res.ok) return { ok: false, reason: res.status === 402 ? "payment" : res.status === 429 ? "rate-limited" : "error" };
+      try {
+        const body = (await res.json()) as { url?: string; segments?: Array<{ url?: string }>; cast?: unknown };
+        const urls = readoutUrls(body);
+        rememberCast(sessionId, body.cast);
+        if (urls.length > 0) {
+          _prefetched.delete(key);
+          _prefetched.set(key, { urls, at: Date.now() });
+          while (_prefetched.size > PREFETCH_MAX) _prefetched.delete(_prefetched.keys().next().value!);
+          // The first clip starts loading now, so it is buffered when the card says the line.
+          preloadVoiceClip(`${apiBase}${urls[0]}`);
+        }
+      } catch { /* the clip is in the server's cache all the same: speaking the line asks for it again */ }
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: "network" };
+    }
+  })();
+  _prefetching.set(key, request);
   try {
-    const res = await fetch(`${apiBase}/api/sessions/${sessionId}/tts`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        text,
-        voice,
-        ...(voice !== prefs.voice ? { fallbackVoice: prefs.voice } : {}),
-        mode: prefs.mode,
-        ...(opts.voice ? {} : { casting: true, playerVoice: prefs.voice, cast: castFor(sessionId), picks: voicePicksFor(sessionId) }),
-      }),
-    });
-    return res.ok ? { ok: true } : { ok: false, reason: res.status === 402 ? "payment" : res.status === 429 ? "rate-limited" : "error" };
-  } catch {
-    return { ok: false, reason: "network" };
+    return await request;
+  } finally {
+    if (_prefetching.get(key) === request) _prefetching.delete(key);
   }
 }
 
@@ -292,6 +336,29 @@ async function speakMessageOwned(
     if (audio.voicePlayback?.key.startsWith("stream:")) audio.stopVoice();
   }
   audio.setVoicePlayback({ key, status: "loading" });
+
+  // The card had this very line made ahead: its clips are known and the first is already loading, so it plays
+  // now. A second request would only be told the same addresses a round trip later; one still on its way is
+  // waited for, since asking again beside it would make (and charge for) the line twice.
+  const aheadKey = opts.text !== undefined && !opts.messageId ? prefetchKey(sessionId, opts.text, voice, prefs.mode, !!opts.voice) : "";
+  const onItsWay = aheadKey ? _prefetching.get(aheadKey) : undefined;
+  if (onItsWay) {
+    await Promise.race([onItsWay, new Promise((done) => setTimeout(done, PREFETCH_WAIT_MS))]);
+    if (serial !== _speakSerial) return { ok: false, reason: opts.waitForEnd ? "cancelled" : "superseded" };
+  }
+  const ahead = aheadKey ? prefetchedUrls(aheadKey) : null;
+  if (ahead) {
+    if (!opts.waitForEnd) {
+      if (ahead.length > 1) playSequence(sessionId, ahead, key, voice, prefs.mode, null, "", source);
+      else void useAudioStore.getState().playVoice(key, `${apiBase}${ahead[0]}`, { source });
+      return { ok: true };
+    }
+    const played = await playToCompletion(ahead, key, serial, source);
+    // A clip that would not play (no longer in the cache) is made again the usual way, below.
+    if (played.ok || played.reason !== "playback-error" || serial !== _speakSerial) return played;
+    _prefetched.delete(aheadKey);
+    useAudioStore.getState().setVoicePlayback({ key, status: "loading" });
+  }
 
   let res: Response;
   try {

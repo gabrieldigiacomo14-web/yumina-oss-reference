@@ -78,7 +78,7 @@ import { createImageBatch, getImageBatch, listImageBatchesForRun, retryImageBatc
 import { getImageBatchBindingState } from "../lib/generation/image-batch-bindings.js";
 import { resolveContext } from "../lib/studio-tools/context-resolver.js";
 import { loadAssetCatalog } from "../lib/studio-tools/asset-catalog.js";
-import { executeReadEntities, executeApplyChanges, executeGrepWorld, executeValidateWorld, executeAnalyzeTokenCost, toolCallsToSchemaChanges } from "../lib/studio-tools/tool-executor.js";
+import { executeReadEntities, executeApplyChanges, executeGrepWorld, executeReadMap, executeValidateWorld, executeAnalyzeTokenCost, toolCallsToSchemaChanges } from "../lib/studio-tools/tool-executor.js";
 import { executeReadUiDoc } from "../lib/studio-tools/ui-doc-tools.js";
 import { buildSystemPrompt, type SystemPromptParts } from "../lib/studio-tools/system-prompt.js";
 import { ADVISOR_READ_TOOLS, SAVE_BRIEF_TOOL, advisorTools, createBuildProposal, advisorPrompt, briefBlock, cardLanguageName, creatorLanguage, loadBrief, referenceIndex, saveBrief, sheetLanguageProblem } from "../lib/studio-advisor.js";
@@ -95,7 +95,7 @@ import {
   readRepeatNudge,
   readWanderNudge,
 } from "../lib/studio-tools/read-progress.js";
-import { assetViewTurn, screenshotParts, harnessTurn, isGoAhead, isHarnessTurn, offersToAct, outputBudgetGuidance, replyAnnouncesAction, stepNoteLanguageNote, stepNoteLanguageSlip, withToolNote } from "../lib/studio-tools/harness-notes.js";
+import { assetViewTurn, screenshotParts, harnessTurn, isGoAhead, isHarnessTurn, offersToAct, outputBudgetGuidance, replyAnnouncesAction, replyClaimsChange, stepNoteLanguageNote, stepNoteLanguageSlip, withToolNote } from "../lib/studio-tools/harness-notes.js";
 import { MAX_VIEWS_PER_RUN, detachOldViews, expandAssetRefs, lookLabel, lookParts, modelSeesImages, viewAssets, type AssetLook } from "../lib/studio-tools/asset-vision.js";
 import { runScreenshot } from "../lib/outside-ai-screenshot.js";
 import { putObject } from "../lib/s3.js";
@@ -1882,6 +1882,10 @@ export function buildWindowedMessages(messages: ChatMessage[], modelId = ""): Ch
  */
 // CoreCoder-inspired compression: lower thresholds, keep fewer recent results,
 // first-3/last-3 line format preserves structure while cutting bulk.
+/** Tools that only look at the card or plan: a run that called nothing else changed nothing. */
+const LOOK_ONLY_TOOLS = new Set(["grep_world", "read_entities", "read_ui_doc", "list_assets", "view_asset", "search_source", "read_source",
+  "web_search", "read_web_page", "analyze_token_cost", "validate_world", "load_skill", "update_plan", "list_loras", "list_media_tools",
+  "read_map", "simulate_behaviors", "screenshot_ui", "check_rules"]);
 const COMPRESS_THRESHOLD = 1500; // chars (~375 tokens) — down from 3000
 // Keep 4 recent tool results uncompressed so the model has room to reason across a
 // read→search→slice→edit chain without its own inputs being snipped mid-flow.
@@ -2592,6 +2596,11 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
     // announces an action (replyAnnouncesAction), and at most once per run.
     const MAX_TEXT_NUDGES = 1;
     let textOnlyNudges = 0;
+    // A reply that reports the card as changed when this request changed nothing
+    // ("改好了" with no write) is asked once to make the change or say it didn't.
+    let claimNudged = false;
+    /** Every tool this request has called, to tell a run that only looked from one that acted. */
+    const calledThisRun = new Set<string>();
 
     // Consecutive length-stops with nothing usable. The credit planner sizes
     // max_tokens per call (2026-09-16), and Claude's hidden reasoning is billed
@@ -3273,6 +3282,7 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
 
         // No tool calls — either a planning turn (continue loop) or final response (end)
         console.log(`[Agent] Iteration ${iteration}: LLM finished. ${toolCalls.length} tool calls, ${textContent.length} text chars`);
+        for (const tc of toolCalls) calledThisRun.add(tc.function.name);
         if (iterationStopReason !== "max_tokens") consecutiveTruncations = 0;
         if (toolCalls.length === 0) {
           // max_tokens truncation: the LLM was mid-tool-call (or still reasoning)
@@ -3394,6 +3404,26 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
               lastTextContent = textContent;
               continue;
             }
+          }
+
+          if (
+            !claimNudged &&
+            context?.mode !== "advise" &&
+            iteration < maxIterations - 1 &&
+            runStats.writesLanded === 0 &&
+            [...calledThisRun].every((name) => LOOK_ONLY_TOOLS.has(name)) &&
+            replyClaimsChange(textContent)
+          ) {
+            claimNudged = true;
+            console.log(`[Agent] Iter ${iteration}: reply reports a change but nothing was written; asking once to make it or say so.`);
+            // lane:"answer": if the reply was right (the creator only wanted text),
+            // it stays their answer; the model's next word follows it.
+            await commitTextTurn(iteration, textContent, { lane: "answer" });
+            messages = [...messages, harnessTurn("claimed_unmade")];
+            await finishCreditIteration(messages, iteration + 1);
+            iteration++;
+            lastTextContent = textContent;
+            continue;
           }
 
           console.log(`[Agent] Text-only response (no tool calls). Completing. Text: ${textContent.slice(0, 100)}...`);
@@ -4096,8 +4126,12 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
           return loaded;
         };
 
-        // Step 1: Split read vs write tools
-        const readCalls = toolCalls.filter((tc) => READ_TOOL_NAMES.has(tc.function.name));
+        // Step 1: Split read vs write tools. A call to a tool this run was not given (a
+        // misspelled or invented name) runs nothing and is told so: without an answer the
+        // next request is rejected for a tool call that has no result, and the run dies.
+        const offeredNames = new Set(tools.map((tool) => tool.function.name));
+        const unofferedCalls = toolCalls.filter((tc) => !offeredNames.has(tc.function.name));
+        const readCalls = toolCalls.filter((tc) => READ_TOOL_NAMES.has(tc.function.name) && offeredNames.has(tc.function.name));
         // What view_asset opened this step, shown after the step's tool results.
         const stepAssetLooks: AssetLook[] = [];
         // Screenshots the assistant took this step ride in the same turn.
@@ -4106,9 +4140,10 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
         const stallNotes: string[] = [];
         const withAssetViews = (list: ChatMessage[]) => (stepAssetLooks.some((look) => look.ok) || stepShots.length > 0
           ? [...list, assetViewTurn([...lookParts(stepAssetLooks.filter((look) => look.ok)), ...stepShots])] : list);
-        const writeCalls = toolCalls.filter((tc) => WRITE_TOOL_NAMES.has(tc.function.name));
+        const writeCalls = toolCalls.filter((tc) => WRITE_TOOL_NAMES.has(tc.function.name) && offeredNames.has(tc.function.name));
         if (readCalls.length > 0 || writeCalls.length > 0) anyToolExecuted = true;
-        const allResults: ToolResult[] = [];
+        const allResults: ToolResult[] = unofferedCalls.map((tc) => ({ tool_call_id: tc.id, name: tc.function.name, status: "error" as const,
+          result: null, error: `There is no tool named "${tc.function.name}" here, so nothing was run. Use one of the tools you were given.` }));
 
         // Step 2: Execute all reads immediately
         for (const tc of readCalls) {
@@ -4277,6 +4312,13 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
                 name: tc.function.name,
                 status: "success",
                 result: validationResult,
+              });
+            } else if (tc.function.name === "read_map") {
+              allResults.push({
+                tool_call_id: tc.id,
+                name: tc.function.name,
+                status: "success",
+                result: executeReadMap(readWorld, { focus: args.focus }),
               });
             } else if (tc.function.name === "read_ui_doc") {
               allResults.push({

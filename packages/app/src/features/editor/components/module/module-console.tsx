@@ -264,9 +264,9 @@ export function StationTriggerDetail({ book, otherBooks, onChange, triggerPicker
                       // none, at this module itself, which never fires.
                       return patchStation({ trigger: { on: "module-closed", from: ANY_MODULE } });
                     if (on === "turns") return patchStation({ trigger: { on: "turns", every: 5 } });
-                    // Another AI that answers, else the card's own: every
-                    // card has one, so the choice is never empty (dylerious, 11/24).
-                    if (on === "after") return patchStation({ trigger: { on: "after", from: otherBooks.find((b) => b.station?.kind === "narrator")?.id ?? CARD_AI } });
+                    // Whichever AI answered; one by name is the narrower
+                    // pick in the list below (dylerious, 11/24).
+                    if (on === "after") return patchStation({ trigger: { on: "after", from: ANY_MODULE } });
                     if (on === "quiet") return patchStation({ trigger: { on: "quiet", seconds: 60 } });
                     return patchStation({ trigger: { on: "conditions", conditions: [] } });
                   }}
@@ -337,9 +337,10 @@ export function StationTriggerDetail({ book, otherBooks, onChange, triggerPicker
                     className={INPUT}
                     data-testid="station-trigger-after"
                   >
-                    {station.trigger.from !== CARD_AI && !otherBooks.some((b) => b.id === (station.trigger?.on === "after" ? station.trigger.from : "") && b.station?.kind === "narrator") && (
+                    {station.trigger.from !== CARD_AI && station.trigger.from !== ANY_MODULE && !otherBooks.some((b) => b.id === (station.trigger?.on === "after" ? station.trigger.from : "") && b.station?.kind === "narrator") && (
                       <option value={station.trigger.from}>{t("blueprint.station.afterPick")}</option>
                     )}
+                    <option value={ANY_MODULE}>{t("blueprint.station.afterAny")}</option>
                     <option value={CARD_AI}>{t("blueprint.station.afterCard")}</option>
                     {otherBooks.filter((b) => b.station?.kind === "narrator").map((b) => (
                       <option key={b.id} value={b.id}>{t("blueprint.station.afterWho", { name: b.name })}</option>

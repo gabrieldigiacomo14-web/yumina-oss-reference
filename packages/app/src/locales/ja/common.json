@@ -119,7 +119,11 @@
       "saveWorldsToLibrary": "ワールドをライブラリに保存する",
       "sendMessages": "メッセージを送る",
       "viewSensitiveContent": "Limitlessコンテンツを見る",
-      "writeReviews": "レビューを書く"
+      "writeReviews": "レビューを書く",
+      "openChristmasPresents": "クリスマスプレゼントを開ける",
+      "bakeAtHearth": "黄金の暖炉でお菓子を焼く",
+      "hangAWish": "ツリーに願いを飾る",
+      "spinChristmasWheel": "クリスマスのルーレットを回す"
     },
     "signUpToContinue": "登録して続ける",
     "signUpFree": "無料で登録",
@@ -253,8 +257,8 @@
     "creatorPoolPaid": "{{month}}のクリエイタープールが確定しました：{{amount}}、{{date}} から使えます",
     "tipReceived": "{{name}} から {{amount}} の投げ銭を受け取りました",
     "tipReceivedAnonymous": "匿名ユーザーから {{amount}} の投げ銭を受け取りました",
-    "mushieGiftReceived": "{{name}} から {{amount}} mushies のギフトを受け取りました",
-    "mushieGiftReceivedAnonymous": "匿名ユーザーから {{amount}} mushies のギフトを受け取りました",
+    "mushieGiftReceived": "{{name}} から {{amount}} マッシーのギフトを受け取りました",
+    "mushieGiftReceivedAnonymous": "匿名ユーザーから {{amount}} マッシーのギフトを受け取りました",
     "tipRefunded": "{{amount}} の投げ銭が返金されました",
     "wechatRenewalReminder": "プランの期限が近づいています — タップして更新",
     "subscriptionPaymentFailed": "プランの更新のお支払いができませんでした。近いうちにもう一度試します。タップでカードを更新できます。",
@@ -827,13 +831,13 @@
     "allFound": "カボチャを5つ全部見つけました！さらに +{{bonus}} と「カボチャハンター」バッジ",
     "allFoundRow": "5つ集める：+{{bonus}} と「カボチャハンター」バッジ",
     "turnsRow": "イベント中に {{goal}} ターン遊ぶ：+{{reward}}",
-    "turnsClaimed": "{{amount}} Mushies を受け取りました",
+    "turnsClaimed": "{{amount}} マッシーを受け取りました",
     "claim": "受け取る",
     "howTo": "カボチャはときどき揺れます。画面のすみっこに注目。",
     "mapTitle": "カボチャの隠れ場所",
     "notYet": "まだ",
     "collected": "もらったお菓子",
-    "heroSub": "Yumina のどこかに小さなカボチャが5つ。全部見つけると +500 Mushies と「カボチャハンター」バッジ。",
+    "heroSub": "Yumina のどこかに小さなカボチャが5つ。全部見つけると +500 マッシーと「カボチャハンター」バッジ。",
     "heroCta": "カボチャを探す",
     "heroCtaProgress": "{{found}}/5 発見 · 探しつづける",
     "heroCtaDone": "5つ全部発見！· お菓子を見る",
@@ -849,6 +853,261 @@
       "cheer": "ハッピーハロウィン！",
       "decor": "ただの飾りだよ。ここにお菓子はないよ！",
       "sleepy": "Zzz… あと5分だけ…"
+    }
+  },
+  "christmas": {
+    "nav": "クリスマス",
+    "santa": {
+      "hello": "メリークリスマス！",
+      "claim": "今日のルーレットがまだだよ。",
+      "signIn": "ログインして今日のルーレットを回そう！",
+      "skip": "スキップ"
+    },
+    "home": {
+      "title": "クリスマスの村",
+      "goEvent": "行ってみる"
+    },
+    "calendar": {
+      "title": "毎日のルーレット",
+      "signInButton": "ログイン",
+      "playFirst": "どれかのストーリーを1ターン遊んでから、今日のルーレットを回しに来てください。",
+      "got": "{{n}} マッシーをゲット！",
+      "comeBack": "次はまた明日。",
+      "lastDone": "これが最後の1回です。メリークリスマス！",
+      "over": "今年のクリスマスルーレットは終了しました。",
+      "today": "今日",
+      "missed": "見逃し",
+      "canMakeUp": "回せる",
+      "makeUp": "見逃した分を回す"
+    },
+    "wheel": {
+      "spin": "回す"
+    },
+    "failed": "回せませんでした。少ししてからもう一度お試しください。",
+    "page": {
+      "leave": "村を出る",
+      "howTitle": "遊び方",
+      "findStory": "遊ぶストーリーを探す",
+      "loadFailed": "クリスマスの村を読み込めませんでした。",
+      "back": "村にもどる",
+      "ruleWheel": "どの物語でも1ターン遊ぶと、1日1回ルーレットを回せます。逃した分は、1日1回ずつ取り戻せます。",
+      "ruleHearth": "遊ぶと材料が手に入ります。お菓子を焼くと1つ{{n}}マッシー。みんなの暖炉の火も大きくなります。",
+      "ruleFeast": "サイトのみんなが焼いたお菓子がこの食卓に並びます。だれが何を焼いたか見てみましょう。"
+    },
+    "hearth": {
+      "title": "黄金の暖炉",
+      "goTo": "黄金の暖炉へ",
+      "step1": "好きなストーリーやゲームを遊ぶと、1日に遊んだ時間が1・3・5・10・15分になるたびに材料が1つ手に入ります。さらに毎日{{finds}}つがサイトのページに隠れています。",
+      "step2": "下のレシピでお菓子を焼きます。1つにつき{{n}}マッシー。",
+      "step3": "焼いたお菓子はみんなの火を大きくします。目標に届くと、1つでも焼いた人全員にボーナスが自動で入ります。",
+      "soon": "暖炉は{{date}}に灯ります。その日にまた来てね。",
+      "closed": "今年の暖炉はおしまいです。焼いてくれてありがとう。",
+      "closedGoals": "達成した目標は{{date}}まで受け取れます。",
+      "signIn": "ログインすると材料を集めてお菓子を焼けます。",
+      "signInButton": "ログイン",
+      "pantry": "食料庫",
+      "today": "今日 {{n}}/{{cap}}",
+      "todayFull": "今日の{{cap}}個は全部集まりました。",
+      "bake": "焼く",
+      "bakeLabel": "{{treat}}を焼く",
+      "bakedNow": "{{treat}}を焼きました。+{{n}}マッシー。",
+      "bakedCount": "焼いた数：{{n}}",
+      "book": "全{{all}}種を1回ずつ: +{{n}}マッシー",
+      "bookIntro": "レシピ帳：6種類を1回ずつ焼くと+{{n}}マッシー。",
+      "bookDone": "レシピ帳コンプリート: +{{n}}マッシー",
+      "fireTitle": "みんなの火",
+      "goalNeed": "1つでも焼いた人全員に+{{reward}}マッシー",
+      "missing": "材料が足りません。",
+      "failed": "焼けませんでした。少ししてからもう一度試してください。",
+      "loadFailed": "黄金の暖炉を読み込めませんでした。",
+      "treat": {
+        "cocoa": "ホットココア",
+        "gingerbread": "ジンジャーブレッドマン",
+        "cookies": "シュガークッキー",
+        "eggnog": "エッグノッグ",
+        "yule": "ブッシュ・ド・ノエル",
+        "tart": "クランベリータルト"
+      },
+      "ing": {
+        "flour": "小麦粉",
+        "sugar": "砂糖",
+        "butter": "バター",
+        "egg": "卵",
+        "milk": "牛乳",
+        "cocoa": "ココア",
+        "ginger": "しょうが",
+        "cranberry": "クランベリー"
+      },
+      "ownTitle": "自分の目標",
+      "ownGoal": "{{n}}個焼く",
+      "ownReward": "+{{reward}}マッシー",
+      "ownNote": "自分の目標は、達成するお菓子を焼いた瞬間にもらえます。",
+      "nextMin": "次の材料まであと{{n}}分。",
+      "bakeAll": "全部焼く",
+      "bakedAll": "{{count}}個焼けました、+{{n}}マッシー",
+      "allDone": "すべて達成",
+      "bakeOne": "お菓子を1つ焼くと+{{reward}}マッシー",
+      "glowPaid": "みんなの火が{{goal}}個に届きました：+{{n}}マッシー"
+    },
+    "tabs": {
+      "presents": "毎日のルーレット",
+      "wishes": "クリスマスツリー",
+      "hearth": "黄金の暖炉",
+      "feast": "ごちそうテーブル"
+    },
+    "feast": {
+      "title": "ごちそうテーブル",
+      "count": "品がテーブルに",
+      "start": "最初に戻る",
+      "newest": "いちばん新しい",
+      "yours": "あなたの席",
+      "yoursCount": "あなたが焼いた数: {{n}}",
+      "yoursNone": "お菓子を焼くとここに並びます。",
+      "soon": "新しいお菓子は1分以内にテーブルに並びます。",
+      "signIn": "ログインすると自分の席がもらえます。",
+      "findMine": "自分の席を探す",
+      "empty": "テーブルの準備はできています。最初のお菓子を焼こう。",
+      "loadFailed": "テーブルを読み込めませんでした。",
+      "someone": "だれか",
+      "you": "あなた",
+      "hint": "スクロールかドラッグでテーブルを見て回れます。",
+      "tableLabel": "ごちそうテーブル、{{n}}席",
+      "hintTouch": "スワイプでみんなを見られます。",
+      "seatsCount": "{{n}}人",
+      "walk": {
+        "label": "ごちそうテーブルへ",
+        "skip": "スキップ"
+      }
+    },
+    "find": {
+      "label": "隠れた材料！拾う",
+      "title": "{{ingredient}}を見つけた！",
+      "line": "食料庫に入れました。",
+      "more": "今日 {{n}}/{{all}} 個発見。",
+      "all": "今日の{{all}}個をぜんぶ見つけました。",
+      "keepLooking": "探し続ける",
+      "close": "閉じる",
+      "failed": "拾えませんでした。もう一度試してください。",
+      "hiding": "今日の隠し場所:",
+      "gathered": "黄金の暖炉に{{ingredient}}が1つ(今日 {{n}}/{{cap}})",
+      "gatheredMany": "黄金の暖炉に材料が{{count}}つ(今日 {{n}}/{{cap}})"
+    },
+    "village": {
+      "close": "閉じる",
+      "ask": "{{name}}にお願い",
+      "loves": "好きなこと：{{what}}",
+      "notNow": "今はできません",
+      "whyNot": {
+        "campfire": "たき火の席はいっぱいです",
+        "build": "雪だるまはもう完成しています",
+        "snowballs": "近くに遊べる相手がいません",
+        "tree": "今はツリーのまわりが混んでいます",
+        "dance": "今はツリーのまわりが混んでいます",
+        "sing": "もう合唱が始まっています",
+        "follow": "先に雪の上でポインターを動かしてください",
+        "catch": "近くに友だちが必要です",
+        "tag": "近くに友だちがいて、ほかに鬼ごっこをしていないときだけです",
+        "sleep": "どの家もいっぱいです"
+      },
+      "who": {
+        "Maple": {
+          "trait": "元気",
+          "likes": "そり遊び"
+        },
+        "Pip": {
+          "trait": "おっちょこちょい",
+          "likes": "Mapleとそり遊び"
+        },
+        "Clove": {
+          "trait": "おだやか",
+          "likes": "たき火でマシュマロ"
+        },
+        "Dozy": {
+          "trait": "ねぼすけ",
+          "likes": "たき火のそばでお昼寝"
+        },
+        "Pepper": {
+          "trait": "やんちゃ",
+          "likes": "雪合戦"
+        },
+        "Sprout": {
+          "trait": "いたずら好き",
+          "likes": "いたずら"
+        },
+        "Bramble": {
+          "trait": "がんばり屋",
+          "likes": "雪だるま作り"
+        },
+        "Holly": {
+          "trait": "やさしい",
+          "likes": "ツリーの飾りつけ"
+        },
+        "Juniper": {
+          "trait": "音楽好き",
+          "likes": "ダンスとキャロル"
+        }
+      },
+      "do": {
+        "campfire": "マシュマロを焼く",
+        "build": "雪だるまを作る",
+        "snowballs": "雪合戦",
+        "tree": "ツリーを飾る",
+        "dance": "おどる",
+        "sing": "キャロルを歌う",
+        "sleep": "お昼寝",
+        "angel": "スノーエンジェル",
+        "cocoa": "ホットココア",
+        "stars": "星をながめる",
+        "catch": "キャッチボール",
+        "tag": "おにごっこ",
+        "follow": "ついてきて"
+      }
+    },
+    "wish": {
+      "rule": "願いごとやお祝いの言葉を、ひとり1つクリスマスツリーに飾れます。飾ると{{n}}マッシー。名前は出さなくてもかまいません。",
+      "placeholder": "願いをかけて、祝福を贈ろう！",
+      "deskTitle": "願いをこめて、祝福を",
+      "deskPlaceholder": "あなたの願いごと、またはみんなへのひとこと",
+      "deskGift": "飾ると {{n}} マッシーもらえます",
+      "write": "願いを書く",
+      "hint": "飾りのひとつひとつに、誰かの願いが入っています。開いて読んでみて。",
+      "noName": "名前を書かない",
+      "hang": "飾る +{{n}}",
+      "save": "保存",
+      "change": "書き直す",
+      "anon": "匿名",
+      "report": "通報",
+      "hide": "取り下げる",
+      "top": "てっぺんに戻る",
+      "translate": "翻訳",
+      "original": "原文",
+      "hungPaid": "ツリーに飾りました。+{{n}} マッシー",
+      "noLinks": "リンクは書けません。",
+      "empty": "先に何か書いてください。",
+      "playFirst": "先にどれかのストーリーを1ターン遊んでください。",
+      "closed": "今年のツリーはもう片付けました。",
+      "muted": "このアカウントは今、投稿できません。",
+      "failed": "飾れませんでした。少ししてからもう一度試してください。",
+      "careLink": "相談窓口",
+      "care": "いまつらいときは、だれかに話してみてください。"
+    },
+    "gifts": {
+      "title": "ツリーの下のプレゼント",
+      "tag": "プレゼント",
+      "packsTag": "クリスマス特典",
+      "packs": "Yume を買うとマッシーがつく",
+      "once": "各パック 1 回",
+      "onceUntil": "各パック 1 回、{{date}} まで",
+      "until": "{{date}} まで",
+      "left": "残り {{time}}",
+      "days": "{{d}}日",
+      "plus": "+{{n}} マッシー",
+      "xmas": "クリスマス",
+      "shop": "ショップへ",
+      "failed": "受け取れませんでした。もう一度プレゼントを押してください。",
+      "here": "プレゼントが届きました：+{{n}} マッシー",
+      "ruleFree": "ツリーの下のプレゼントを押すと {{n}} マッシーもらえます。",
+      "rule": "イベント中に Yume を買うと、各パックの 1 回目にマッシーが追加でつきます。支払い後すぐ届きます。"
     }
   },
   "thanksgiving": {
@@ -875,7 +1134,7 @@
     "extraLabel": "おいしそうなもの…拾う？",
     "loginCta": "ログインして料理を始める",
     "failed": "うまくいきませんでした。少ししてからもう一度どうぞ",
-    "collected": "受け取った Mushies",
+    "collected": "受け取ったマッシー",
     "ing": {
       "potato": "じゃがいも",
       "corn": "とうもろこし",
@@ -1096,9 +1355,9 @@
   "backgroundCharges": {
     "title": "バックグラウンド AI の課金",
     "titleOwnKey": "バックグラウンド AI の呼び出し",
-    "body": "これらの AI はバックグラウンドで物語を支え、動くたびに mushies を消費します。まだ何も請求されていません。どうするか選んでください。",
-    "bodyOwnKey": "これらの AI はバックグラウンドで物語を支えます。あなた自身の API を使うため mushies はかかりませんが、API の提供元が呼び出しごとに課金する場合があります。どうするか選んでください。",
-    "perUse": "1回あたり約 {{n}} mushies",
+    "body": "これらの AI はバックグラウンドで物語を支え、動くたびにマッシーを消費します。まだ何も請求されていません。どうするか選んでください。",
+    "bodyOwnKey": "これらの AI はバックグラウンドで物語を支えます。あなた自身の API を使うためマッシーはかかりませんが、API の提供元が呼び出しごとに課金する場合があります。どうするか選んでください。",
+    "perUse": "1回あたり約 {{n}} マッシー",
     "perUseUnknown": "使用量に応じて課金",
     "ownKey": "自分の API",
     "declineFree": "Yumina Free で代わりに動かせます",
@@ -1109,11 +1368,11 @@
     "skip": "今回は使わない",
     "noCharge": "課金しない",
     "dontAskAgain": "今後は確認しない",
-    "dontAskAgainHint": "今後すべてのバックグラウンド AI が mushies を消費します。",
+    "dontAskAgainHint": "今後すべてのバックグラウンド AI がマッシーを消費します。",
     "changeLater": "設定 → AI設定 でいつでも変更できます。",
     "saveFailed": "保存できませんでした。もう一度お試しください。",
     "settingsTitle": "バックグラウンド AI の課金",
-    "settingsTip": "mushies がかかるバックグラウンド AI は先に確認します。あらすじは自分の API で動くときも一度確認します。無料モデルは確認しません。",
+    "settingsTip": "マッシーがかかるバックグラウンド AI は先に確認します。あらすじは自分の API で動くときも一度確認します。無料モデルは確認しません。",
     "choice": {
       "ask": "毎回確認",
       "allow": "課金する",
@@ -1124,7 +1383,7 @@
       "recap": {
         "name": "あらすじ",
         "desc": "古い場面を章にまとめ、AI が覚えていられるようにします。",
-        "perUse": "1回の整理で最大 約 {{n}} mushies",
+        "perUse": "1回の整理で最大 約 {{n}} マッシー",
         "ownKeyDesc": "古い場面を章にまとめて、AI が覚えていられるようにします。物語が長くなったときに実行され、1回あたり最大 2 回呼び出します。"
       },
       "memory": {
@@ -1177,6 +1436,7 @@
     "later": "OK"
   },
   "storyRoom": {
+    "playerCapacity": "{{seats}}人",
     "title": "ルーム",
     "online": "マルチ",
     "openFailed": "ルームを開けませんでした",
@@ -1368,7 +1628,7 @@
     "capHit": "AI の席が上限 {{amount}} に達しました",
     "raiseCap": "{{amount}} に上げる",
     "raiseCapNone": "上限をなくす",
-    "payerAsk": "AI の席はあなたのキノコで動きます",
+    "payerAsk": "AI の席はあなたのマッシーで動きます",
     "payerAccept": "OK、払います",
     "splitAsk": "AI 割り勘：あなたは最大 {{amount}}",
     "splitAgree": "割り勘にする",

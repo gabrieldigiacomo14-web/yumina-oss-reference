@@ -40,6 +40,7 @@ import {
 import { MULTIPLAYER_MAX_SEATS, MULTIPLAYER_MIN_SEATS } from "@yumina/shared";
 import { MULTIPLAYER_BODY_H } from "./board";
 import { openSelfTest } from "@/features/studio/self-test-view";
+import { touchNewCard } from "@/features/studio/lib/untouched-card";
 import { confirmAction } from "@/components/ui/global-confirm-dialog";
 import { isDefaultIndex, starterGame, type StarterKind } from "@/features/studio/lib/multiplayer-starters";
 
@@ -494,6 +495,7 @@ async function newSession(): Promise<{ worldId: string; sessionId: string } | nu
   });
   if (!res.ok) throw new Error(String(res.status));
   const { data } = (await res.json()) as { data: { id: string } };
+  touchNewCard(worldId);
   return { worldId, sessionId: data.id };
 }
 

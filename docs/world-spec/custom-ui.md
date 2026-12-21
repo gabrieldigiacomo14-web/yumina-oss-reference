@@ -180,11 +180,13 @@ An NPC, a judge, a shopkeeper or any other AI that is part of the game is declar
 callAi(
   ai: string,                                  // the AI's name or id
   input?: string | Record<string, unknown>,    // what the game hands it
+  options?: { signal?: AbortSignal },          // drop the call when the screen has moved on
 ): Promise<{
   text: string;                     // its words
   fields: Record<string, unknown>;  // its answer fields, already checked
   fallback: boolean;                // true when every try failed and a fallback line stood in
-} | null>;                          // null: not in play, cooling down or busy, or the player has not said yes yet
+  timedOut?: boolean;               // true when the last try ran out of the card's time for it
+} | null>;                          // null: not in play, cooling down or busy, cancelled, or the player has not said yes yet
 ```
 
 A card's AIs ask once before they spend the player's mushies. Until the player says yes, `callAi` resolves `null` without running and Yumina shows them the question; after they answer yes, call again.
@@ -196,7 +198,42 @@ const res = await api.callAi("Shopkeeper", { item: "lantern", offer: 40 });
 if (res && res.fields.deal === "accept") api.setVariable("gold", api.variables.gold - res.fields.price);
 ```
 
+**A fast line, a missing model, a late answer.** The card declares the time one try may take and what to do when the model cannot serve, and the code may cancel:
+
+```json
+"onError": { "timeoutSec": 2.5, "fallback": ["He says nothing."], "fallbackModel": "player" }
+```
+
+```tsx
+const ctl = new AbortController();
+const res = await api.callAi("Guard", { beat }, { signal: ctl.signal });
+if (res && !res.timedOut) say(res.text);
+// elsewhere, when the scene changes first: ctl.abort()
+```
+
+- `timeoutSec` runs from 1.5 to 120 seconds and may be a fraction. Under 5 seconds the AI is cut off once and its fallback line stands in (`fallback: true`, `timedOut: true`); set `retries` to ask again. A try that is cut off is not charged.
+- `fallbackModel: "player"` applies to an AI with a pinned `model`: when that model cannot serve, the same try runs once on the model the player's own AIs use. A refusal, a slow answer or a badly shaped one does not switch models.
+- Aborting the signal stops the model and resolves `null`. A late answer writes no variable, no memory and no story line.
+
 ### AI Completions
+
+### A memory the game writes to: `addToMemory`
+
+A screen that runs its own scene has no chat for its AIs to read. Declare a memory on the card (`memories: [{ id, name, kind: "transcript" }]`) and add a line whenever something is said or done:
+
+```tsx
+addToMemory(
+  memory: string,                                   // the memory's id
+  line: { who?: string; text: string; data?: unknown },
+): Promise<boolean>
+```
+
+```tsx
+await api.addToMemory("table-talk", { who: "Player", text: said, data: { pot, seat: 2 } });
+const res = await api.callAi("Judge", { claim: said });   // the Judge names "table-talk" in sees.memories
+```
+
+It resolves `false` when the line was not kept: the card declares no such memory, the line has no words, or the screen is a preview. No model runs and nothing is charged. `data` is a few facts about the moment; an AI is shown it beside the words. See [the schema](/world-spec/schema#a-memory-the-game-writes-to) for who reads it and the limits.
 
 `ai.complete` is the raw call: the code writes the prompt and reads the answer itself. Use it only for what `callAi` does not do: text streamed into your own UI (`onDelta`), an image handed to the model, or a message list the code builds itself.
 

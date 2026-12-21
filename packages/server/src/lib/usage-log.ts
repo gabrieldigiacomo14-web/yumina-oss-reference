@@ -80,6 +80,9 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   // Games-tab label (lib/world-game-label.ts): one cheap text call per card that could be featured on
   // Games, when it is approved or changes. Platform key, logged under system:game-label. Never the author's.
   "world-game-label": "free-by-design",
+  // Weekly email (lib/weekly-digest/cover-check.ts): the card review's two vision models look once at each
+  // Limitless cover before an email may show it. Platform key, logged under system:digest-cover-check.
+  "digest-cover-check": "free-by-design",
   "source-digest": "billed",
   "side-completion": "billed",
   // AI seats at a rules room table (lib/rules-room.ts), billed to the table's host.
@@ -168,6 +171,9 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   // Self-harm care check (lib/care-check.ts): a cheap screen on every player message and a confirm on the
   // few it flags, on the platform key for every player. A legal safety duty (CA SB 243), Yumina's cost.
   "care-check": "free-by-design",
+  // Christmas 2026, the tree's wishes (lib/wish-judge.ts): one small call reads each wish before it hangs, on the
+  // platform key. Moderation is Yumina's cost; owner asked for it 2026-12-19. One summed row every few minutes.
+  "christmas-wish": "free-by-design",
   // Expand's scene read (Gemini Flash, ~1/20 of a cent): part of the tool's price, which the person already paid.
   "tool-expand-scene": "free-by-design",
   // A live character's picture looked at before anything is charged (lib/rig/picture-check.ts): the platform's
@@ -195,6 +201,9 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   // session counting as one clip against that limit. The row is the browser's
   // own count of the speech it sent, at OpenAI's per-minute price.
   "voice-input-live": "free-by-design",
+  // A game's open mic (the game API's /listen, lib/stt/voice-input.ts): billed to the player
+  // since 2026-12-13 (owner decision) at provider cost x 1.2 for the speech the session carried.
+  "game-listen": "billed",
   // Native public balance transport: provider modality cost × declared1.20;
   // undelivered output exemptions retain real spend, no elapsed-time billing.
   voice: "billed",
@@ -218,6 +227,20 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   // front at provider cost × TTS_MARKUP and refunded when nothing comes back.
   "voice-design": "billed",
   "voice-design-save": "billed",
+  // Card translation (lib/card-translate-job.ts): the quote is held from the creator's wallet when the job
+  // starts and settled once to what the job's calls cost; a failed job gives the hold back.
+  "card-translation": "billed",
+  // Pack translation (lib/bundle-translate.ts): the same hold-then-settle, taken from the pack's owner.
+  "bundle-translation": "billed",
+  // LoRA training's look at each picture (lib/lora-train/vision.ts: the portrait check and the caption tags), on
+  // the platform's key. Part of a training the creator already paid for; no charge of its own.
+  "lora-train-caption": "free-by-design",
+  "lora-train-portrait": "free-by-design",
+  // A voice description written from a character's picture (lib/tts/voice-describe.ts): one small call the
+  // platform pays for, 30 an hour per account. The voice design it leads to is charged.
+  "voice-describe": "free-by-design",
+  // 「起草更新说明」 (lib/world-update-draft.ts): one short call on a cheap model, free and rate-limited.
+  "update-note-draft": "free-by-design",
 };
 
 /**
@@ -296,7 +319,7 @@ export async function recordUsageLog(row: UsageLogInsert, options?: {database?: 
     // this writer. Load it after module initialization to avoid a router cycle.
     // Capture the event time now so crossing a reward reset cannot move it.
     const at = new Date();
-    // A new signup who gets hooked or comes back is the conversion ads optimize for.
+    // A new ad signup playing again on day 1 or 2 is the conversion ads optimize for.
     reportRedditReturn(values.userId);
     void import("./quest-auto-collect.js")
       .then(({ scheduleQuestCollect }) => scheduleQuestCollect(values.userId, at))

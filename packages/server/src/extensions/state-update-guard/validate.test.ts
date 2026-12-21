@@ -1066,6 +1066,37 @@ test("rate-limited free correction model still delivers the story", async () => 
   assert.equal(f.usages.length, 1);
 });
 
+test("a free check whose daily pool is spent finishes on the backup model and stays recorded as free", async () => {
+  const run = async (model: string, apiKeyTier: string) => {
+    const f = fixture("You sprint across the yard.");
+    const requests: GenerateParams[] = [];
+    f.ctx.resolveCorrection = async () => ({ model, maxContext: 32_000, apiKeyTier, provider: {
+      async *generateStream(params) {
+        requests.push(params);
+        // What OpenRouterProvider does on "free-models-per-day": the next model, or the 429 when there is none.
+        const next = params.fallbackModels?.[0];
+        if (!next) { yield { type: "error", content: "OpenRouter error (429): free-models-per-day" }; return; }
+        yield { type: "text", content: reviewedNone, model: next };
+        yield { type: "done", content: "", stopReason: "stop", model: next };
+      },
+      async listModels() { return []; },
+    } });
+    return { f, requests, out: await guardTurnOutput(f.ctx) };
+  };
+  const free = await run("openrouter/free", "regular");
+  assert.equal(free.out.audit?.outcome, "explicit-none");
+  assert.equal(free.requests[0]!.fallbackOnTransientErrors, true);
+  assert.equal(free.out.audit?.correctionModel, "openrouter/free");
+  assert.equal(free.f.usages[0]!.model, "openrouter/free");
+  // A model the player chose and pays for, or their own key, never moves to another one.
+  for (const [model, tier] of [["google/gemini-3.1-flash-lite", "regular"], ["openrouter/free", "byok"]] as const) {
+    const other = await run(model, tier);
+    assert.equal(other.requests[0]!.fallbackModels, undefined);
+    assert.equal(other.requests[0]!.fallbackOnTransientErrors, false);
+    assert.equal(other.out.audit?.outcome, "unverified");
+  }
+});
+
 test("failed correction applies the reply's own commands, same as with the guard off", async () => {
   const f = fixture("You fell the bandit. [kills-id: add 1]");
   f.ctx.provider.generateStream = async function* () { throw new Error("429 rate limit"); };

@@ -15,7 +15,8 @@ export async function refreshSessionGreeting(sessionId: string, userId: string, 
   const [meta] = await db.select({ worldId: playSessions.worldId, turnCount: sql<string | null>`${playSessions.state}->>'turnCount'` }).from(playSessions)
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, userId)));
   if (!meta || Number(meta.turnCount ?? 0) > 0) return null;
-  const world = worldDef ?? await loadSessionWorldDef(meta.worldId, userId);
+  // the opening is rebuilt from what this player gets: an opening kept for the club below their rank is left as it is
+  const world = worldDef ?? await loadSessionWorldDef(meta.worldId, userId, { sessionId });
   if (!world) return null;
   return db.transaction(async (tx) => {
     const [session] = await tx.select().from(playSessions).where(and(

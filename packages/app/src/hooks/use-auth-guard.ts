@@ -18,6 +18,10 @@ const AUTH_ACTION_TRANSLATION_KEYS = {
     "send messages": "auth.actions.sendMessages",
     "view sensitive content": "auth.actions.viewSensitiveContent",
     "write reviews": "auth.actions.writeReviews",
+    "open the Christmas presents": "auth.actions.openChristmasPresents",
+    "bake at The Golden Hearth": "auth.actions.bakeAtHearth",
+    "hang a wish on the tree": "auth.actions.hangAWish",
+    "spin the Christmas wheel": "auth.actions.spinChristmasWheel",
 } as const;
 
 type AuthAction = keyof typeof AUTH_ACTION_TRANSLATION_KEYS;

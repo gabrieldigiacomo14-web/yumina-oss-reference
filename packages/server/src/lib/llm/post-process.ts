@@ -1,4 +1,4 @@
-import type { ChatMessage, MessageContent } from "./types.js";
+import type { ChatMessage, ContentPart, MessageContent } from "./types.js";
 import type { PromptPostProcessing } from "@yumina/shared";
 
 /**
@@ -122,4 +122,77 @@ function collapseToSingleUser(messages: ChatMessage[]): ChatMessage[] {
     }
   }
   return [{ role: "user", content: lines.join("\n\n") }];
+}
+
+// ── Shape a model's own chat template accepts ────────────────────────────────
+
+/**
+ * The prompt in the one shape every chat template accepts, for an endpoint
+ * that renders with the model's own Jinja template (LM Studio, llama.cpp or Jan
+ * reached through a tunnel). Qwen's template raises "System message must be at
+ * the beginning." and Mistral's "Conversation roles must alternate", while our
+ * prompts carry several system blocks, some inside the history.
+ *
+ * Same reshaping as the local-model bridge (app chat-template.ts), and nothing
+ * moves relative to the conversation: the system blocks before the first turn
+ * become one system message, a later system block becomes user-side text where
+ * it stood, same-role runs merge, and a chat that opens on the greeting gets a
+ * bracketed user turn before it. Tool traffic passes through untouched.
+ */
+export const TEMPLATE_OPENING_TURN = "[Start]";
+
+function hasToolCalls(m: ChatMessage): boolean {
+  return m.role === "assistant" && "tool_calls" in m && !!m.tool_calls && m.tool_calls.length > 0;
+}
+
+/** Join two contents with a blank line between their text, keeping image parts. */
+function joinContent(a: MessageContent, b: MessageContent): MessageContent {
+  const toParts = (c: MessageContent): ContentPart[] => (typeof c === "string" ? (c ? [{ type: "text", text: c }] : []) : c);
+  const parts = [...toParts(a), ...toParts(b)];
+  const out: ContentPart[] = [];
+  for (const part of parts) {
+    if (part.type !== "text") { out.push(part); continue; }
+    if (!part.text) continue;
+    const prev = out[out.length - 1];
+    if (prev?.type === "text") out[out.length - 1] = { type: "text", text: `${prev.text}\n\n${part.text}` };
+    else out.push({ type: "text", text: part.text });
+  }
+  return out.every((p) => p.type === "text") ? out.map((p) => (p.type === "text" ? p.text : "")).join("\n\n") : out;
+}
+
+export function toTemplateSafeMessages(messages: ChatMessage[]): ChatMessage[] {
+  let start = 0;
+  let system = "";
+  while (start < messages.length && messages[start]!.role === "system") {
+    const text = flattenContent(messages[start]!.content as MessageContent);
+    if (text) system = system ? `${system}\n\n${text}` : text;
+    start += 1;
+  }
+
+  const turns: ChatMessage[] = [];
+  for (const m of messages.slice(start)) {
+    if (m.role === "tool" || hasToolCalls(m)) {
+      turns.push(m);
+      continue;
+    }
+    const isSystem = m.role === "system";
+    const content: MessageContent = isSystem ? flattenContent(m.content as MessageContent) : (m.content as MessageContent);
+    if (isSystem && !content) continue;
+    const role = m.role === "assistant" ? "assistant" : "user";
+    const prev = turns[turns.length - 1];
+    if (prev && prev.role === role && !hasToolCalls(prev)) {
+      turns[turns.length - 1] = { ...prev, content: joinContent(prev.content as MessageContent, content) } as ChatMessage;
+    } else {
+      turns.push(role === "assistant" ? { role, content: joinContent("", content) } : { role, content: joinContent("", content) });
+    }
+  }
+
+  if (turns.length === 0) return system ? [{ role: "user", content: system }] : [];
+  if (turns[0]!.role === "assistant") turns.unshift({ role: "user", content: TEMPLATE_OPENING_TURN });
+  return system ? [{ role: "system", content: system }, ...turns] : turns;
+}
+
+/** Did the endpoint reject the prompt's shape (its chat template), rather than fail to run it? */
+export function isChatTemplateError(detail: string): boolean {
+  return /jinja|chat template|prompt template|raise_exception|roles must alternate|system message must be/i.test(detail);
 }

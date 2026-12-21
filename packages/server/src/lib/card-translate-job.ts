@@ -14,15 +14,15 @@
  * (local dev) it falls back to this process's memory.
  */
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
 import { worldLive } from "./world-trash.js";
 import { estimateTokens } from "@yumina/engine";
 import { clampWorldTags } from "@yumina/shared";
 import { db } from "../db/index.js";
-import { assetReferences, worldReviewSubmissions, worlds } from "../db/schema.js";
+import { assetReferences, worldPendingEdits, worldReviewSubmissions, worlds } from "../db/schema.js";
 import { CARD_TRANSLATE_LANGS, isTruncation, translateCard, type CardLang, type ChatFn, type ChatResult, type TranslateProblem } from "./card-translate.js";
 import { hasVisibleProse } from "./card-translate-tsx.js";
-import { CUSTOM_HEAD, CUSTOM_TAIL, uiDocTexts } from "./card-translate-uidoc.js";
+import { uiDocTexts } from "./card-translate-uidoc.js";
 import { uiDocOwnedFiles } from "./studio-tools/ui-doc-tools.js";
 import { checkBalance, deductCredits, deductCreditsUpToBalance, ensureWallet, refundCredits, STUDIO_AGENT_MARKUP } from "./credit-service.js";
 import { env } from "./env.js";
@@ -36,8 +36,18 @@ import { buildTranslationProviderOptions } from "./translate.js";
 import { recordUsageLog } from "./usage-log.js";
 import { usageObservation } from "./usage-observation.js";
 import { estimateWorldCopyTokens } from "./world-copy-material.js";
+import { estimateWorldTurnTokens } from "./world-turn-tokens.js";
+import { bookKey, diffParts, entryKey, fileKey, folderKey, mergeUpdate, partFingerprints, ruleKey, storedSource, TRANSLATION_SOURCE_KEY, TRANSLATION_SOURCE_VERSION, translationSourceFor, varKey, type PartChanges, type VersionText } from "./card-translate-parts.js";
+import { leftoverScan } from "./card-translate-leftover.js";
+import type { KeptTerm } from "./card-translate-rename.js";
+import { UNREAD_KEYS, partOfPath, schemaLeaves, sentenceValue } from "./card-translate-fields.js";
 
-export type TranslateJobStatus = "running" | "succeeded" | "failed";
+/** queued: started with other languages and waiting for one of the creator's two translation slots. */
+export type TranslateJobStatus = "queued" | "running" | "succeeded" | "failed";
+/** new: a version that does not exist yet. full: a version with no record of what it was translated from, so the
+ *  whole card is translated once. changes: only the parts changed since its last translation. */
+export type TranslateMode = "new" | "full" | "changes";
+export interface ChangeCount { total: number; changed: number; added: number; removed: number }
 export interface TranslateJob {
   id: string;
   userId: string;
@@ -59,25 +69,35 @@ export interface TranslateJob {
   sourceName?: string;
   /** Set when the job refreshes an existing version instead of creating one. */
   updateVariantId?: string;
+  mode?: TranslateMode;
+  /** For mode "changes": what the run found changed when it started. */
+  changes?: ChangeCount;
+  /** Fingerprint of the work the quote priced (scopeOf). The run translates exactly this or fails and refunds. */
+  scope?: string;
+  /** The update found nothing to do: nothing was written or charged. */
+  nothingChanged?: boolean;
   chargedMushies?: number;
   variantId?: string;
   variantName?: string;
   issues?: string[];
   problems?: TranslateProblem[];
   warnings?: string[];
+  /** Words shown and checked: how many took the new language everywhere, and the ones kept as written. */
+  renamedWords?: number;
+  keptWords?: KeptTerm[];
   error?: string;
   startedAt: number;
   updatedAt: number;
 }
 
 export class TranslateJobError extends Error {
-  constructor(public code: "not_found" | "bad_language" | "no_source_language" | "same_language" | "exists" | "running" | "too_many" | "insufficient_credits" | "unavailable", message: string, public extra?: Record<string, unknown>) {
+  constructor(public code: "not_found" | "bad_language" | "no_source_language" | "same_language" | "exists" | "running" | "too_many" | "insufficient_credits" | "unavailable" | "nothing_changed", message: string, public extra?: Record<string, unknown>) {
     super(message);
   }
 }
 
 /** Why a started job ended without a version. Nothing is charged for any of these. */
-export type TranslateFailReason = "refused" | "model_error" | "save_failed" | "not_found" | "interrupted" | "unavailable";
+export type TranslateFailReason = "refused" | "model_error" | "save_failed" | "not_found" | "interrupted" | "unavailable" | "source_changed";
 class TranslateJobFailure extends Error {
   constructor(public reason: TranslateFailReason, message: string) { super(message); }
 }
@@ -90,6 +110,7 @@ const FAIL_MEANING: Record<TranslateFailReason, string> = {
   not_found: "The card was deleted during the translation.",
   interrupted: "The server restarted during the translation. Retry.",
   unavailable: "Translation is not available right now.",
+  source_changed: "The original changed after the price was shown, so nothing was translated or charged. Quote it again and start again.",
 };
 
 /**
@@ -111,6 +132,8 @@ export const REASONING_OFF: ReadonlySet<string> = new Set(["deepseek/deepseek-v4
 const JOB_TTL_S = 24 * 3600;
 const LOCK_TTL_S = 45 * 60;
 const memory = new Map<string, string>();
+/** Each key's expiry. A renewal replaces it: a lease set again must not be dropped by its first timer. */
+const memoryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 async function kvGet(key: string): Promise<string | null> {
   if (redis) return redis.get(key);
@@ -120,11 +143,14 @@ async function kvSet(key: string, value: string, ttlS: number, onlyIfAbsent = fa
   if (redis) return (onlyIfAbsent ? await redis.set(key, value, "EX", ttlS, "NX") : await redis.set(key, value, "EX", ttlS)) === "OK";
   if (onlyIfAbsent && memory.has(key)) return false;
   memory.set(key, value);
-  setTimeout(() => memory.delete(key), ttlS * 1000).unref?.();
+  clearTimeout(memoryTimers.get(key));
+  const timer = setTimeout(() => { memory.delete(key); memoryTimers.delete(key); }, ttlS * 1000);
+  timer.unref?.();
+  memoryTimers.set(key, timer);
   return true;
 }
 async function kvDel(key: string): Promise<void> {
-  if (redis) await redis.del(key); else memory.delete(key);
+  if (redis) await redis.del(key); else { memory.delete(key); clearTimeout(memoryTimers.get(key)); memoryTimers.delete(key); }
 }
 const jobKey = (id: string) => `card-translate:job:${id}`;
 const lockKey = (worldId: string, lang: string) => `card-translate:lock:${worldId}:${lang}`;
@@ -150,6 +176,45 @@ async function takeRunningSlot(userId: string): Promise<boolean> {
 async function releaseRunningSlot(userId: string): Promise<void> {
   if (redis) { const n = await redis.decr(runningKey(userId)); if (n < 0) await redis.set(runningKey(userId), "0", "EX", LOCK_TTL_S); return; }
   memory.set(runningKey(userId), String(Math.max(0, Number(memory.get(runningKey(userId)) ?? 0) - 1)));
+}
+
+// Languages started together wait here for a slot, oldest first. Each waiting job already holds its quote and
+// its language lock; the job that frees a slot starts the next, and the sweeper starts any a lost instance left.
+const queueKey = (userId: string) => `card-translate:queue:${userId}`;
+
+async function enqueue(userId: string, job: TranslateJob): Promise<void> {
+  if (redis) {
+    await redis.zadd(queueKey(userId), job.startedAt, job.id);
+    await redis.expire(queueKey(userId), JOB_TTL_S);
+    return;
+  }
+  const ids = JSON.parse(memory.get(queueKey(userId)) ?? "[]") as string[];
+  memory.set(queueKey(userId), JSON.stringify([...ids, job.id]));
+}
+async function queuedIds(userId: string): Promise<string[]> {
+  if (redis) return redis.zrange(queueKey(userId), 0, -1);
+  return JSON.parse(memory.get(queueKey(userId)) ?? "[]") as string[];
+}
+async function dequeue(userId: string, jobId: string): Promise<void> {
+  if (redis) { await redis.zrem(queueKey(userId), jobId); return; }
+  memory.set(queueKey(userId), JSON.stringify((JSON.parse(memory.get(queueKey(userId)) ?? "[]") as string[]).filter((x) => x !== jobId)));
+}
+
+/** Start waiting jobs while the creator has a free slot. Claiming the job's lease makes each start once-only. */
+async function kickQueue(userId: string): Promise<void> {
+  for (const id of await queuedIds(userId)) {
+    if (!(await takeRunningSlot(userId))) return;
+    const token = crypto.randomUUID();
+    if (!(await claimLease(id, token))) { await releaseRunningSlot(userId); continue; }
+    const raw = await kvGet(jobKey(id));
+    const job = raw ? (JSON.parse(raw) as TranslateJob) : null;
+    await dequeue(userId, id);
+    if (!job || job.status !== "queued") { await kvDel(leaseKey(id)); await releaseRunningSlot(userId); continue; }
+    Object.assign(job, { status: "running", step: "glossary", attempts: 1 });
+    await kvSet(lockKey(job.sourceWorldId, job.targetLang), job.id, LOCK_TTL_S);
+    await saveJob(job);
+    void runTranslateJob(job, token);
+  }
 }
 
 /**
@@ -224,6 +289,7 @@ export function startCardTranslateSweeper(): void {
           const raw = await r.get(key);
           if (!raw) continue;
           const job = JSON.parse(raw) as TranslateJob;
+          if (job.status === "queued" && Date.now() - job.updatedAt >= LEASE_MS) { await enqueue(job.userId, job); await kickQueue(job.userId); continue; }
           if (job.status !== "running" || Date.now() - job.updatedAt < LEASE_MS) continue;
           if (await r.exists(leaseKey(job.id))) continue;
           const token = crypto.randomUUID();
@@ -257,6 +323,8 @@ async function releaseJob(job: TranslateJob, token: string): Promise<void> {
   await kvDel(lockKey(job.sourceWorldId, job.targetLang));
   await releaseRunningSlot(job.userId);
   await kvDel(leaseKey(job.id));
+  // A language started with others may be waiting for this slot.
+  await kickQueue(job.userId).catch((e) => console.warn("[card-translate] starting the next language failed:", (e as Error).message));
 }
 
 /** Fail a job: refund its hold (once), save, and tell the creator. */
@@ -301,24 +369,58 @@ export async function getTranslateJob(userId: string, jobId: string): Promise<Tr
 // ---------------------------------------------------------------------------
 // price
 
-/** What the model reads and writes: prose (text fields) and interface code (files with visible text). */
-export function translatableChars(row: { name: string; description: string | null; extendedDescription?: string | null }, schema: Record<string, any>, sourceLang: CardLang): { prose: number; code: number } {
-  let prose = (row.name?.length ?? 0) + (row.description?.length ?? 0) + (row.extendedDescription?.length ?? 0);
-  for (const e of schema.entries ?? []) prose += String(e.content ?? "").length + String(e.name ?? "").length;
-  for (const v of schema.variables ?? []) prose += String(v.description ?? "").length + String(v.behaviorRules ?? "").length;
-  if (schema.settings?.greeting && !(schema.entries ?? []).some((e: any) => e.content === schema.settings.greeting)) prose += String(schema.settings.greeting).length;
+/**
+ * What the model reads and writes: prose (text fields) and interface code (files with visible text).
+ * `only`: count just these parts (card-translate-parts.ts keys), for an update that translates what changed.
+ */
+export function translatableChars(row: { name: string; description: string | null; extendedDescription?: string | null; announcement?: string | null }, schema: Record<string, any>, sourceLang: CardLang, only?: ReadonlySet<string>, glossarySeed?: Record<string, string>): { prose: number; code: number } {
+  const want = (part: string) => !only || only.has(part);
+  const len = (x: unknown) => (typeof x === "string" ? x.length : 0);
+  const list = (x: unknown): any[] => (Array.isArray(x) ? x : []);
+  // Every text a part sends: an entry's keywords go to the model too, a variable's default value can hold shown text.
+  const words = (x: unknown) => list(x).reduce((n, w) => n + len(w), 0);
+  const leaves = (x: unknown, depth = 0): number => typeof x === "string" ? x.length
+    : x && typeof x === "object" && depth < 8 ? Object.values(x).reduce((n: number, y) => n + leaves(y, depth + 1), 0) : 0;
+  let prose = 0;
+  if (want("title")) prose += len(row.name);
+  if (want("description")) prose += len(row.description);
+  if (want("extended")) prose += len(row.extendedDescription);
+  if (want("announcement")) prose += len(row.announcement);
+  list(schema.entries).forEach((e, i) => { if (want(entryKey(e, i))) prose += len(e?.content) + len(e?.name) + words(e?.keywords) + words(e?.secondaryKeywords); });
+  list(schema.variables).forEach((v, i) => { if (want(varKey(v, i))) prose += len(v?.name) + len(v?.description) + len(v?.behaviorRules) + (v?.type === "string" || v?.type === "json" ? leaves(v?.defaultValue) : 0); });
+  list(schema.rules).forEach((r, i) => {
+    if (want(ruleKey(r, i))) prose += len(r?.name) + len(r?.description) + list(r?.actions).reduce((n, a) => n + len(a?.message) + (a?.type === "inject-directive" ? len(a?.content) : 0), 0);
+  });
+  list(schema.entryFolders).forEach((f, i) => { if (want(folderKey(f, i))) prose += len(f?.name); });
+  list(schema.worldbooks).forEach((b, i) => { if (want(bookKey(b, i))) prose += len(b?.name) + len(b?.description); });
+  if (want("greeting") && schema.settings?.greeting && !list(schema.entries).some((e: any) => e?.content === schema.settings.greeting)) prose += len(schema.settings.greeting);
+  if (want("systemPrompt")) prose += len(schema.settings?.systemPrompt);
+  // The rest of the card's text (card-translate-fields.ts): behaviours' notices, situations' and AIs' instructions,
+  // labels, track and picture notes, trigger words, and the long values effects write.
+  for (const leaf of schemaLeaves(schema)) {
+    const rule = leaf.rule;
+    if (!rule || rule.core || UNREAD_KEYS.has(String(leaf.path[0]))) continue;
+    if (rule.cls !== "text" && rule.cls !== "match" && !(rule.cls === "value" && sentenceValue(leaf.text, sourceLang))) continue;
+    const part = partOfPath(leaf.path, schema, rule);
+    if (part && want(part)) prose += leaf.text.length;
+  }
   let code = 0;
   // An interface built in the visual editor is translated as its document's texts, and its files are compiled
   // again from it rather than sent as code.
-  const ui = uiDocTexts(schema.uiDoc);
-  for (const l of ui.leaves) prose += l.text.length;
-  for (const c of ui.custom) if (hasVisibleProse(CUSTOM_HEAD + c.code + CUSTOM_TAIL, sourceLang)) code += c.code.length;
+  if (want("ui")) {
+    const ui = uiDocTexts(schema.uiDoc);
+    for (const l of ui.leaves) prose += l.text.length;
+    // Every custom part goes to the translator when the interface changed, with or without visible text.
+    for (const c of ui.custom) code += c.code.length;
+  }
   const owned = schema.uiDoc && schema.rootComponent?.generatedFrom === "uiDoc" ? uiDocOwnedFiles(schema as any) : new Set<string>();
   for (const [name, f] of Object.entries(schema.rootComponent?.files ?? {}) as Array<[string, any]>) {
-    if (owned.has(name)) continue;
+    if (owned.has(name) || !want(fileKey(name))) continue;
     const text = typeof f === "string" ? f : f?.content ?? "";
     if (hasVisibleProse(text, sourceLang)) code += text.length;
   }
+  // The glossary call also reads the title, the description and the names an earlier translation settled on.
+  if (prose + code > 0) prose += len(row.name) + len(row.description) + (glossarySeed ? Math.min(4000, JSON.stringify(glossarySeed).length) : 0);
   return { prose, code };
 }
 
@@ -345,10 +447,20 @@ export function estimateTranslateUsd(chars: { prose: number; code: number }, sou
 }
 
 export const mushiesFor = (usd: number) => Math.max(1, Math.ceil((usd * STUDIO_AGENT_MARKUP) / 0.001));
+/** The likely and the maximum price of translating this much text; nothing to translate costs nothing. */
+export function priceFor(chars: { prose: number; code: number }, sourceLang: CardLang): { estimateMushies: number; quoteMushies: number } {
+  if (chars.prose + chars.code === 0) return { estimateMushies: 0, quoteMushies: 0 };
+  return { estimateMushies: mushiesFor(typicalTranslateUsd(chars, sourceLang)), quoteMushies: mushiesFor(estimateTranslateUsd(chars, sourceLang)) };
+}
 
 /** existingVariantId: a version in the target language already exists. updatable: that version can be
  *  refreshed from this card (it is not the group's original and not waiting in first-publish review). */
-export interface TranslateQuote { sourceLang: CardLang; targetLang: CardLang; chars: { prose: number; code: number }; estimateMushies: number; quoteMushies: number; balance: number; existingVariantId: string | null; updatable: boolean }
+export interface TranslateQuote {
+  sourceLang: CardLang; targetLang: CardLang; chars: { prose: number; code: number }; estimateMushies: number; quoteMushies: number; balance: number;
+  existingVariantId: string | null; updatable: boolean;
+  /** What an update would do (see TranslateMode); changes is set for mode "changes". */
+  mode: TranslateMode; changes: ChangeCount | null;
+}
 
 async function loadSource(userId: string, worldId: string) {
   const [source] = await db.select().from(worlds).where(and(eq(worlds.id, worldId), eq(worlds.creatorId, userId), worldLive)).limit(1);
@@ -359,18 +471,21 @@ async function loadSource(userId: string, worldId: string) {
 
 async function existingVariant(groupId: string | null, lang: CardLang) {
   if (!groupId) return null;
-  const [row] = await db.select({ id: worlds.id, status: worlds.status })
+  const [row] = await db.select({ id: worlds.id, status: worlds.status, language: worlds.language })
     .from(worlds).where(and(eq(worlds.languageGroupId, groupId), eq(worlds.language, lang)))
     .orderBy(desc(worlds.isPrimaryVariant), asc(worlds.createdAt)).limit(1);
   return row ?? null;
 }
 
 /** The group's original: its oldest version, the one the others were translated from. */
+async function groupOriginalId(groupId: string, exec: Pick<typeof db, "select"> = db): Promise<string | null> {
+  const [first] = await exec.select({ id: worlds.id }).from(worlds)
+    .where(eq(worlds.languageGroupId, groupId)).orderBy(asc(worlds.createdAt), asc(worlds.id)).limit(1);
+  return first?.id ?? null;
+}
 async function isGroupOriginal(source: { id: string; languageGroupId: string | null }, exec: Pick<typeof db, "select"> = db): Promise<boolean> {
   if (!source.languageGroupId) return true;
-  const [first] = await exec.select({ id: worlds.id }).from(worlds)
-    .where(eq(worlds.languageGroupId, source.languageGroupId)).orderBy(asc(worlds.createdAt), asc(worlds.id)).limit(1);
-  return first?.id === source.id;
+  return (await groupOriginalId(source.languageGroupId, exec)) === source.id;
 }
 
 /** Refreshing overwrites a version's text, so only from the original (never translate a translation
@@ -378,33 +493,229 @@ async function isGroupOriginal(source: { id: string; languageGroupId: string | n
  *  is in review (withdraw it first). */
 const isUpdatable = (v: { status: string } | null, fromOriginal: boolean) => !!v && fromOriginal && v.status !== "pending_review";
 
-export async function quoteTranslation(userId: string, worldId: string, targetLang: string): Promise<TranslateQuote> {
+/** A version's text as the creator works on it: a published version's held update when it has one. */
+async function versionWorking(variantId: string, exec: Pick<typeof db, "select"> = db): Promise<VersionText | null> {
+  const [row] = await exec.select().from(worlds).where(eq(worlds.id, variantId)).limit(1);
+  if (!row) return null;
+  const held = row.status === "published" ? await getPendingEdit(row.id, exec as typeof db) : null;
+  return workingText(row, held);
+}
+function workingText(row: typeof worlds.$inferSelect, held: Awaited<ReturnType<typeof getPendingEdit>>): VersionText {
+  const meta = (held?.metadata ?? {}) as Record<string, unknown>;
+  return {
+    name: typeof meta.name === "string" && meta.name ? meta.name : row.name,
+    description: typeof meta.description === "string" ? meta.description : row.description ?? "",
+    extendedDescription: row.extendedDescription ?? null,
+    announcement: "announcement" in meta ? (meta.announcement as string | null) ?? null : row.announcement ?? null,
+    schema: (held?.schema ?? row.schema ?? {}) as Record<string, any>,
+  };
+}
+
+interface UpdatePlan { mode: TranslateMode; changes: PartChanges | null; parts: Record<string, string>; stored?: Record<string, string>; storedVersion?: number; glossarySeed?: Record<string, string>; renameSeed?: Record<string, string> }
+/** What updating a version from the original involves: everything once (no record), or only the changed parts. */
+function planUpdate(source: typeof worlds.$inferSelect, schema: Record<string, any>, targetLang: string, version: VersionText | null): UpdatePlan {
+  return planFromParts(sourceParts(source, schema), source, targetLang, version);
+}
+/** The original's fingerprints, part by part: what every version's record is compared with. */
+function sourceParts(source: typeof worlds.$inferSelect, schema: Record<string, any>): Record<string, string> {
+  return partFingerprints({ name: source.name, description: source.description, extendedDescription: source.extendedDescription, announcement: source.announcement }, schema);
+}
+/** A version's record of the original, when it was written before every text field was translated. */
+const recordIsOld = (stored: { v?: number } | null): boolean => !!stored && (stored.v ?? 1) < TRANSLATION_SOURCE_VERSION;
+/**
+ * `version` needs its whole text only while its record is an old one (recordIsOld): the parts to translate once
+ * more are found by reading it. For a current record its outline is enough (versionOutline).
+ */
+function planFromParts(parts: Record<string, string>, source: { id: string; language: string | null }, targetLang: string, version: VersionText | null): UpdatePlan {
+  if (!version) return { mode: "new", changes: null, parts };
+  const stored = storedSource(version.schema, source.id, targetLang);
+  if (!stored) return { mode: "full", changes: null, parts };
+  const changes = diffParts(parts, stored.parts, version);
+  // A record from before every text field was translated: parts that match their fingerprint can still carry
+  // text the translator of the day never sent (a rule's trigger words, a long value an effect writes). Those
+  // parts are translated once more; the record written after this update is current, so it happens once.
+  if (recordIsOld(stored) && source.language) {
+    const due = new Set(changes.changed);
+    const left = leftoverScan({ name: version.name, description: version.description, extendedDescription: version.extendedDescription, announcement: version.announcement }, version.schema ?? {}, source.language as CardLang, targetLang as CardLang);
+    for (const g of left.shown) if (g.part in parts && g.part in stored.parts && !due.has(g.part)) { due.add(g.part); changes.changed.push(g.part); changes.total++; }
+  }
+  return { mode: "changes", changes, parts, stored: stored.parts, storedVersion: stored.v ?? 1, glossarySeed: stored.glossary, renameSeed: stored.renamed };
+}
+/** What a quote priced, as one fingerprint: the parts it translates (with their text's fingerprints) and the parts it removes. */
+function scopeOf(plan: UpdatePlan): string {
+  const work = plan.changes ? plan.changes.changed : Object.keys(plan.parts);
+  const body = { mode: plan.mode, work: work.map((k) => `${k}=${plan.parts[k] ?? ""}`).sort(), removed: [...(plan.changes?.removed ?? [])].sort() };
+  return createHash("sha256").update(JSON.stringify(body)).digest("hex").slice(0, 32);
+}
+const countOf = (c: PartChanges | null): ChangeCount | null => c && { total: c.total, changed: c.changed.length - c.added.length, added: c.added.length, removed: c.removed.length };
+
+async function quoteFor(userId: string, source: typeof worlds.$inferSelect, copy: Awaited<ReturnType<typeof resolveWorldCopyMaterial>>, targetLang: string, balance?: number): Promise<TranslateQuote> {
+  const { scope: _scope, ...quote } = await scopedQuote(userId, source, copy, targetLang, balance);
+  return quote;
+}
+/** The quote plus the fingerprint of the work it priced, which a job keeps so it never does more than was quoted. */
+async function scopedQuote(userId: string, source: typeof worlds.$inferSelect, copy: Awaited<ReturnType<typeof resolveWorldCopyMaterial>>, targetLang: string, balance?: number): Promise<TranslateQuote & { scope: string }> {
   if (!(CARD_TRANSLATE_LANGS as readonly string[]).includes(targetLang)) throw new TranslateJobError("bad_language", "Translation supports en, zh, es, ko, id and ru");
-  const { source, copy } = await loadSource(userId, worldId);
   const sourceLang = source.language as CardLang | null;
   if (!sourceLang || !(CARD_TRANSLATE_LANGS as readonly string[]).includes(sourceLang)) throw new TranslateJobError("no_source_language", "Set this card's language (en, zh, es, ko, id or ru) first");
   if (sourceLang === targetLang) throw new TranslateJobError("same_language", "The card is already in that language");
-  const chars = translatableChars({ name: source.name, description: source.description, extendedDescription: source.extendedDescription }, copy.schema as Record<string, any>, sourceLang);
-  const { balance } = await checkBalance(userId);
+  const schema = copy.schema as Record<string, any>;
   const existing = await existingVariant(source.languageGroupId, targetLang as CardLang);
-  return { sourceLang, targetLang: targetLang as CardLang, chars, estimateMushies: mushiesFor(typicalTranslateUsd(chars, sourceLang)), quoteMushies: mushiesFor(estimateTranslateUsd(chars, sourceLang)), balance, existingVariantId: existing?.id ?? null, updatable: isUpdatable(existing, !!existing && await isGroupOriginal(source)) };
+  const updatable = isUpdatable(existing, !!existing && await isGroupOriginal(source));
+  const plan = planUpdate(source, schema, targetLang, existing && updatable ? await versionWorking(existing.id) : null);
+  const only = plan.changes ? new Set(plan.changes.changed) : undefined;
+  const chars = translatableChars({ name: source.name, description: source.description, extendedDescription: source.extendedDescription, announcement: source.announcement }, schema, sourceLang, only, plan.glossarySeed);
+  const price = priceFor(chars, sourceLang);
+  // A changed or new part is never free, even when none of its text counts (the run then charges only what it spent).
+  if (plan.changes?.changed.length && price.quoteMushies < 1) Object.assign(price, { estimateMushies: 1, quoteMushies: 1 });
+  return {
+    sourceLang, targetLang: targetLang as CardLang, chars, ...price, balance: balance ?? (await checkBalance(userId)).balance,
+    existingVariantId: existing?.id ?? null, updatable,
+    mode: existing && !updatable ? "full" : plan.mode, changes: countOf(plan.changes), scope: scopeOf(plan),
+  };
+}
+
+export async function quoteTranslation(userId: string, worldId: string, targetLang: string): Promise<TranslateQuote> {
+  const { source, copy } = await loadSource(userId, worldId);
+  return quoteFor(userId, source, copy, targetLang);
+}
+
+/** Every language version this card can update, with what each would cost; the total is what starting all of them holds. */
+export interface TranslateAllQuote { sourceLang: CardLang | null; items: TranslateQuote[]; totalEstimate: number; totalQuote: number; balance: number; maxRunning: number }
+export async function quoteAllTranslations(userId: string, worldId: string): Promise<TranslateAllQuote> {
+  const { source, copy } = await loadSource(userId, worldId);
+  const sourceLang = source.language as CardLang | null;
+  if (!sourceLang || !(CARD_TRANSLATE_LANGS as readonly string[]).includes(sourceLang)) throw new TranslateJobError("no_source_language", "Set this card's language (en, zh, es, ko, id or ru) first");
+  const { balance } = await checkBalance(userId);
+  const items: TranslateQuote[] = [];
+  for (const lang of CARD_TRANSLATE_LANGS) {
+    if (lang === sourceLang || !(await existingVariant(source.languageGroupId, lang))) continue;
+    items.push(await quoteFor(userId, source, copy, lang, balance));
+  }
+  const runs = items.filter(willRun);
+  return { sourceLang, items, totalEstimate: runs.reduce((n, q) => n + q.estimateMushies, 0), totalQuote: runs.reduce((n, q) => n + q.quoteMushies, 0), balance, maxRunning: MAX_RUNNING_PER_USER };
+}
+/** An update that would do something: an updatable version with changes (or no record yet). */
+const willRun = (q: TranslateQuote) => !!q.existingVariantId && q.updatable && (q.mode !== "changes" || (q.changes?.total ?? 0) > 0);
+
+// ---------------------------------------------------------------------------
+// which versions are behind the original (the language menu's "needs update")
+
+/**
+ * A version's schema cut down to what planning an update reads from it: its record of the original (without the
+ * glossary) and which single-slot parts it has (versionHasSlot in card-translate-parts.ts; keep the two in step).
+ * The text itself stays in the database.
+ */
+const RECORD = sql.raw(`'${TRANSLATION_SOURCE_KEY}'`);
+const versionOutline = (schema: AnyColumn) => sql<Record<string, any> | null>`case when ${schema} is null or jsonb_typeof(${schema}) <> 'object' then null else jsonb_build_object(
+  ${RECORD}, case when jsonb_typeof(${schema}->${RECORD}) = 'object' then (${schema}->${RECORD}) - 'glossary' - 'renamed' end,
+  'settings', jsonb_build_object(
+    'greeting', case when jsonb_typeof(${schema}#>'{settings,greeting}') = 'string' and ${schema}#>>'{settings,greeting}' <> '' then '1' else '' end,
+    'systemPrompt', case when jsonb_typeof(${schema}#>'{settings,systemPrompt}') = 'string' and ${schema}#>>'{settings,systemPrompt}' <> '' then '1' else '' end,
+    'playerName', case when jsonb_typeof(${schema}#>'{settings,playerName}') = 'string' then '1' end,
+    'multiplayer', case when jsonb_typeof(${schema}#>'{settings,multiplayer}') = 'object' then '{}'::jsonb end),
+  'uiDoc', case when jsonb_typeof(${schema}->'uiDoc') = 'object' then '{}'::jsonb end,
+  'rootComponent', jsonb_build_object(
+    'name', case when jsonb_typeof(${schema}#>'{rootComponent,name}') = 'string' then '1' end,
+    'files', (
+      select coalesce(jsonb_object_agg(k, ''::text), '{}'::jsonb)
+      from jsonb_object_keys(case when jsonb_typeof(${schema}#>'{rootComponent,files}') = 'object' then ${schema}#>'{rootComponent,files}' else '{}'::jsonb end) as k))
+) end`;
+
+/**
+ * The language versions an update from the original would change right now, by world id: exactly the versions
+ * the update dialog shows a change count and a price for (quoteTranslation from the original: updatable, mode
+ * "changes", at least one change). A version with no record of the original (written by hand, or translated
+ * before records were kept) is not one of them, and neither is one whose first publish is in review.
+ *
+ * Same rules and the same comparison as the quote (the one version per language an update writes to, its
+ * working text, planFromParts), read narrowly: of each version only its outline, and the original's text once,
+ * and only when some version has a record of it.
+ */
+export async function versionsBehindOriginal(userId: string, groupId: string): Promise<{ originalId: string | null; behind: Set<string> }> {
+  const behind = new Set<string>();
+  const originalId = await groupOriginalId(groupId);
+  if (!originalId) return { originalId, behind };
+  // The order existingVariant picks in: the first of each language is the version an update writes to.
+  const rows = await db.select({ id: worlds.id, language: worlds.language, status: worlds.status, creatorId: worlds.creatorId })
+    .from(worlds).where(eq(worlds.languageGroupId, groupId))
+    .orderBy(desc(worlds.isPrimaryVariant), asc(worlds.createdAt));
+  const original = rows.find((r) => r.id === originalId);
+  const sourceLang = original?.language;
+  if (!original || original.creatorId !== userId || !sourceLang || !(CARD_TRANSLATE_LANGS as readonly string[]).includes(sourceLang)) return { originalId, behind };
+  const targets = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) if (r.language && !targets.has(r.language)) targets.set(r.language, r);
+  const candidates = [...targets.values()].filter((r) => r.language !== sourceLang && (CARD_TRANSLATE_LANGS as readonly string[]).includes(r.language!)
+    && r.creatorId === userId && isUpdatable(r, true));
+  if (!candidates.length) return { originalId, behind };
+
+  const ids = candidates.map((r) => r.id);
+  const published = candidates.filter((r) => r.status === "published").map((r) => r.id);
+  const [live, held] = await Promise.all([
+    db.select({ id: worlds.id, outline: versionOutline(worlds.schema) }).from(worlds).where(inArray(worlds.id, ids)),
+    published.length
+      ? db.select({ id: worldPendingEdits.worldId, outline: versionOutline(worldPendingEdits.schema) }).from(worldPendingEdits).where(inArray(worldPendingEdits.worldId, published))
+      : [],
+  ]);
+  // A published version's working text is its held update when it has one (versionWorking).
+  const outlines = new Map(live.map((r) => [r.id, r.outline ?? {}]));
+  for (const h of held) if (h.outline) outlines.set(h.id, h.outline);
+  const recorded = candidates.filter((r) => storedSource(outlines.get(r.id), originalId, r.language!));
+  if (!recorded.length) return { originalId, behind };
+
+  const loaded = await loadSource(userId, originalId).catch(() => null);
+  if (!loaded) return { originalId, behind };
+  const parts = sourceParts(loaded.source, loaded.copy.schema as Record<string, any>);
+  for (const r of recorded) {
+    // An old record is planned from the version's whole text, as the quote plans it; a current one from its outline.
+    const whole = recordIsOld(storedSource(outlines.get(r.id), originalId, r.language!)) ? await versionWorking(r.id) : null;
+    const plan = planFromParts(parts, loaded.source, r.language!, whole ?? { name: "", description: "", extendedDescription: null, announcement: null, schema: outlines.get(r.id) ?? {} });
+    if (plan.mode === "changes" && (plan.changes?.total ?? 0) > 0) behind.add(r.id);
+  }
+  return { originalId, behind };
+}
+
+/**
+ * Update every language version at once. Each language is its own job with its own hold, so each is charged
+ * for its own work; beyond the creator's two running translations they wait their turn (status "queued").
+ */
+export async function startAllTranslations(userId: string, worldId: string): Promise<{ jobs: TranslateJob[]; skipped: Array<{ targetLang: CardLang; reason: string; jobId?: string }> }> {
+  const all = await quoteAllTranslations(userId, worldId);
+  if (all.balance < all.totalQuote) throw new TranslateJobError("insufficient_credits", "Not enough mushies", { quoteMushies: all.totalQuote, balance: all.balance });
+  const jobs: TranslateJob[] = [];
+  const skipped: Array<{ targetLang: CardLang; reason: string; jobId?: string }> = [];
+  for (const q of all.items) {
+    if (!willRun(q)) { skipped.push({ targetLang: q.targetLang, reason: q.updatable ? "nothing_changed" : "not_updatable" }); continue; }
+    try {
+      jobs.push(await startTranslateJob(userId, worldId, q.targetLang, { update: true, queue: true }));
+    } catch (e) {
+      if (!(e instanceof TranslateJobError)) throw e;
+      skipped.push({ targetLang: q.targetLang, reason: e.code, ...(typeof e.extra?.jobId === "string" ? { jobId: e.extra.jobId } : {}) });
+    }
+  }
+  return { jobs, skipped };
 }
 
 // ---------------------------------------------------------------------------
 // model calls (platform key, same models and routing as community translation)
 
-function platformChat(userId: string): ChatFn {
+/**
+ * The translation models on the platform key, in CARD_TRANSLATE_MODELS order. A pack's listing text
+ * (lib/bundle-translations.ts) uses the same models with a shorter wait, since its creator waits for it.
+ */
+export function platformChat(userId: string, opts: { timeoutMs?: number; attempts?: number; endpoint?: string; title?: string } = {}): ChatFn {
+  const { timeoutMs = 240_000, attempts = 2, endpoint = "card-translation", title = "Yumina card translation" } = opts;
   return async (messages, { json, maxTokens = 16000 }) => {
     if (!env.YUMINA_OPENROUTER_KEY) throw new TranslateJobError("unavailable", "Translation is not configured");
     let last: Error | null = null;
     for (const model of CARD_TRANSLATE_MODELS) {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < attempts; attempt++) {
         const started = Date.now();
         try {
           const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
-            signal: AbortSignal.timeout(240_000),
-            headers: { Authorization: `Bearer ${env.YUMINA_OPENROUTER_KEY}`, "Content-Type": "application/json", "X-Title": "Yumina card translation" },
+            signal: AbortSignal.timeout(timeoutMs),
+            headers: { Authorization: `Bearer ${env.YUMINA_OPENROUTER_KEY}`, "Content-Type": "application/json", "X-Title": title },
             body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.3, usage: { include: true }, provider: buildTranslationProviderOptions(model), ...(REASONING_OFF.has(model) ? { reasoning: { enabled: false } } : {}), ...(json ? { response_format: { type: "json_object" } } : {}) }),
           });
           const data = (await res.json()) as any;
@@ -413,7 +724,7 @@ function platformChat(userId: string): ChatFn {
             void recordUsageLog({
               ...usageObservation({ promptTokens: usage.prompt_tokens ?? 0, completionTokens: usage.completion_tokens ?? 0, totalTokens: (usage.prompt_tokens ?? 0) + (usage.completion_tokens ?? 0), providerCostUsd: usage.cost, providerRequestId: data.id }),
               userId, model, promptTokens: usage.prompt_tokens ?? 0, completionTokens: usage.completion_tokens ?? 0,
-              totalTokens: (usage.prompt_tokens ?? 0) + (usage.completion_tokens ?? 0), endpoint: "card-translation", apiKeyTier: "internal", generationTimeMs: Date.now() - started,
+              totalTokens: (usage.prompt_tokens ?? 0) + (usage.completion_tokens ?? 0), endpoint, apiKeyTier: "internal", generationTimeMs: Date.now() - started,
             }).catch(() => {});
           }
           const text: string = data.choices?.[0]?.message?.content ?? "";
@@ -436,12 +747,18 @@ function platformChat(userId: string): ChatFn {
 // ---------------------------------------------------------------------------
 // start / run
 
-export async function startTranslateJob(userId: string, worldId: string, targetLang: string, opts: { update?: boolean } = {}): Promise<TranslateJob> {
-  const quote = await quoteTranslation(userId, worldId, targetLang);
-  // update: re-translate this card into the existing version (its text becomes a draft update there).
+/**
+ * update: translate this card into the existing version (its text becomes a draft update there): only the
+ * parts changed since that version was last translated, or the whole card once if it has no record of that.
+ * queue: when the creator already has two translations running, wait for a slot instead of refusing.
+ */
+export async function startTranslateJob(userId: string, worldId: string, targetLang: string, opts: { update?: boolean; queue?: boolean } = {}): Promise<TranslateJob> {
+  const loaded = await loadSource(userId, worldId);
+  const quote = await scopedQuote(userId, loaded.source, loaded.copy, targetLang);
   if (quote.existingVariantId && !(opts.update && quote.updatable)) {
     throw new TranslateJobError("exists", "This card already has a version in that language", { variantId: quote.existingVariantId, updatable: quote.updatable });
   }
+  if (quote.mode === "changes" && !quote.changes?.total) throw new TranslateJobError("nothing_changed", "Nothing changed since that version was last translated", { variantId: quote.existingVariantId });
   if (quote.balance < quote.quoteMushies) throw new TranslateJobError("insufficient_credits", "Not enough mushies", { quoteMushies: quote.quoteMushies, balance: quote.balance });
   const id = crypto.randomUUID();
   if (!(await kvSet(lockKey(worldId, targetLang), id, LOCK_TTL_S, true))) {
@@ -449,31 +766,43 @@ export async function startTranslateJob(userId: string, worldId: string, targetL
     throw new TranslateJobError("running", "A translation into that language is already running", { jobId: running });
   }
   // At most MAX_RUNNING_PER_USER translations at once per creator: failed runs are free to them, so
-  // this bounds what repeated failing runs can spend on the platform.
-  if (!(await takeRunningSlot(userId))) {
+  // this bounds what repeated failing runs can spend on the platform. Started together, the rest wait.
+  const running = await takeRunningSlot(userId);
+  if (!running && !opts.queue) {
     await kvDel(lockKey(worldId, targetLang));
     throw new TranslateJobError("too_many", "Too many translations running", { max: MAX_RUNNING_PER_USER });
   }
   // Hold the quote now, atomically (two jobs cannot both pass on the same balance); settle to the real cost at the end.
+  // An update with nothing to translate (only removals) holds and costs nothing.
   let heldMushies = 0, addonHeld = 0;
   try {
-    const before = await ensureWallet(userId);
-    const d = await deductCredits(userId, quote.quoteMushies, `card-translate-hold:${id}`, `Card translation hold (${quote.sourceLang}→${quote.targetLang})`);
-    heldMushies = d.creditsDeducted;
-    // Read outside the wallet lock, so clamp: a refund can never move more than the hold into the purchased pile.
-    addonHeld = Math.min(heldMushies, Math.max(0, before.addonBalance - d.newAddonBalance));
+    if (quote.quoteMushies > 0) {
+      const before = await ensureWallet(userId);
+      const d = await deductCredits(userId, quote.quoteMushies, `card-translate-hold:${id}`, `Card translation hold (${quote.sourceLang}→${quote.targetLang})`);
+      heldMushies = d.creditsDeducted;
+      // Read outside the wallet lock, so clamp: a refund can never move more than the hold into the purchased pile.
+      addonHeld = Math.min(heldMushies, Math.max(0, before.addonBalance - d.newAddonBalance));
+    }
   } catch (e) {
     await kvDel(lockKey(worldId, targetLang));
-    await releaseRunningSlot(userId);
+    if (running) await releaseRunningSlot(userId);
     if ((e as Error).message === "INSUFFICIENT_CREDITS") throw new TranslateJobError("insufficient_credits", "Not enough mushies", { quoteMushies: quote.quoteMushies, balance: quote.balance });
     throw e;
   }
   const job: TranslateJob = {
     id, userId, sourceWorldId: worldId, sourceLang: quote.sourceLang, targetLang: quote.targetLang,
-    status: "running", step: "glossary", done: 0, total: 1, quoteMushies: quote.quoteMushies, heldMushies, addonHeld,
-    attempts: 1, startedAt: Date.now(), updatedAt: Date.now(),
+    status: running ? "running" : "queued", step: running ? "glossary" : "queued", done: 0, total: 1, quoteMushies: quote.quoteMushies, heldMushies, addonHeld,
+    attempts: running ? 1 : 0, startedAt: Date.now(), updatedAt: Date.now(), mode: quote.mode, scope: quote.scope,
+    ...(quote.changes ? { changes: quote.changes } : {}),
     ...(quote.existingVariantId ? { updateVariantId: quote.existingVariantId } : {}),
   };
+  if (!running) {
+    await saveJob(job);
+    await enqueue(userId, job);
+    // A slot may have freed between the check above and now.
+    await kickQueue(userId);
+    return (await getTranslateJob(userId, id)) ?? job;
+  }
   const token = crypto.randomUUID();
   await claimLease(id, token);
   await saveJob(job);
@@ -495,10 +824,35 @@ async function runTranslateJob(job: TranslateJob, token: string): Promise<void> 
       throw e;
     });
     job.sourceName = source.name;
+    // What changed since the version was last translated, read now: the creator may have edited since the quote.
+    const plan = planUpdate(source, copy.schema as Record<string, any>, job.targetLang, job.updateVariantId ? await versionWorking(job.updateVariantId) : null);
+    job.mode = plan.mode;
+    if (plan.changes) job.changes = countOf(plan.changes)!;
+    if (plan.changes && plan.changes.total === 0) {
+      // Nothing to do (reverted since the quote): nothing written, nothing charged.
+      await settleHold(job, 0, "Card translation refund (nothing changed)");
+      Object.assign(job, { status: "succeeded", step: "done", variantId: job.updateVariantId, nothingChanged: true, chargedMushies: 0 });
+      const [v] = await db.select({ name: worlds.name }).from(worlds).where(eq(worlds.id, job.updateVariantId!)).limit(1);
+      job.variantName = v?.name ?? "";
+      await saveJob(job);
+      return;
+    }
+    // The job does exactly the work its hold was quoted for. The creator edited since (queued, or waiting on a
+    // slot): fail and refund rather than translate more than was paid for; opening the update again re-quotes it.
+    if (job.scope && scopeOf(plan) !== job.scope) throw new TranslateJobFailure("source_changed", "the original changed after the quote");
+    const translate = plan.changes ? new Set(plan.changes.changed) : undefined;
+    // Nothing held, nothing spent: a job with no hold never reaches the model.
+    const held = (job.heldMushies ?? 0) > 0;
+    const noModel: ChatFn = async () => { throw new TranslateJobFailure("model_error", "no hold for a model call"); };
     let lastSave = 0;
     const result = await translateCard(
-      { name: source.name, description: source.description ?? "", extendedDescription: source.extendedDescription, announcement: source.announcement, schema: copy.schema as Record<string, any>, sourceLang: job.sourceLang, targetLang: job.targetLang },
-      cachedChat(job.id, platformChat(job.userId), () => !lost),
+      {
+        name: source.name, description: source.description ?? "", extendedDescription: source.extendedDescription, announcement: source.announcement, schema: copy.schema as Record<string, any>, sourceLang: job.sourceLang, targetLang: job.targetLang,
+        ...(translate ? { only: translate, glossarySeed: plan.glossarySeed, renameSeed: plan.renameSeed } : {}),
+        // A version updated in full keeps the state words its saves hold (only a new version gets renamed words).
+        decideRenames: !job.updateVariantId,
+      },
+      held ? cachedChat(job.id, platformChat(job.userId), () => !lost) : noModel,
       (step, done, total) => {
         job.step = step; job.done = done; job.total = total;
         if (!lost && (Date.now() - lastSave > 3000 || done === total)) { lastSave = Date.now(); void saveJob(job); }
@@ -512,18 +866,22 @@ async function runTranslateJob(job: TranslateJob, token: string): Promise<void> 
     }
     if (lost || !(await ownsLease(job.id, token))) throw new LeaseLost("another runner owns this job");
 
-    let variant: { id: string; name: string; updatedAt: Date | null; held?: boolean };
+    // The version records what it now matches, so its next update translates only what changes after this.
+    const record = translationSourceFor({ from: source.id, lang: job.targetLang, parts: plan.parts, untranslated: r.untranslatedParts, glossary: result.glossary, renamed: result.renamed });
+    const translated = { ...result, schema: { ...result.schema, [TRANSLATION_SOURCE_KEY]: record } };
+    let variant: { id: string; name: string; updatedAt: Date | null; held?: boolean; schema?: Record<string, any> };
     try {
       variant = job.updateVariantId
-        ? await writeTranslatedUpdate(source, result, job.targetLang, job.updateVariantId)
-        : await createTranslatedVariant(source, copy, result, job.targetLang);
+        ? await writeTranslatedUpdate(source, translated, job.targetLang, job.updateVariantId, translate ? { translate, stored: plan.stored ?? {}, storedVersion: plan.storedVersion } : null)
+        : await createTranslatedVariant(source, copy, translated, job.targetLang);
     } catch (e) {
       throw new TranslateJobFailure("save_failed", (e as Error).message);
     }
     // Translated interface files lost their precompiled bundle; compile them on the server like any other write.
     // A held update is not the live row: the editor compiles it the way it compiles any held edit.
-    if (!variant.held) stampCompiledLater({ id: variant.id, updatedAt: variant.updatedAt, schema: result.schema });
-    const charge = Math.min(job.heldMushies ?? 0, mushiesFor(r.costUsd));
+    if (!variant.held) stampCompiledLater({ id: variant.id, updatedAt: variant.updatedAt, schema: variant.schema ?? translated.schema });
+    // No model call, no charge (mushiesFor rounds any cost up to 1).
+    const charge = r.calls > 0 ? Math.min(job.heldMushies ?? 0, mushiesFor(r.costUsd)) : 0;
     const settledHere = await settleHold(job, charge, `Card translation (${job.sourceLang}→${job.targetLang}): ${source.name}`);
     if (!settledHere && charge > 0) {
       // The hold was settled elsewhere already: charge the real cost now, under its own reference.
@@ -533,6 +891,7 @@ async function runTranslateJob(job: TranslateJob, token: string): Promise<void> 
     Object.assign(job, {
       status: "succeeded", step: "done", variantId: variant.id, variantName: variant.name,
       issues: r.issues, problems: r.problems, warnings: r.warnings,
+      renamedWords: r.renamed.length, keptWords: r.keptWords.slice(0, 60),
     });
     await saveJob(job);
     await notifyFinished(job);
@@ -571,6 +930,8 @@ async function createTranslatedVariant(
       announcement: t.announcement,
       schema: t.schema,
       retained: source.retained,
+      // the translation keeps entry ids, so it keeps what its creator keeps for their club
+      clubLocked: source.clubLocked,
       sealedContent: source.sealedContent,
       ...(source.sealedContent || source.retained ? { allowCustomApi: false } : {}),
       thumbnailUrl: copy.thumbnailUrl,
@@ -590,6 +951,7 @@ async function createTranslatedVariant(
       galleryImages: source.galleryImages,
       approxTime: source.approxTime,
       totalTokens: estimateWorldCopyTokens(t.schema) || (t.schema.entries ?? []).reduce((s: number, e: any) => s + estimateTokens(e.content ?? ""), 0),
+      turnTokens: estimateWorldTurnTokens(t.schema),
     }).returning();
     const refs = await tx.select({ assetId: assetReferences.assetId }).from(assetReferences).where(eq(assetReferences.worldId, source.id));
     if (refs.length) await tx.insert(assetReferences).values(refs.map((r) => ({ worldId: row!.id, assetId: r.assetId })));
@@ -602,12 +964,16 @@ async function createTranslatedVariant(
  * would: a published version gets it as a held update (players keep the live one until the creator
  * publishes it and it passes review); an unpublished one is overwritten. Either way the text it had
  * is kept as a version-history checkpoint first.
+ *
+ * incremental: only `translate` parts were translated; every other part is taken from the version as it is
+ * at this moment (card-translate-parts.ts mergeUpdate), so edits the creator made there meanwhile stay.
  */
 async function writeTranslatedUpdate(
   source: typeof worlds.$inferSelect,
-  t: { name: string; description: string; extendedDescription: string | null; announcement: string | null; schema: Record<string, any> },
+  translated: VersionText,
   lang: CardLang,
   variantId: string,
+  incremental: { translate: ReadonlySet<string>; stored: Record<string, string>; storedVersion?: number } | null,
 ) {
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(worlds).where(eq(worlds.id, variantId)).for("update").limit(1);
@@ -617,9 +983,12 @@ async function writeTranslatedUpdate(
       throw new Error("the version to update changed during the translation");
     }
     const existing = target.status === "published" ? await getPendingEdit(target.id, tx) : null;
-    // The version keeps its own title: it is how players already know it, and a fresh title pass
-    // can drift (a test refresh turned "七日" into "4 days"). The creator renames it if they want.
-    const name = (existing?.metadata?.name ?? target.name).slice(0, 200);
+    const version = workingText(target, existing);
+    // A whole-card refresh keeps the version's own title: it is how players already know it, and a fresh
+    // title pass can drift (a test refresh turned "七日" into "4 days"). An update of what changed takes a
+    // new title only when the original's title changed.
+    const t = incremental ? mergeUpdate({ out: translated, version, translate: incremental.translate, stored: incremental.stored, storedVersion: incremental.storedVersion }) : { ...translated, name: version.name };
+    const name = t.name.slice(0, 200);
     const schema: Record<string, any> = { ...t.schema, name };
     const working = existing ?? target;
     await captureEditCheckpoint(tx, target, {
@@ -648,8 +1017,9 @@ async function writeTranslatedUpdate(
       }
       await applyHoldPlan(plan, tx);
       // The long description is not held (same as a Studio save): it changes on the live row.
-      const [row] = await tx.update(worlds).set({ extendedDescription: t.extendedDescription, updatedAt: new Date() }).where(eq(worlds.id, target.id)).returning();
-      return { id: row!.id, name, updatedAt: row!.updatedAt, held: !!plan.upsert };
+      // The club's marks are no part of review: they go on the live row, the same as the source's (ids are kept).
+      const [row] = await tx.update(worlds).set({ extendedDescription: t.extendedDescription, clubLocked: source.clubLocked, updatedAt: new Date() }).where(eq(worlds.id, target.id)).returning();
+      return { id: row!.id, name, updatedAt: row!.updatedAt, held: !!plan.upsert, schema };
     }
 
     const [row] = await tx.update(worlds).set({
@@ -659,14 +1029,23 @@ async function writeTranslatedUpdate(
       announcement: t.announcement,
       schema,
       totalTokens: estimateWorldCopyTokens(schema) || (schema.entries ?? []).reduce((s: number, e: any) => s + estimateTokens(e.content ?? ""), 0),
+      turnTokens: estimateWorldTurnTokens(schema),
+      clubLocked: source.clubLocked,
       updatedAt: new Date(),
     }).where(eq(worlds.id, target.id)).returning();
-    return { id: row!.id, name: row!.name, updatedAt: row!.updatedAt };
+    return { id: row!.id, name: row!.name, updatedAt: row!.updatedAt, schema };
   });
 }
 
 // ---------------------------------------------------------------------------
 // assistant / MCP tool
+
+/** How an update's scope reads to the assistant. */
+function scopeNote(q: { mode: TranslateMode; changes: ChangeCount | null }): string {
+  if (q.mode === "changes") return q.changes?.total ? `Only what changed since that version was last translated: ${q.changes.total} part(s) (${q.changes.changed} edited, ${q.changes.added} new, ${q.changes.removed} removed). Unchanged parts keep their current translation, hand edits included; a part the creator edited in that version and that also changed here takes the new translation.` : "Nothing changed since that version was last translated.";
+  if (q.mode === "full") return "That version has no record of what it was translated from (made before updates tracked changes), so this once the whole card is translated; later updates translate only what changed.";
+  return "";
+}
 
 export async function runTranslateCardTool(userId: string, worldId: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: string }> {
   try {
@@ -674,19 +1053,38 @@ export async function runTranslateCardTool(userId: string, worldId: string, args
       const job = await getTranslateJob(userId, args.jobId);
       if (!job) return { ok: false, error: "No such translation job." };
       return { ok: true, result: {
-        status: job.status, step: job.step, progress: `${job.done}/${job.total}`,
-        ...(job.status === "succeeded" ? { variantId: job.variantId, name: job.variantName, chargedMushies: job.chargedMushies, problems: (job.problems ?? []).slice(0, 30).map((p) => ({ kind: p.kind, field: p.field, where: p.where })), note: "A draft. Tell the creator; they open it from the language menu, check it and publish it. You can fix the listed issues with variant: \"" + job.targetLang + "\" on the write tools." } : {}),
+        status: job.status, step: job.step, progress: `${job.done}/${job.total}`, language: job.targetLang,
+        ...(job.status === "succeeded" && job.nothingChanged ? { note: "Nothing had changed by the time it ran: nothing was written or charged." } : {}),
+        ...(job.status === "succeeded" && !job.nothingChanged ? { variantId: job.variantId, name: job.variantName, chargedMushies: job.chargedMushies, problems: (job.problems ?? []).slice(0, 30).map((p) => ({ kind: p.kind, field: p.field, where: p.where })), ...(job.keptWords?.length ? { keptWords: job.keptWords.map((k) => k.term), keptWordsNote: "Shown to players and checked by the card's rules or code, so they stay in the original until every place that uses them is changed together." } : {}), note: "A draft. Tell the creator; they open it from the language menu, check it and publish it. You can fix the listed issues with variant: \"" + job.targetLang + "\" on the write tools." } : {}),
         ...(job.status === "failed" ? { error: job.error, charged: 0, meaning: FAIL_MEANING[job.error as TranslateFailReason] ?? FAIL_MEANING.model_error } : {}),
         ...(job.status === "running" ? { note: "Usually 3-10 minutes. Check again later; do not start it again." } : {}),
+        ...(job.status === "queued" ? { note: `Waiting: at most ${MAX_RUNNING_PER_USER} translations run at once, and it starts by itself when one finishes. Do not start it again.` } : {}),
       } };
     }
     const language = String(args.language ?? "");
+    if (language === "all") {
+      if (args.confirm !== true) {
+        const all = await quoteAllTranslations(userId, worldId);
+        if (!all.items.length) return { ok: true, result: { note: "This card has no other language versions to update. To make one, call with a single language." } };
+        return { ok: true, result: {
+          languages: all.items.map((q) => ({ language: q.targetLang, ...(q.updatable ? { scope: scopeNote(q) || undefined, priceMushies: willRun(q) ? `about ${q.estimateMushies}, at most ${q.quoteMushies}` : 0 } : { skipped: "cannot be updated from here (this is not the original, or its first publish is in review)" }) })),
+          totalMushies: `about ${all.totalEstimate}, at most ${all.totalQuote}`, balance: all.balance,
+          note: `Nothing has run. Ask the creator; call again with confirm: true once they agree. At most ${all.maxRunning} run at once; the rest wait and start by themselves.`,
+        } };
+      }
+      const { jobs, skipped } = await startAllTranslations(userId, worldId);
+      return { ok: true, result: {
+        jobs: jobs.map((j) => ({ language: j.targetLang, jobId: j.id, status: j.status, maxMushies: j.quoteMushies })), skipped,
+        note: "Started. Each language is its own job; check each with its jobId. Waiting ones start by themselves.",
+      } };
+    }
     if (args.confirm !== true) {
       const q = await quoteTranslation(userId, worldId, language);
       if (q.existingVariantId && !(args.update === true && q.updatable)) return { ok: true, result: { exists: true, variantId: q.existingVariantId, note: q.updatable
-        ? "This card already has a version in that language. To refresh it from this card after edits, call again with update: true (same price; the version gets the new translation as a draft update the creator publishes). For small fixes, edit it with variant instead."
+        ? `This card already has a version in that language. To bring it up to date with this card after edits, call again with update: true. ${scopeNote(q)} For small fixes, edit it with variant instead.`
         : "This card already has a version in that language and it cannot be refreshed from here (it is the original, or its first publish is in review); edit it with variant instead." } };
-      return { ok: true, result: { ...(q.existingVariantId ? { updates: q.existingVariantId } : {}), priceMushies: `about ${q.estimateMushies}, at most ${q.quoteMushies}`, balance: q.balance, from: q.sourceLang, to: q.targetLang, note: "Nothing has run. Ask the creator; call again with confirm: true once they agree." } };
+      if (q.mode === "changes" && !q.changes?.total) return { ok: true, result: { updates: q.existingVariantId, nothingChanged: true, note: "Nothing changed since that version was last translated, so there is nothing to update and nothing to pay." } };
+      return { ok: true, result: { ...(q.existingVariantId ? { updates: q.existingVariantId, scope: scopeNote(q) || undefined } : {}), priceMushies: `about ${q.estimateMushies}, at most ${q.quoteMushies}`, balance: q.balance, from: q.sourceLang, to: q.targetLang, note: "Nothing has run. Ask the creator; call again with confirm: true once they agree." } };
     }
     const job = await startTranslateJob(userId, worldId, language, { update: args.update === true });
     return { ok: true, result: { jobId: job.id, status: job.status, maxMushies: job.quoteMushies, note: "Started. It takes a few minutes; check with jobId." } };

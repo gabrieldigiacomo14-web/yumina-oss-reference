@@ -74,28 +74,67 @@ function tryGetEncoder(): Tiktoken | null {
   return null;
 }
 
-/** js-tiktoken repeatedly scans every adjacent byte pair when merging one
- * regex piece. A 20 KB repeated-letter run takes seconds on the HTTP thread.
- * Keep normal pieces exact, but count oversized pieces by their UTF-8 byte
- * upper bound. BPE cannot produce more tokens than input bytes. These are
- * tokenizer boundaries, so no merge crosses from a counted run into a suffix.
- * This affects budget estimates only; it never modifies the prompt text. */
+/** Rank of every token, keyed by its bytes as one character each: slicing such
+ *  a string is far cheaper than js-tiktoken's own "byte,byte,…" keys. */
+let ranks: Map<string, number> | null = null;
+function ranksOf(enc: Tiktoken): Map<string, number> {
+  if (ranks) return ranks;
+  ranks = new Map();
+  // Held by the encoder, left out of its types.
+  for (const [rank, bytes] of (enc as unknown as { textMap: Map<number, Uint8Array> }).textMap) {
+    ranks.set(String.fromCharCode(...bytes), rank);
+  }
+  return ranks;
+}
+
+/**
+ * How many tokens one regex piece becomes: the same merges js-tiktoken makes
+ * (lowest rank first, leftmost on a tie), without its cost. Its loop looks up
+ * every adjacent pair again after each merge, so a piece's work grows with the
+ * square of its length. A run of Chinese is one long piece: 8 seconds of CPU
+ * per million characters against 0.3 for English, and one long story froze a
+ * server for a minute (2026-12-19). A merge only changes its two neighbours.
+ */
+function pieceTokenCount(piece: string, ranks: Map<string, number>): number {
+  let n = piece.length;
+  if (n <= 1 || ranks.has(piece)) return Math.min(n, 1);
+  // starts[i] is where part i begins; pairs[i] is the rank of parts i and i+1 joined.
+  const starts: number[] = [], pairs: number[] = [];
+  for (let i = 0; i <= n; i++) starts.push(i);
+  const rankAt = (i: number): number =>
+    i + 2 < starts.length ? ranks.get(piece.slice(starts[i]!, starts[i + 2]!)) ?? Infinity : Infinity;
+  for (let i = 0; i < n; i++) pairs.push(rankAt(i));
+  for (;;) {
+    let best = Infinity, at = -1;
+    for (let i = 0; i < n - 1; i++) if (pairs[i]! < best) { best = pairs[i]!; at = i; }
+    if (at < 0) return n;
+    starts.splice(at + 1, 1);
+    pairs.splice(at + 1, 1);
+    n--;
+    pairs[at] = rankAt(at);
+    if (at > 0) pairs[at - 1] = rankAt(at - 1);
+  }
+}
+
+/** The names cl100k reserves. */
+const SPECIAL_TOKEN = /<\|(?:endoftext|fim_prefix|fim_middle|fim_suffix|endofprompt)\|>/;
+
+/** Pieces above MAX_BPE_PIECE_BYTES (a 20 KB divider, base64) are counted by
+ * their UTF-8 byte upper bound: BPE cannot produce more tokens than input
+ * bytes. These are tokenizer boundaries, so no merge crosses from a counted
+ * run into a suffix. This affects budget estimates only; it never modifies
+ * the prompt text. */
 function boundedTokenCount(text: string, enc: Tiktoken): number {
-  if (!preTokenPattern || text.length <= MAX_BPE_PIECE_BYTES / 4) {
-    return enc.encode(text).length;
-  }
-  let cursor = 0, tokens = 0;
+  // js-tiktoken refuses text that spells out a special token, and the caller falls back to the heuristic.
+  // Never hand it the text to find that out: its own merge loop has no bound on long pieces.
+  if (!preTokenPattern || SPECIAL_TOKEN.test(text)) throw new Error("not countable with cl100k");
+  const byBytes = ranksOf(enc), encodeUtf8 = (utf8 ??= new TextEncoder());
+  let tokens = 0;
   for (const match of text.matchAll(new RegExp(preTokenPattern, "ug"))) {
-    const piece = match[0];
-    // A Unicode scalar occupies at most four UTF-8 bytes.
-    if (piece.length <= MAX_BPE_PIECE_BYTES / 4) continue;
-    const bytes = (utf8 ??= new TextEncoder()).encode(piece).length;
-    if (bytes <= MAX_BPE_PIECE_BYTES) continue;
-    if (match.index > cursor) tokens += enc.encode(text.slice(cursor, match.index)).length;
-    tokens += bytes;
-    cursor = match.index + piece.length;
+    const bytes = encodeUtf8.encode(match[0]);
+    tokens += bytes.length > MAX_BPE_PIECE_BYTES ? bytes.length : pieceTokenCount(String.fromCharCode(...bytes), byBytes);
   }
-  return tokens + enc.encode(text.slice(cursor)).length;
+  return tokens;
 }
 
 /**

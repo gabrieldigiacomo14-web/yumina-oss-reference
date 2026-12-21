@@ -71,8 +71,10 @@ import { SceneImagesSection } from "./sections/scene-images";
 import { BackgroundsSection } from "./sections/backgrounds";
 import { AssetsSection } from "./sections/assets";
 import { OverviewSection } from "./sections/overview";
+import { OverviewInPrimaryNote } from "./sections/overview-in-primary";
 import type { CoverSettingsTarget } from "./lib/cover-settings-target";
-import { BundlesSection, CreditIndicator, GenerationEditorSection, WorldPublishModal } from "@/edition/slots";
+import { BundlesSection, ClubPlayAsPicker, CreditIndicator, GenerationEditorSection, WorldPublishModal } from "@/edition/slots";
+import { setPlaytestTier, usePlaytestTier } from "@/features/studio/lib/playtest-tier";
 import { useEdition } from "@/edition/edition";
 import { ExportCardMenu } from "./export-card-menu";
 import { DockWorkspace, type DockTool } from "@/features/studio/dock-tools";
@@ -224,6 +226,7 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
   const navigateToStory = useStoryNavigation();
   const worldDraft = useEditorStore(s => s.worldDraft);
   const serverWorldId = useEditorStore(s => s.serverWorldId);
+  const playTier = usePlaytestTier(serverWorldId);
   const saving = useEditorStore(s => s.saving);
   // On a card someone shared with them: publishing needs the creator's leave,
   // and taking a copy of the card stays the creator's call.
@@ -331,21 +334,16 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
   const isNonPrimaryVariant = !!currentVariant && currentVariant.isPrimaryVariant === false;
   // Publish / submit-for-review is available for ANY owned variant (incl. 副) so a
   // draft variant can go through first-publish review. Decoupled from primary —
-  // only the Overview section stays 主-only (see visibleSections).
+  // only the Overview page stays 主-only (a 副 sees OverviewInPrimaryNote).
   const canPublishHere = !readOnlyInspect && canPublishCard;
 
-  // 副 hide Overview (the outward, hub-facing metadata) — but keep every other
-  // section + the publish/submit path. Editions without platform image
-  // generation (the open-source build) drop the "AI generation" section too;
-  // its group disappears with it (see visibleGroups).
+  // A 副 keeps the Overview entry, but the page only points to the 主 that owns
+  // it (OverviewInPrimaryNote): hiding it read as the page having vanished.
+  // Editions without platform image generation (the open-source build) drop
+  // the "AI generation" section; its group disappears with it (see visibleGroups).
   const visibleSections = useMemo(
-    () =>
-      SECTION_KEYS.filter(
-        (s) =>
-          (s.id !== "overview" || !isNonPrimaryVariant)
-          && (s.id !== "generation" || features.imageGeneration),
-      ),
-    [isNonPrimaryVariant, features.imageGeneration],
+    () => SECTION_KEYS.filter((s) => s.id !== "generation" || features.imageGeneration),
+    [features.imageGeneration],
   );
 
   // Group → visible sections (drops empty groups for non-primary variants)
@@ -399,7 +397,9 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
     (activeSection in SECTION_COMPONENTS && visibleSections.some((s) => s.id === activeSection))
       ? activeSection
       : "entries";
-  const ActiveComponent = SECTION_COMPONENTS[safeSection];
+  const ActiveComponent = safeSection === "overview" && isNonPrimaryVariant
+    ? OverviewInPrimaryNote
+    : SECTION_COMPONENTS[safeSection];
 
   const ensureServerWorldId = async (): Promise<string | null> => {
     let id = serverWorldId;
@@ -1034,6 +1034,11 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
                     <Play className="h-3 w-3 fill-current" />
                     {t("studio.play")}
                   </button>
+                )}
+                {/* As in the canvas bar: play the card as a non-member or one tier's member (club cards only). */}
+                {!guestMode && serverWorldId && (
+                  <ClubPlayAsPicker worldId={serverWorldId} value={playTier} compact
+                    onChange={(next) => { setPlaytestTier(serverWorldId, next); setToolOpen(o => ({ ...o, playtest: true })); }} />
                 )}
                 {/* Publish + review state in one control: green "Publish update"
                     when live & clean; otherwise the button itself shows the

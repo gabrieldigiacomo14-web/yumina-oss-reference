@@ -10,11 +10,12 @@ export type CostTier = "budget" | "standard" | "premium" | "ultra";
 export type ModelScope = "play" | "studio" | "both";
 
 /** Previously selectable official models with no working provider. BYOK is independent. */
-export const RETIRED_PLAY_MODEL_IDS = new Set(["nousresearch/hermes-4-70b", "mistralai/mistral-large-2512", "anthropic/claude-3-haiku", "nousresearch/hermes-3-llama-3.1-405b", "sao10k/l3.3-euryale-70b", "moonshotai/kimi-k2.5"]);
+export const RETIRED_PLAY_MODEL_IDS = new Set(["nousresearch/hermes-4-70b", "mistralai/mistral-large-2512", "anthropic/claude-3-haiku", "nousresearch/hermes-3-llama-3.1-405b", "sao10k/l3.3-euryale-70b", "moonshotai/kimi-k2.5", "tencent/hy3", "meituan/longcat-2.0", "moonshotai/kimi-k2-0905"]);
 // Gemini 2.5 and MiMo V2.5 left the list on 2026-10-18 through DEPRECATED_MODEL_REDIRECTS
 // (server lib/llm/model-redirects.ts), which moves saved selections to their successors.
 // Hermes 3 405B and Euryale L3.3 70B left OpenRouter in November 2026 the same way, and
-// Kimi K2.5 when OpenRouter shut it down on 2026-11-18.
+// Kimi K2.5 when OpenRouter shut it down on 2026-11-18. Hunyuan 3, LongCat 2.0 and Kimi K2
+// (0905) had no provider left on OpenRouter by 2026-12-14.
 
 export interface TimeBasedAvgCostMushies {
   peak: number;
@@ -66,18 +67,15 @@ export const YUMINA_MODELS: YuminaModel[] = [
   {"id":"google/gemini-3.1-flash-lite","descKey":"aiProvider.models.gemini31FlashLite","name":"Gemini 3.1 Flash Lite","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":7.7,"inputPrice":0.25,"outputPrice":1.5,"contextWindow":1048576,"recommendationRank":59},
   {"id":"google/gemini-3.5-flash","descKey":"aiProvider.models.gemini35Flash","name":"Gemini 3.5 Flash","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":45.9,"inputPrice":1.5,"outputPrice":9,"contextWindow":1048576,"recommendationRank":60},
   {"id":"z-ai/glm-5.3-flash","descKey":"aiProvider.models.glm53Flash","name":"GLM 5.3 Flash","scope":"play","tier":"budget","minPlan":"free","avgCostMushies":1,"inputPrice":0.0335,"outputPrice":0.083,"contextWindow":1310720,"recommendationRank":62},
-  {"id":"tencent/hy3","descKey":"aiProvider.models.tencentHy3","name":"Hunyuan 3","scope":"play","tier":"budget","minPlan":"free","avgCostMushies":3.9,"avgCostMushiesByPeriod":{"peak":3.9,"offPeak":2.4},"inputPrice":0.132,"outputPrice":0.528,"contextWindow":262144,"recommendationRank":63},
   {"id":"tencent/hy4","descKey":"aiProvider.models.tencentHy4","name":"Hunyuan 4","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":11.7,"inputPrice":0.417,"outputPrice":1.2505,"contextWindow":1048576,"addedAt":"2026-11-12","recommendationRank":84},
   {"id":"tencent/hy4-flash","descKey":"aiProvider.models.tencentHy4Flash","name":"Hunyuan 4 Flash","scope":"play","tier":"budget","minPlan":"free","avgCostMushies":2,"inputPrice":0.07,"outputPrice":0.281,"contextWindow":1048576,"addedAt":"2026-11-16","recommendationRank":86},
-  {"id":"thinkingmachines/inkling-2-small","descKey":"aiProvider.models.inkling2Small","name":"Inkling 2 Small","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":8.5,"inputPrice":0.3,"outputPrice":1,"contextWindow":1048576,"addedAt":"2026-11-14","recommendationRank":85},
-  {"id":"meituan/longcat-2.0","descKey":"aiProvider.models.longcat2","name":"LongCat 2.0","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":8.7,"inputPrice":0.3,"outputPrice":1.2,"contextWindow":1048756,"recommendationRank":64},
+  {"id":"thinkingmachines/inkling-2-small","descKey":"aiProvider.models.inkling2Small","name":"Inkling 2 Small","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":4.3,"inputPrice":0.15,"outputPrice":0.5,"contextWindow":1048576,"addedAt":"2026-11-14","recommendationRank":85},
   {"id":"google/gemini-3.5-flash-lite","descKey":"aiProvider.models.gemini35FlashLite","name":"Gemini 3.5 Flash Lite","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":9.8,"inputPrice":0.3,"outputPrice":2.5,"contextWindow":1048576,"recommendationRank":65},
   {"id":"stepfun/step-3.7-flash","descKey":"aiProvider.models.step37Flash","name":"Step 3.7 Flash","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":6.1,"inputPrice":0.2,"outputPrice":1.15,"contextWindow":262144,"recommendationRank":66},
   {"id":"thinkingmachines/inkling-small","descKey":"aiProvider.models.inklingSmall","name":"Inkling Small","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":12.6,"inputPrice":0.45,"outputPrice":1.2,"contextWindow":1048576,"recommendationRank":68},
   {"id":"google/gemini-3.7-flash","descKey":"aiProvider.models.gemini37Flash","name":"Gemini 3.7 Flash","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":22.4,"inputPrice":0.75,"outputPrice":3.75,"contextWindow":1048576,"recommendationRank":69},
   {"id":"openai/gpt-5.4-mini","descKey":"aiProvider.models.gpt54Mini","name":"GPT-5.4 Mini","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":23,"inputPrice":0.75,"outputPrice":4.5,"contextWindow":400000,"recommendationRank":70},
   {"id":"google/gemini-3.8-flash","descKey":"aiProvider.models.gemini38Flash","name":"Gemini 3.8 Flash","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":22.4,"inputPrice":0.75,"outputPrice":3.75,"contextWindow":1048576,"recommendationRank":71},
-  {"id":"moonshotai/kimi-k2-0905","descKey":"aiProvider.models.kimiK2","name":"Kimi K2","scope":"both","tier":"standard","minPlan":"free","avgCostMushies":17.5,"inputPrice":0.6,"outputPrice":2.5,"contextWindow":262144,"recommendationRank":72},
   {"id":"z-ai/glm-4.6","descKey":"aiProvider.models.glm46","name":"GLM 4.6","scope":"both","tier":"standard","minPlan":"free","avgCostMushies":14.5,"inputPrice":0.5,"outputPrice":2,"contextWindow":204800,"recommendationRank":73},
   {"id":"deepseek/deepseek-v4-pro","descKey":"aiProvider.models.deepseekV4Pro","name":"DeepSeek V4 Pro","scope":"both","tier":"standard","minPlan":"free","avgCostMushies":17.4,"inputPrice":0.635274,"outputPrice":1.270548,"contextWindow":1048576,"recommendationRank":74},
   {"id":"google/gemini-3-flash-preview","descKey":"aiProvider.models.gemini3Flash","name":"Gemini 3 Flash","scope":"both","tier":"standard","minPlan":"free","avgCostMushies":15.3,"inputPrice":0.5,"outputPrice":3,"contextWindow":1048576,"recommendationRank":75},
@@ -118,6 +116,7 @@ export const YUMINA_MODELS: YuminaModel[] = [
   {"id":"openai/gpt-4.1","descKey":"aiProvider.models.openai_gpt_4_1","name":"GPT-4.1","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":57.9,"inputPrice":2,"outputPrice":8,"contextWindow":1047576,"addedAt":"2026-09-19","recommendationRank":-11},
   {"id":"anthropic/claude-opus-4.5","descKey":"aiProvider.models.anthropic_claude_opus_4_5","name":"Claude Opus 4.5","scope":"play","tier":"ultra","minPlan":"plus","avgCostMushies":148.8,"inputPrice":5,"outputPrice":25,"contextWindow":200000,"addedAt":"2026-09-19","recommendationRank":166},
   {"id":"google/gemini-4-argon","descKey":"aiProvider.models.google_gemini_4_argon","name":"Gemini 4 Argon","scope":"both","tier":"premium","minPlan":"go","avgCostMushies":119.1,"inputPrice":4,"outputPrice":20,"contextWindow":1048576,"addedAt":"2026-10-13","recommendationRank":79},
+  {"id":"meta/muse-wonder","descKey":"aiProvider.models.meta_muse_wonder","name":"Muse Wonder","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":119.1,"inputPrice":4,"outputPrice":20,"contextWindow":1048576,"addedAt":"2026-12-14","recommendationRank":118},
   {"id":"google/gemini-4-carbon","descKey":"aiProvider.models.google_gemini_4_carbon","name":"Gemini 4 Carbon","scope":"both","tier":"premium","minPlan":"go","avgCostMushies":119.1,"inputPrice":4,"outputPrice":20,"contextWindow":1048576,"addedAt":"2026-11-10","recommendationRank":80},
   {"id":"anthropic/claude-sonnet-5.5","descKey":"aiProvider.models.anthropic_claude_sonnet_5_5","name":"Claude Sonnet 5.5","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1000000,"addedAt":"2026-10-13","recommendationRank":81},
   {"id":"openai/gpt-6.1-sol","descKey":"aiProvider.models.openai_gpt_6_1_sol","name":"GPT-6.1 Sol","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1050000,"addedAt":"2026-10-13","recommendationRank":87},
@@ -140,9 +139,11 @@ export const YUMINA_MODELS: YuminaModel[] = [
   {"id":"openai/gpt-6.1-terra","descKey":"aiProvider.models.openai_gpt_6_1_terra","name":"GPT-6.1 Terra","scope":"both","tier":"premium","minPlan":"go","avgCostMushies":29.8,"inputPrice":1,"outputPrice":5,"contextWindow":1050000,"addedAt":"2026-11-09","recommendationRank":-6},
   {"id":"openai/gpt-6.2-sol","descKey":"aiProvider.models.openai_gpt_6_2_sol","name":"GPT-6.2 Sol","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1050000,"addedAt":"2026-11-18","recommendationRank":87},
   {"id":"openai/gpt-6.2-astra","descKey":"aiProvider.models.openai_gpt_6_2_astra","name":"GPT-6.2 Astra","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":238.1,"inputPrice":8,"outputPrice":40,"contextWindow":1050000,"addedAt":"2026-11-18","recommendationRank":116},
+  {"id":"openai/gpt-6.3-astra","descKey":"aiProvider.models.openai_gpt_6_3_astra","name":"GPT-6.3 Astra","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":238.1,"inputPrice":8,"outputPrice":40,"contextWindow":1050000,"addedAt":"2026-12-14","recommendationRank":117},
   {"id":"google/gemini-4-neon","descKey":"aiProvider.models.google_gemini_4_neon","name":"Gemini 4 Neon","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":89.3,"inputPrice":3,"outputPrice":15,"contextWindow":1048576,"addedAt":"2026-11-20","recommendationRank":80},
   {"id":"z-ai/glm-5.4","descKey":"aiProvider.models.z_ai_glm_5_4","name":"GLM 5.4","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":39.5,"inputPrice":1.4,"outputPrice":4.4,"contextWindow":1048576,"addedAt":"2026-12-07","recommendationRank":6},
   {"id":"qwen/qwen4-35b-a3b","descKey":"aiProvider.models.qwen_qwen4_35b_a3b","name":"Qwen4 35B","scope":"play","tier":"budget","minPlan":"free","avgCostMushies":1.8,"inputPrice":0.06,"outputPrice":0.36,"contextWindow":1048576,"addedAt":"2026-12-07","recommendationRank":10},
+  {"id":"meta/muse-ember-1.1","descKey":"aiProvider.models.meta_muse_ember_1_1","name":"Muse Ember 1.1","scope":"play","tier":"budget","minPlan":"free","avgCostMushies":2.1,"inputPrice":0.07,"outputPrice":0.35,"contextWindow":1048576,"addedAt":"2026-12-18","recommendationRank":7},
   {"id":"aion-labs/aion-3.5","descKey":"aiProvider.models.aion_labs_aion_3_5","name":"Aion 3.5","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":81.8,"inputPrice":3,"outputPrice":6,"contextWindow":262144,"addedAt":"2026-11-09","recommendationRank":-8},
   {"id":"minimax/minimax-m3.1-flash","descKey":"aiProvider.models.minimax_minimax_m3_1_flash","name":"MiniMax M3.1 Flash","scope":"both","tier":"budget","minPlan":"free","avgCostMushies":4.3,"inputPrice":0.15,"outputPrice":0.6,"contextWindow":1048576,"addedAt":"2026-11-09","recommendationRank":85},
   {"id":"nousresearch/hermes-4-405b","descKey":"aiProvider.models.nousresearch_hermes_4_405b","name":"Hermes 4 405B","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":28.1,"inputPrice":1,"outputPrice":3,"contextWindow":131072,"addedAt":"2026-11-09","recommendationRank":11},
@@ -199,9 +200,15 @@ export const MAX_PINNED_MODELS = 8;
  *  MiniMax M3 ($4.87 / 25% / 86%) left for DeepSeek V4.1 Flash 1017 ($1.53 / 12% /
  *  34%, first word under 2 s) and MiMo V2.6 Pro ($7.10 / 10% / 84%, first word
  *  ~2 s, no thinking by default), the two cheap models the largest roleplay app on
- *  OpenRouter runs most of its traffic on. */
+ *  OpenRouter runs most of its traffic on.
+ *
+ *  2026-12-18: Muse Ember 1.1 takes DeepSeek V4.1 Flash 1017's place. Same harness as
+ *  12/06 (8 production cards x 30 turns, Sonnet 5.5 judge, both orders): against 1017
+ *  1 won, 1 lost, 30 tied; in 240 turns 0 refusals and 0 character breaks (1017: 17 and
+ *  1), first word 1.1 s (2.8 s), $0.063 per 100 turns actually billed ($0.092). 1017
+ *  stays in the full list. */
 export const DEFAULT_PINNED_MODELS = [
-  "deepseek/deepseek-v4.1-flash-1017",
+  "meta/muse-ember-1.1",
   "z-ai/glm-5.3-flash",
   "google/gemini-3.1-flash-lite",
   "xiaomi/mimo-v2.6-pro",
@@ -227,10 +234,14 @@ export const DEFAULT_PINNED_MODELS = [
  *  turns regenerated) and Gemini 3.1 Flash Lite (16%, and the fewest own
  *  directives of the pool). MiMo V2.6 Pro (first word ~2 s, 84% own directives,
  *  10% regenerated) and DeepSeek V4.1 Flash 1017 (first word under 2 s, $1.53 per
- *  1,000 turns) take their weight. */
+ *  1,000 turns) take their weight.
+ *
+ *  2026-12-18: Muse Ember 1.1 takes 1017's weight (blind test above DEFAULT_PINNED_MODELS):
+ *  free-tier, first word 1.1 s, and it plays at minimal thinking (openrouter.ts
+ *  DEFAULT_REASONING_EFFORT), so a 900-token budget still gets prose. */
 export const DEFAULT_POOL: Array<{ modelId: string; weight: number }> = [
   { modelId: "xiaomi/mimo-v2.6-pro", weight: 30 },
-  { modelId: "deepseek/deepseek-v4.1-flash-1017", weight: 30 },
+  { modelId: "meta/muse-ember-1.1", weight: 30 },
   { modelId: "google/gemini-3-flash-preview", weight: 25 },
   { modelId: "google/gemini-3.5-flash-lite", weight: 15 },
 ];
@@ -241,6 +252,7 @@ export const DEFAULT_POOL: Array<{ modelId: string; weight: number }> = [
  *  stores/config.ts moves it to today's default. Append the outgoing default
  *  here whenever DEFAULT_PINNED_MODELS or DEFAULT_POOL changes. */
 export const SHIPPED_DEFAULT_PINNED_MODELS: ReadonlyArray<readonly string[]> = [
+  ["deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash", "google/gemini-3.1-flash-lite", "xiaomi/mimo-v2.6-pro", "google/gemini-3-flash-preview", "anthropic/claude-sonnet-4.6"],
   ["z-ai/glm-5.3-flash", "tencent/hy3", "google/gemini-3.1-flash-lite", "google/gemini-3-flash-preview", "minimax/minimax-m3", "anthropic/claude-sonnet-4.6"],
   ["google/gemini-3.1-flash-lite-preview", "google/gemini-3-flash-preview", "anthropic/claude-sonnet-4.6", "deepseek/deepseek-v4-flash"],
   ["google/gemini-3.1-flash-lite", "google/gemini-3-flash-preview", "anthropic/claude-sonnet-4.6", "deepseek/deepseek-v4-flash"],
@@ -248,6 +260,12 @@ export const SHIPPED_DEFAULT_PINNED_MODELS: ReadonlyArray<readonly string[]> = [
   ["google/gemini-3-flash-preview", "anthropic/claude-sonnet-4.6", "deepseek/deepseek-v4-flash"],
 ];
 export const SHIPPED_DEFAULT_POOLS: ReadonlyArray<ReadonlyArray<{ modelId: string; weight: number }>> = [
+  [
+    { modelId: "xiaomi/mimo-v2.6-pro", weight: 30 },
+    { modelId: "deepseek/deepseek-v4.1-flash-1017", weight: 30 },
+    { modelId: "google/gemini-3-flash-preview", weight: 25 },
+    { modelId: "google/gemini-3.5-flash-lite", weight: 15 },
+  ],
   [
     { modelId: "google/gemini-3-flash-preview", weight: 35 },
     { modelId: "google/gemini-3.5-flash-lite", weight: 25 },
@@ -269,7 +287,10 @@ export const SHIPPED_DEFAULT_POOLS: ReadonlyArray<ReadonlyArray<{ modelId: strin
 
 export const DEFAULT_MIX_MODE = false;
 
-export const STUDIO_RECOMMENDED_MODEL = "anthropic/claude-sonnet-5";
+/** Paid plans' Studio default. Sonnet 5.5 since 2026-12-14 (Sonnet 5 before): same token price, half the cache-read
+ *  price, and on the same Studio tasks it took fewer steps and wrote half the output, about 60% less a task,
+ *  with work a blind review ranked better on 4 of 5 tasks. */
+export const STUDIO_RECOMMENDED_MODEL = "anthropic/claude-sonnet-5.5";
 
 /** Where a creator on the free plan starts in Studio until they pick a model.
  *  On Sonnet 5 the 700 sign-up credits cover about two runs (median 345 a run),
@@ -278,6 +299,10 @@ export const STUDIO_RECOMMENDED_MODEL = "anthropic/claude-sonnet-5";
  *  and complaint rate on text and logic work, so the first card gets built.
  *  Paid plans keep the recommended model. */
 export const STUDIO_FREE_DEFAULT_MODEL = "deepseek/deepseek-v4-pro";
+
+/** The models Studio's picker shows under 推荐, in order: the cheap one that does
+ *  text and logic as well (above), then the stronger one for interface code. */
+export const STUDIO_RECOMMENDED_MODELS = [STUDIO_FREE_DEFAULT_MODEL, STUDIO_RECOMMENDED_MODEL] as const;
 
 /** The workbench assistant's chat models (工坊「说出你想要的」): the free default, then one current model per family that
  *  a creator can pick and pay for per reply. Update here when a family gets a newer model; an id that leaves

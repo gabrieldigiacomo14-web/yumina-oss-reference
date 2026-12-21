@@ -69,7 +69,7 @@ import { SupportBadge, WorldTestersDialog } from "@/edition/slots";
 import { WorldReviewsSection, WorldPlaythroughsSection, LiveSeaBadge } from "@/edition/slots";
 import { FriendRoomsBar, MultiplayerStat, useCardMultiplayer } from "@/features/story-room/card-entry";
 import { GalleryStrip } from "@/components/world-gallery";
-import { galleryImageList, withWorldDetail } from "@/lib/world-detail-info";
+import { galleryMediaList, withWorldDetail } from "@/lib/world-detail-info";
 import { WorldDetailFacts } from "./world-detail-facts";
 import { LibraryDetailActivityCard } from "./library-detail-activity-card";
 import { WorldUpdateHistory } from "./world-update-history";
@@ -201,10 +201,12 @@ export function LibraryDetailPanelDesktop({
   // (no gallery; a not-yet-loaded card has only what /api/library carries), so
   // the preview response the stats hook already reads fills what is missing.
   const shown = withWorldDetail(selectedItem, detail);
-  const galleryImages = galleryImageList(shown.galleryImages);
+  // The card's video (only the preview response carries it) first, then its pictures.
+  const galleryImages = galleryMediaList(detail?.galleryVideos, shown.galleryImages);
   const galleryLabels = {
     open: t("detail.openGallery", { count: galleryImages.length }),
     imageAlt: (index: number, total: number) => t("detail.galleryImageAlt", { index, total }),
+    videoAlt: (index: number, total: number) => t("detail.galleryVideoAlt", { index, total }),
     previous: tCommon("imageViewer.prevImage"),
     next: tCommon("imageViewer.nextImage"),
     close: tCommon("imageViewer.close"),
@@ -467,7 +469,7 @@ export function LibraryDetailPanelDesktop({
                 worldName={selectedItem.name}
                 currentUserId={userId}
                 size="sm"
-                className="hidden md:inline-flex"
+                className="hidden bg-black/55 backdrop-blur-sm hover:bg-black/70 data-[support=tip]:text-white/85 md:inline-flex"
               />
               )}
             </div>
@@ -748,7 +750,7 @@ export function LibraryDetailPanelDesktop({
                       {shown.announcement}
                     </p>
                     <span className="mt-3 block text-xs font-medium text-muted-foreground/60">
-                      {t("detail.created")} {new Date(selectedItem.createdAt).toLocaleDateString()}
+                      {t(selectedItem.publishedAt ? "detail.published" : "detail.created")} {new Date(selectedItem.publishedAt ?? selectedItem.createdAt).toLocaleDateString()}
                     </span>
                   </div>
                 )}

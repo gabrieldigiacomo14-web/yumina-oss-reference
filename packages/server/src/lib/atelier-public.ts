@@ -251,7 +251,7 @@ export function atelierFaq(): Faq[] {
     },
     {
       q: "Which AI models does the Atelier use?",
-      a: `For pictures: ${list(images.slice(0, 6).map((f) => f.name))}, ${images.length} model families in all. For video: ${list(videos.slice(0, 5).map((f) => f.name))}, ${videos.length} families in all. For 3D, ${MODEL_3D_CHOICES.length} generators, with Hunyuan 3D as the default.`,
+      a: `For pictures: ${list(images.slice(0, 6).map((f) => f.name))}, ${images.length} model families in all. For video: ${list(videos.slice(0, 5).map((f) => f.name))}, ${videos.length} families in all. For 3D, ${MODEL_3D_CHOICES.length} generators, with Tripo as the default.`,
     },
     {
       q: "How much does it cost?",

@@ -9,6 +9,7 @@ import { useUiStore } from "@/stores/ui";
 import { useWorldsStore } from "@/stores/worlds";
 import { useUserProfileStore } from "@/stores/user-profile";
 import { useCreditStore } from "@/edition/slots.state";
+import { ChristmasNavItem } from "@/edition/slots";
 import { useEdition, useIsLocalEdition } from "@/edition/edition";
 import { HOSTED_ROUTES } from "@/edition/routes";
 import { MushroomIcon } from "@/lib/plan-theme";
@@ -332,6 +333,7 @@ export function Sidebar() {
               );
             })}
 
+            <ChristmasNavItem />
 
             {isAdmin && features.admin && (
               <SidebarNavItem

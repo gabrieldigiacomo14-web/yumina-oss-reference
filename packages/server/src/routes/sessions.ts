@@ -4,7 +4,7 @@ import { isActiveWorldTester, testerPlayGateSql, worldPlayAccessSql } from "../l
 import { refreshSessionGreeting } from "../lib/refresh-session-greeting.js";
 import { PLAYTIME_LIVE_MS, playtimeCounts, playtimeDecision } from "../lib/playtime-policy.js";
 import { appendPendingContext } from "../lib/pending-context.js";
-import { loadMessagePage } from "../lib/message-page.js";
+import { forRoomMember, loadMessagePage } from "../lib/message-page.js";
 import { discoveryIdentity, prepareDiscoveryOutcome, recordDiscoveryOutcome } from "../lib/discovery-outcomes.js";
 import { deleteSessionsKeepingUsage } from "../lib/delete-sessions.js";
 import { listTrash, purgeExpiredTrash, restoreTrash } from "../lib/session-trash.js";
@@ -13,8 +13,8 @@ import { PLAY_ENGAGEMENT_LUA } from "../lib/play-engagement.js";
 import { redis } from "../lib/redis.js";
 import { captureServerError } from "../lib/posthog.js";
 import { Hono } from "hono";
-import { stampCompiledLater } from "../lib/card-code/stamp.js";
-import { CARD_CODE_HEADER, compileKeptUiFor, keepKeptUiStamped, playerSchema, withoutMinifiedStamp } from "../lib/card-code/source.js";
+import { moveCodeToCdnLater, stampCompiledLater } from "../lib/card-code/stamp.js";
+import { CARD_CODE_HEADER, CARD_CODE_REF_HEADER, compileKeptUiFor, keepKeptUiStamped, playerSchema, withoutMinifiedStamp } from "../lib/card-code/source.js";
 import { eq, and, ne, gt, desc, asc, sql, count, inArray, isNotNull } from "drizzle-orm";
 import { db, readOwn, flagWrite } from "../db/index.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -37,16 +37,16 @@ import { applyPersonaMetadata, applyPersonaMetadataToState, personaIdentityRecei
 import { resolvePersonaForWorld, resolvePersonaForSession, setSessionPersona, setSessionPersonaLock } from "../lib/resolve-persona.js";
 import { getPendingEdit, resolveSessionWorldSchema } from "../lib/pending-edit.js";
 import { draftAccessEnded, viewerCanEditSql, viewerSeesWorkingCopy, workingCopyViewerId } from "../lib/working-copy.js";
-import { loadSessionWorldDef } from "../lib/world-def-cache.js";
+import { loadSessionWorldDef, lockedAiCall } from "../lib/world-def-cache.js";
 import { SESSION_NOT_FOUND, SessionBusyError, withSessionRowLock } from "../lib/session-lock.js";
 import { enqueueLifetimePlaytime } from "../lib/lifetime-playtime-sql.js";
 import type { GameState, WorldDefinition, WorldEntry } from "@yumina/engine";
 import { GameStateManager, PromptBuilder, migrateWorldDefinition, ReactionEvaluator, runReactionChain, buildActionFiredEvent, preserveSetupScopedVariables, renewSocialEpoch, routeGuestWrite } from "@yumina/engine";
 import { mergeGameStatePatch, normalizeGameState, withPlayerValues } from "../lib/game-state.js";
 import { activeStateChanges, rewindState } from "../lib/snapshot.js";
-import { runQuietTick } from "../lib/quiet-station.js";
+import { runQuietTick, type QuietTickResult } from "../lib/quiet-station.js";
 import { runGroupReply } from "../lib/group-reply.js";
-import { runAiCall } from "../lib/ai-call.js";
+import { addSessionMemoryLine, runAiCall, type AiCallResult } from "../lib/ai-call.js";
 import { loadPlayerValues, playerValuesForRewind, savePlayerValues } from "../lib/player-state.js";
 import { normalizeLiveScene } from "../lib/live-scene.js";
 import { hasStorySummary } from "../lib/session-compaction.js";
@@ -61,6 +61,9 @@ import { addPlaySecondsSql, playCounts, playCountsForLevel, playIsActive } from 
 import { addCountedPlay } from "../lib/world-play-days.js";
 import { IS_LOCAL_EDITION } from "../lib/env.js";
 import { redactSchemaFor } from "../lib/sealed-entries.js";
+import { assetUrlsFor, cardClubFor, clubBlankSchema, clubFilterDef, clubLockView, sessionClubLocks, sessionPlayAs } from "../lib/member-parts-gate.js";
+import { openClubOfWorld, validPlayAs } from "../lib/club-parts.js";
+import { withoutClubLocked } from "../lib/member-parts.js";
 import { loadSaveSubtitles, searchSaves } from "../lib/save-picker.js";
 
 const sessionRoutes = new Hono<AppEnv>();
@@ -70,7 +73,7 @@ sessionRoutes.use("/*", authMiddleware);
 // Custom-card actions and auxiliary generation also continue a play session.
 // Check the live audience before their service-specific handlers load content.
 // Editor collaborators are the card's team and pass, like its creator.
-const followerGatedActions = new Set(["state", "context", "execute-action", "quiet-tick", "player-state", "life", "ai-call", "group-reply", "extract-memories"]);
+const followerGatedActions = new Set(["state", "context", "execute-action", "quiet-tick", "player-state", "life", "ai-call", "memory", "group-reply", "extract-memories"]);
 sessionRoutes.use("/:id/*", async (c, next) => {
   const action = c.req.path.split("/").at(-1);
   const nestedLifeAction = /\/life\//.test(c.req.path);
@@ -104,9 +107,16 @@ sessionRoutes.post("/:id/studio-test-starts", async (c) => {
   }
 });
 sessionRoutes.post("/studio-test-starts/:checkpointId/run", async (c) => {
-  const body = await c.req.json<{ worldId: string }>();
+  const body = await c.req.json<{ worldId: string; clubPlayAs?: unknown }>();
   try {
-    return c.json({ data: await runTestStart(c.get("user").id, body.worldId, c.req.param("checkpointId")) }, 201);
+    const data = await runTestStart(c.get("user").id, body.worldId, c.req.param("checkpointId"));
+    // runTestStart only runs the card's own team's starts: played at a club tier like POST / does
+    if (body.clubPlayAs !== undefined && body.clubPlayAs !== null) {
+      const [row] = await db.select({ creatorId: worlds.creatorId }).from(worlds).where(eq(worlds.id, body.worldId)).limit(1);
+      const playAs = await validPlayAs(row?.creatorId ?? null, body.clubPlayAs);
+      if (playAs) await db.execute(sql`UPDATE play_sessions SET club_play_as = ${playAs} WHERE id = ${data.id}`);
+    }
+    return c.json({ data }, 201);
   } catch (error) {
     if (error instanceof TestStartError) return c.json({ error: error.message }, error.status);
     throw error;
@@ -140,7 +150,7 @@ async function touchLibraryLastPlayed(userId: string, worldId: string, playedAt:
 // POST /api/sessions — create session
 sessionRoutes.post("/", async (c) => {
   const currentUser = c.get("user");
-  const body = await c.req.json<{ worldId: string; name?: string; ephemeral?: boolean; adminPreview?: boolean; discoveryAttribution?: unknown }>();
+  const body = await c.req.json<{ worldId: string; name?: string; ephemeral?: boolean; adminPreview?: boolean; discoveryAttribution?: unknown; clubPlayAs?: unknown }>();
 
   if (!body.worldId) {
     return c.json({ error: "worldId is required" }, 400);
@@ -196,6 +206,9 @@ sessionRoutes.post("/", async (c) => {
   if (isAdminPreview) {
     body.ephemeral = true;
   }
+  // The card's team may play it as a club member of one rank, or as a non-member ("none"), to see what that player
+  // gets (Studio's 试玩). Anyone else's ask is ignored; the save keeps it for every later turn (member-parts-gate.ts).
+  const clubPlayAs = isTeam && body.clubPlayAs !== undefined && body.clubPlayAs !== null ? await validPlayAs(world.creatorId, body.clubPlayAs) : null;
 
   // A block in either direction closes the creator's cards to the other
   // party: answer exactly like GET /api/worlds/:id so the card just looks gone.
@@ -249,7 +262,9 @@ sessionRoutes.post("/", async (c) => {
 
   try {
     const rawWorldDef = playSchema;
-    worldDef = migrateWorldDefinition(rawWorldDef);
+    // What the creator keeps for their club stays out for a player below its rank (lib/member-parts.ts): its
+    // openings are no swipes and their starting values never apply, its variables start nowhere.
+    worldDef = await clubFilterDef(migrateWorldDefinition(rawWorldDef), world, currentUser.id, { team: isTeam, playAs: clubPlayAs });
 
     // Load persona in parallel with state initialization (no dependency).
     // New chats start unlocked and follow the current profile persona.
@@ -328,6 +343,8 @@ sessionRoutes.post("/", async (c) => {
         .returning();
 
       if (!createdSession) throw new Error("Session insert returned no row");
+      // Not a model column: every whole-row read of a session would need it (scripts/2026-12-16-club-locked-parts.sql).
+      if (clubPlayAs) await tx.execute(sql`UPDATE play_sessions SET club_play_as = ${clubPlayAs} WHERE id = ${createdSession.id}`);
 
       if (greetings.length > 0) {
         await tx.insert(messages).values({
@@ -619,6 +636,10 @@ sessionRoutes.get("/:id", async (c) => {
   // 2026-08-11 502/524 outage). The client pages older history on demand via
   // GET /sessions/:id/messages?before=…. `messageTotal` below tells it whether
   // earlier pages exist.
+  // `api.club` below needs the club of the card's creator on every load. Read here, beside the reads that follow,
+  // it costs no wait; read after them it was one more round trip for every player (a failed read is left out, and
+  // the standing check then reads it itself).
+  const openClubRead = openClubOfWorld(sessionRows[0]!.worldId).catch(() => undefined);
   const [messagePage, messageTotalRows, worldRows, parentRows, childBranchRows] = await Promise.all([
     loadMessagePage(rd, sessionId, SESSION_MESSAGES_WINDOW),
     rd
@@ -657,7 +678,8 @@ sessionRoutes.get("/:id", async (c) => {
       .orderBy(asc(playSessions.createdAt)),
   ]);
 
-  const sessionMessages = messagePage.messages;
+  // A room member reads the host's story, not the host's notes to the AI or wallet (lib/message-page.ts).
+  const sessionMessages = roomMember ? forRoomMember(messagePage.messages) : messagePage.messages;
   const messageTotal = messageTotalRows[0]?.value ?? sessionMessages.length;
 
   const world = worldRows[0]?.world ?? null;
@@ -716,14 +738,27 @@ sessionRoutes.get("/:id", async (c) => {
   // Migrated once for the state, the asset scan and the opening refresh below (it was run for each; none of
   // them changes the definition, and the migration is deterministic).
   const renderDef = world && renderSchema ? migrateWorldDefinition(renderSchema as unknown as WorldDefinition) : null;
-  const normalizedState = renderDef
-    ? normalizeGameState(renderDef, sessionRows[0]!.state)
+  // What the creator keeps for their club, as this save plays it: the player's standing, or in a story room its
+  // lowest player's (lib/member-parts.ts). The state, the files to preload and the opening come from what is left.
+  // A Studio playtest at a tier (POST above): the creator sees what that player gets, read once for the three uses here.
+  const playAs = isTeam && renderDef ? await sessionPlayAs(sessionId, currentUser.id) : null;
+  const clubView = world && renderDef ? await clubLockView(world, renderDef, currentUser.id, { team: isTeam, sessionId, playAs }) : null;
+  const playDef = renderDef && clubView?.withheld
+    ? withoutClubLocked(renderDef, clubView.locked, clubView.standing, await assetUrlsFor(clubView.locked))
+    : renderDef;
+  const normalizedState = playDef
+    ? normalizeGameState(playDef, sessionRows[0]!.state)
     : (sessionRows[0]!.state as unknown as GameState);
+  // a withheld variable's value waits in the save; it is not sent
+  if (normalizedState?.metadata && "heldValues" in normalizedState.metadata) delete normalizedState.metadata.heldValues;
+  const clubLocks = clubView && renderDef ? sessionClubLocks(clubView, renderDef, sessionRows[0]!.state as Partial<GameState>, world?.creatorId ?? null) : null;
 
   // A card that reaches play without precompiled code gets it stamped in the
   // background, so the next player's browser skips the compile.
   if (world && !isReadOnly && renderSchema === (world.schema as unknown as WorldDefinition)) {
     stampCompiledLater(world);
+    // A big stamp still in the row moves to the CDN (lib/card-code/store.ts).
+    moveCodeToCdnLater(world);
   }
 
   // If read-only, return a tombstone world (just metadata, no full schema).
@@ -747,13 +782,18 @@ sessionRoutes.get("/:id", async (c) => {
       : world
         // Kept parts come out first, as the world read does, so only a kept
         // interface's minified copy can stand in for its source.
-        ? { ...world, schema: playerSchema({ ...world, schema: redactSchemaFor(world, world.schema, currentUser.id, "play") }, { clientFormat: c.req.header(CARD_CODE_HEADER), isCreator }) }
+        ? { ...world, schema: playerSchema({ ...world, schema: redactSchemaFor(world, world.schema, currentUser.id, "play") }, { clientFormat: c.req.header(CARD_CODE_HEADER), clientRefs: c.req.header(CARD_CODE_REF_HEADER), isCreator }) }
         : world;
   // Entries the author kept never reach a player (lib/sealed-entries.ts); a
   // kept interface goes out compiled, so it keeps its compiled copy current.
   if (world && !isReadOnly) keepKeptUiStamped(world);
   if (world && worldData && "schema" in worldData) {
     (worldData as { schema: unknown }).schema = redactSchemaFor(world, worldData.schema, currentUser.id, "play");
+    // Entries and folders the creator keeps for their club arrive blank, marked with the rank, to a player below it
+    // (lib/member-parts.ts). A room member reads the host's save with their own standing.
+    (worldData as { schema: unknown }).schema = await clubBlankSchema((worldData as { schema: unknown }).schema, world, currentUser.id, "play", { team: isTeam, playAs });
+    // which parts they are is the creator's own setting
+    if (!isTeam && "clubLocked" in worldData) (worldData as { clubLocked?: unknown }).clubLocked = null;
     // Whoever is sent the source compiles it, not a kept interface's minified copy.
     (worldData as { schema: unknown }).schema = withoutMinifiedStamp((worldData as { schema: unknown }).schema);
   }
@@ -762,14 +802,14 @@ sessionRoutes.get("/:id", async (c) => {
   // parallelizes CDN fetches with the iframe boot instead of serializing them
   // behind the MutationObserver pass. Suppressed for read-only tombstones
   // (we don't ship the schema in that case).
-  const assetManifest = (!isReadOnly && renderDef)
-    ? scanAssets(renderDef, sessionMessages)
+  const assetManifest = (!isReadOnly && playDef)
+    ? scanAssets(playDef, sessionMessages)
     : { priority: [], deferred: [] };
 
   // refreshSessionGreeting returns null without writing once the save has a turn; its first step re-reads the
   // turn count. The row loaded above (primary) already has it, so a played save skips that read.
-  const greeting = !isReadOnly && !roomMember && renderDef && !hasTakenTurn(sessionRows[0]!.state)
-    ? await refreshSessionGreeting(sessionId, currentUser.id, renderDef) : null;
+  const greeting = !isReadOnly && !roomMember && playDef && !hasTakenTurn(sessionRows[0]!.state)
+    ? await refreshSessionGreeting(sessionId, currentUser.id, playDef) : null;
   if (greeting) {
     const index = sessionMessages.findIndex(message => message.id === greeting.id);
     if (index >= 0) sessionMessages[index] = { ...greeting, createdAt: greeting.createdAt?.toISOString() ?? null };
@@ -792,6 +832,10 @@ sessionRoutes.get("/:id", async (c) => {
         image: currentUser.image,
       },
       readOnly: isReadOnly,
+      // What the card's interface may read as api.club (read-only; never a variable).
+      club: await cardClubFor(world, currentUser.id, { team: isTeam, playAs, club: await openClubRead }),
+      // The openings this player does not get, and whether the save stands in member content they no longer have.
+      clubLocks: isReadOnly ? null : clubLocks,
       greeting,
       state: normalizedState as unknown as Record<string, unknown>,
       world: worldData,
@@ -862,6 +906,15 @@ sessionRoutes.put("/:id/pin", async (c) => {
   return c.json({ data: { pinnedAt: row.pinned_at } });
 });
 
+/** Who the save last said the player is. Two fields, not the whole game state. */
+async function savedIdentity(sessionId: string) {
+  const [row] = await db.select({
+    personaActive: sql<boolean>`COALESCE(${playSessions.state} -> 'metadata' ->> 'personaActive', 'false') = 'true'`,
+    personaName: sql<string | null>`${playSessions.state} -> 'metadata' ->> 'personaName'`,
+  }).from(playSessions).where(eq(playSessions.id, sessionId));
+  return row ?? null;
+}
+
 // PUT /api/sessions/:id/persona — in-chat selection overrides only this save.
 sessionRoutes.put("/:id/persona", async (c) => {
   const currentUser = c.get("user");
@@ -875,7 +928,7 @@ sessionRoutes.put("/:id/persona", async (c) => {
   if ("error" in result) return c.json({ error: result.error }, result.error === "Persona selection changed" ? 409 : 404);
   const greeting = await refreshSessionGreeting(sessionId, currentUser.id);
   // Preserve the legacy data.persona field for older clients.
-  return c.json({ data: { greeting, ...result.data, ...personaIdentityReceipt(sessionId, { personaLocked: true, sessionPersona: result.data }, currentUser) } });
+  return c.json({ data: { greeting, ...result.data, ...personaIdentityReceipt(sessionId, { personaLocked: true, sessionPersona: result.data }, currentUser, await savedIdentity(sessionId)) } });
 
 });
 
@@ -894,7 +947,7 @@ sessionRoutes.put("/:id/persona-lock", async (c) => {
   const result = await setSessionPersonaLock(currentUser.id, sessionId, body.locked, body.personaId, body.expectedVersion);
   if ("error" in result) return c.json({ error: result.error }, result.error === "Persona selection changed" ? 409 : 404);
   const greeting = await refreshSessionGreeting(sessionId, currentUser.id);
-  return c.json({ data: { ...personaIdentityReceipt(sessionId, result.data, currentUser), greeting } });
+  return c.json({ data: { ...personaIdentityReceipt(sessionId, result.data, currentUser, await savedIdentity(sessionId)), greeting } });
 });
 
 const isPlainRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -934,7 +987,7 @@ sessionRoutes.patch("/:id/state", async (c) => {
   // this path ran ~1M times a week and each call detoasted the multi-MB world
   // schema. A creator playtesting their own published world still gets the held
   // WORKING COPY (see resolveSessionWorldSchema for why that matters).
-  const worldDef = await loadSessionWorldDef(meta.worldId, meta.userId);
+  const worldDef = await loadSessionWorldDef(meta.worldId, meta.userId, { sessionId });
   if (!worldDef) {
     return c.json({ error: "World not found" }, 404);
   }
@@ -1134,7 +1187,7 @@ sessionRoutes.post("/:id/context", async (c) => {
 sessionRoutes.post("/:id/execute-action", async (c) => {
   const currentUser = c.get("user");
   const sessionId = c.req.param("id");
-  const body = await c.req.json<{ actionId?: string; params?: unknown; clock?: unknown }>().catch(() => null);
+  const body = await c.req.json<{ actionId?: string; params?: unknown; clock?: unknown; state?: unknown }>().catch(() => null);
   // A clock tick (behaviours that run every N seconds) instead of a button.
   const clock = typeof body?.clock === "number" && Number.isFinite(body.clock) && body.clock >= 1 ? Math.floor(body.clock) : null;
   if (!body || (clock === null && (typeof body.actionId !== "string" || !body.actionId))) {
@@ -1145,6 +1198,15 @@ sessionRoutes.post("/:id/execute-action", async (c) => {
     ? Object.fromEntries(Object.entries(body.params as Record<string, unknown>).slice(0, 30)
         .filter(([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean")
         .map(([k, v]) => [k.slice(0, 60), typeof v === "string" ? v.slice(0, 500) : v]))
+    : null;
+  // The card's variable writes made just before the press, the same body a
+  // PATCH /state would carry (variables only). Saved under the same lock, ahead
+  // of the behavior, so the press costs one request instead of a save and then
+  // the press. The reply says it saved them; a client that hears nothing saves
+  // them the old way.
+  const stateVariables = clock === null && body?.state && typeof body.state === "object" && !Array.isArray(body.state)
+    && isPlainRecord((body.state as { variables?: unknown }).variables)
+    ? (body.state as { variables: Record<string, unknown> }).variables
     : null;
 
   // Build the world definition BEFORE the row lock (see /state note above): the
@@ -1169,7 +1231,7 @@ sessionRoutes.post("/:id/execute-action", async (c) => {
   // Background work a member's press starts is the host's bill: none past the host's limit.
   const hostBilled = writer.kind === "owner" || !writer.overCap;
   // Cached parsed definition — see the /state handler above.
-  const worldDef = await loadSessionWorldDef(meta.worldId, meta.userId);
+  const worldDef = await loadSessionWorldDef(meta.worldId, meta.userId, { sessionId });
   if (!worldDef) {
     return c.json({ error: "World not found" }, 404);
   }
@@ -1182,9 +1244,18 @@ sessionRoutes.post("/:id/execute-action", async (c) => {
     const currentState = row.state;
     const memoryRows = await tx.execute(sql`SELECT run_memories FROM play_sessions WHERE id = ${sessionId}`);
     const lockedActionRow = { state: currentState, run_memories: (memoryRows.rows[0] as { run_memories?: RunMemories | null } | undefined)?.run_memories ?? null };
+    // Before anything changed: what run boundaries and background workers compare against.
     const gameState = normalizeGameState(worldDef, currentState);
+    // The writes first, merged exactly as PATCH /state merges them (a friend's go to their own seat).
+    const startState = stateVariables
+      ? mergeGameStatePatch(worldDef, currentState, {
+          variables: writer.kind === "member"
+            ? routeGuestWrite(worldDef, gameState.variables, stateVariables, currentUser.id, currentUser.name ?? "")
+            : stateVariables,
+        })
+      : gameState;
 
-    const stateManager = new GameStateManager(worldDef, gameState);
+    const stateManager = new GameStateManager(worldDef, startState);
     const runResult = runReactionChain(
       reactionEvaluator,
       stateManager,
@@ -1247,6 +1318,7 @@ sessionRoutes.post("/:id/execute-action", async (c) => {
         notifications: runResult.notifications,
         audio: runResult.audioEffects,
         firedIds: runResult.firedIds,
+        ...(stateVariables ? { stateSaved: true } : {}),
       },
       closedRecords,
       prevState: gameState,
@@ -1292,7 +1364,7 @@ sessionRoutes.post("/:id/execute-action", async (c) => {
       expectedGeneration: result.expectedGeneration,
     });
   }
-  if ((result.data.changes?.length ?? 0) > 0) void publishRoomState(sessionId, result.data.variables, currentUser.id);
+  if (stateVariables || (result.data.changes?.length ?? 0) > 0) void publishRoomState(sessionId, result.data.variables, currentUser.id);
   return c.json({ data: result.data });
 });
 
@@ -1310,12 +1382,17 @@ sessionRoutes.post("/:id/quiet-tick", async (c) => {
   if (!meta || meta.userId !== currentUser.id) {
     return c.json({ error: "Session not found" }, 404);
   }
-  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id);
+  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id, { sessionId });
   if (!worldDef) return c.json({ error: "World not found" }, 404);
   const body = await c.req.json<{ scene?: unknown; call?: unknown }>().catch(() => ({} as { scene?: unknown; call?: unknown }));
   // `call`: the player's screen calling one AI by id or name (trigger "ui").
   const call = typeof body.call === "string" ? body.call.slice(0, 200) : null;
   const result = await runQuietTick({ sessionId, userId: currentUser.id, world: worldDef, scene: normalizeLiveScene(body.scene), call });
+  // An AI kept for the creator's club above this player's rank: say so, rather than that there is none.
+  if (call && !result.ran && result.reason === "none") {
+    const locked = await lockedAiCall(meta.worldId, currentUser.id, call, { sessionId });
+    if (locked) return c.json({ data: { ran: false, reason: "club_only", ai: { id: locked.id }, rankId: locked.rankId, rankName: locked.rankName } satisfies QuietTickResult });
+  }
   return c.json({ data: result });
 });
 
@@ -1330,7 +1407,7 @@ sessionRoutes.post("/:id/player-state", async (c) => {
     .where(eq(playSessions.id, sessionId))
     .limit(1);
   if (!meta || meta.userId !== currentUser.id) return c.json({ error: "Session not found" }, 404);
-  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id);
+  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id, { sessionId });
   if (!worldDef) return c.json({ error: "World not found" }, 404);
   const body = await c.req.json<{ values?: unknown }>().catch(() => ({} as { values?: unknown }));
   if (!body.values || typeof body.values !== "object" || Array.isArray(body.values)) return c.json({ error: "values must be an object" }, 400);
@@ -1352,12 +1429,43 @@ sessionRoutes.post("/:id/ai-call", async (c) => {
   if (!meta || meta.userId !== currentUser.id) {
     return c.json({ error: "Session not found" }, 404);
   }
-  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id);
+  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id, { sessionId });
   if (!worldDef) return c.json({ error: "World not found" }, 404);
   const body = await c.req.json<{ ai?: unknown; input?: unknown; scene?: unknown }>().catch(() => ({} as { ai?: unknown; input?: unknown; scene?: unknown }));
   if (typeof body.ai !== "string" || !body.ai.trim()) return c.json({ error: "Name the AI to call" }, 400);
   const input = typeof body.input === "string" ? body.input : body.input === undefined || body.input === null ? "" : JSON.stringify(body.input);
-  const result = await runAiCall({ sessionId, userId: currentUser.id, world: worldDef, ai: body.ai.slice(0, 200), input, scene: normalizeLiveScene(body.scene) });
+  // The request's own signal goes with it: a screen that has moved on (api.callAi's `signal`) or a
+  // closed tab stops the model, and an answer that arrives after that is not written anywhere.
+  const result = await runAiCall({ sessionId, userId: currentUser.id, world: worldDef, ai: body.ai.slice(0, 200), input, scene: normalizeLiveScene(body.scene), signal: c.req.raw.signal });
+  // An AI kept for the creator's club above this player's rank answers "club_only", never "not found", so the
+  // card's screen can offer the club (lib/member-parts.ts).
+  if (!result.ok && result.reason === "not-found") {
+    const locked = await lockedAiCall(meta.worldId, currentUser.id, body.ai.slice(0, 200), { sessionId });
+    if (locked) return c.json({ data: { ok: false, reason: "club_only", ai: { id: locked.id }, rankId: locked.rankId, rankName: locked.rankName } satisfies AiCallResult });
+  }
+  return c.json({ data: result });
+});
+
+// POST /api/sessions/:id/memory — the card's screen adds a line to a memory
+// the card declares for the game to write to (api.addToMemory(id, line)). No
+// model runs; an AI that names the memory reads its last lines (lib/ai-call.ts).
+sessionRoutes.post("/:id/memory", async (c) => {
+  const currentUser = c.get("user");
+  const sessionId = c.req.param("id");
+  const [meta] = await db
+    .select({ worldId: playSessions.worldId, userId: playSessions.userId })
+    .from(playSessions)
+    .where(eq(playSessions.id, sessionId))
+    .limit(1);
+  if (!meta || meta.userId !== currentUser.id) {
+    return c.json({ error: "Session not found" }, 404);
+  }
+  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id, { sessionId });
+  if (!worldDef) return c.json({ error: "World not found" }, 404);
+  const body = await c.req.json<{ memory?: unknown; line?: unknown }>().catch(() => ({} as { memory?: unknown; line?: unknown }));
+  if (typeof body.memory !== "string" || !body.memory.trim()) return c.json({ error: "Name the memory to add to" }, 400);
+  const line = body.line && typeof body.line === "object" && !Array.isArray(body.line) ? (body.line as { who?: unknown; text?: unknown; data?: unknown }) : { text: body.line };
+  const result = await addSessionMemoryLine({ sessionId, userId: currentUser.id, world: worldDef, memory: body.memory.slice(0, 128), line });
   return c.json({ data: result });
 });
 
@@ -1374,7 +1482,7 @@ sessionRoutes.post("/:id/group-reply", async (c) => {
   if (!meta || meta.userId !== currentUser.id) {
     return c.json({ error: "Session not found" }, 404);
   }
-  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id);
+  const worldDef = await loadSessionWorldDef(meta.worldId, currentUser.id, { sessionId });
   if (!worldDef) return c.json({ error: "World not found" }, 404);
   const body = await c.req.json<{ model?: unknown; scene?: unknown }>().catch(() => ({} as { model?: unknown; scene?: unknown }));
   const result = await runGroupReply({
@@ -1436,6 +1544,25 @@ sessionRoutes.post("/:id/extract-memories", async (c) => {
 });
 
 // GET /api/sessions/:id/memories — get persistent memories for this world+user
+// GET /api/sessions/:id/values — the variables as they stand now, and nothing
+// else. A turn whose background AIs write values reads them again with this
+// once they are likely done (the full GET /:id carries the message window).
+sessionRoutes.get("/:id/values", async (c) => {
+  const currentUser = c.get("user");
+  const sessionId = c.req.param("id");
+  let [row] = await db
+    .select({ state: playSessions.state, updatedAt: playSessions.updatedAt })
+    .from(playSessions)
+    .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id)))
+    .limit(1);
+  if (!row && await canReadSessionAsRoomMember(sessionId, currentUser.id)) {
+    [row] = await db.select({ state: playSessions.state, updatedAt: playSessions.updatedAt }).from(playSessions).where(eq(playSessions.id, sessionId)).limit(1);
+  }
+  if (!row) return c.json({ error: "Session not found" }, 404);
+  const variables = (row.state as { variables?: Record<string, unknown> } | null)?.variables ?? {};
+  return c.json({ data: { variables, updatedAt: row.updatedAt } });
+});
+
 sessionRoutes.get("/:id/memories", async (c) => {
   const currentUser = c.get("user");
   const sessionId = c.req.param("id");
@@ -1769,7 +1896,9 @@ sessionRoutes.post("/:id/restart", async (c) => {
   // Creator's (or an editor's) restart rebuilds greeting + state from the held working copy
   // (not live), so working-copy-only vars/greetings apply. See resolveSessionWorldSchema.
   const rawWorldDef = (await resolveSessionWorldSchema(worldRows[0]!.world, workingCopyViewerId(worldRows[0]!.world, currentUser.id, worldRows[0]!.viewerCanEdit === true))) as unknown as WorldDefinition;
-  const worldDef = migrateWorldDefinition(rawWorldDef);
+  // A restart starts on an opening this player (or the room's lowest player) has: one kept for the club below
+  // their rank is no swipe, and a save that was on it starts on the first one they have (lib/member-parts.ts).
+  const worldDef = await clubFilterDef(migrateWorldDefinition(rawWorldDef), worldRows[0]!.world, currentUser.id, { team: worldRows[0]!.viewerCanEdit === true, sessionId });
   // 跨存档保留: a restart is a new playthrough, which starts from what the
   // player kept (as a new chat does), not from the defaults.
   const restartBody = (await c.req.json().catch(() => ({}))) as { playerValues?: unknown };

@@ -9,6 +9,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { preloadTokenizer } from "@yumina/engine";
 import { env } from "./lib/env.js";
+import { stripHeldValuesFromJson } from "./lib/client-state.js";
 import { UpdateInReviewError } from "./lib/world-collaborators.js";
 import { privateStateCache } from "./middleware/private-state-cache.js";
 import { requestBodyLimit } from "./middleware/request-body-limit.js";
@@ -27,6 +28,8 @@ import {
   ensureWorldSoftDelete,
   ensureCommunityImageColumns,
   ensureCommunityOfficialColumn,
+  ensureProfileWorksCurationColumns,
+  ensureGalleryVideosColumn,
   ensureDmSchema,
   ensureExtensionTables,
   ensureMessagesSwipeCount,
@@ -43,6 +46,7 @@ import {
   ensureTables,
   ensureCreativeUploadSchema,
   ensureUserMuteColumns,
+  ensureChristmasWishes,
   ensureWorldReviewControlsColumn,
   ensureSessionPersonaColumn,
   ensureWorldReviewTables,
@@ -320,6 +324,10 @@ app.use("/health", corsMiddleware);
 
 // World create/save: 10 MiB; other API requests: 5 MiB.
 app.use("/api/*", requestBodyLimit);
+
+// A game state's held values (variables kept for a club above the player's rank) stay in the save, never in an
+// answer (lib/client-state.ts). Inside compression, so it reads the plain JSON.
+app.use("/api/*", (c, next) => (c.req.path.startsWith("/api/auth") ? next() : stripHeldValuesFromJson(c, next)));
 
 // Legacy cookie cleanup removed 2026-05-15 (was scheduled for ~2026-05-17).
 // All active users have had their old __Secure-better-auth.* cookies expired.
@@ -832,6 +840,7 @@ async function runSchemaSelfHealOnce(): Promise<void> {
   await ensureWorldCollaboratorSchema();
   await ensureSessionTrash();
   await ensureWorldSoftDelete();
+  await ensureChristmasWishes();
   await ensureJwksTable();
   await ensurePlatformAchievementTables();
   await seedPlatformAchievements();
@@ -841,6 +850,8 @@ async function runSchemaSelfHealOnce(): Promise<void> {
   await ensureCommunityEventTables();
   await ensureCommunityImageColumns();
   await ensureCommunityOfficialColumn();
+  await ensureProfileWorksCurationColumns();
+  await ensureGalleryVideosColumn();
   await ensureCheckInTables();
   await ensureBillingV2Schema();
   await ensureQuestBoardSchema();

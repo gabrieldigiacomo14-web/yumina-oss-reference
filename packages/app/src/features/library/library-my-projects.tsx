@@ -259,7 +259,7 @@ export function LibraryMyProjects({
         <div className="flex items-center gap-3">
           <div className="h-6 w-1.5 rounded-full bg-primary" />
           <h2 className="library-list-title text-2xl font-black tracking-tight text-foreground">
-            {t("projects.title")} <span className="text-muted-foreground text-lg font-bold ml-1">{t("projects.count", { count: myProjects.length })}</span>
+            {t("projects.title")} {!externalLoading && <span className="text-muted-foreground text-lg font-bold ml-1">{t("projects.count", { count: myProjects.length })}</span>}
           </h2>
         </div>
 

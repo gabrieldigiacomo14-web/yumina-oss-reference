@@ -1915,6 +1915,18 @@ function SandboxMixConfig({ onBack, onClose, t }: { onBack: () => void; onClose:
   const pcts = useMemo(() => poolPercentages(modelPool ?? []), [modelPool]);
   const poolIds = useMemo(() => new Set((modelPool ?? []).map((e) => e.modelId)), [modelPool]);
   const MAX_POOL = 5;
+  // The pool comes back from the page a beat after each move. A slider drawn from the pool it
+  // had snapped back under the finger, fought it, and the sliders kept moving after it let go.
+  // The one being moved shows where the finger is until the pool catches up.
+  const [held, setHeld] = useState<{ modelId: string; pct: number; released: boolean } | null>(null);
+  const heldPct = held ? pcts.find((p) => p.modelId === held.modelId)?.pct : undefined;
+  useEffect(() => {
+    if (!held?.released) return;
+    if (heldPct === held.pct) { setHeld(null); return; }
+    const timer = setTimeout(() => setHeld(null), 1000);
+    return () => clearTimeout(timer);
+  }, [held, heldPct]);
+  const releaseHeld = () => setHeld((current) => (current && !current.released ? { ...current, released: true } : current));
 
   useEffect(() => {
     getModels().then((data) => setAvailableModels(data.models ?? [])).catch(() => {});
@@ -2009,9 +2021,18 @@ function SandboxMixConfig({ onBack, onClose, t }: { onBack: () => void; onClose:
                   type="range"
                   min={0}
                   max={100}
-                  value={pct}
+                  value={held?.modelId === entry.modelId ? held.pct : pct}
                   aria-label={`${name} mix weight`}
-                  onChange={(e) => setPoolWeight(entry.modelId, Number(e.currentTarget.value))}
+                  onChange={(e) => {
+                    const value = Number(e.currentTarget.value);
+                    setHeld({ modelId: entry.modelId, pct: value, released: false });
+                    setPoolWeight(entry.modelId, value);
+                  }}
+                  onPointerUp={releaseHeld}
+                  onPointerCancel={releaseHeld}
+                  onTouchEnd={releaseHeld}
+                  onKeyUp={releaseHeld}
+                  onBlur={releaseHeld}
                   className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-play-ink/[0.06] outline-none [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-play-ink/80 [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:transition-all [&::-webkit-slider-thumb]:hover:scale-110 [&::-webkit-slider-thumb]:hover:bg-play-ink [&::-moz-range-thumb]:h-3.5 [&::-moz-range-thumb]:w-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-play-ink/80"
                 />
               </div>
@@ -2124,6 +2145,19 @@ export function getComposerModelSummary(opts: {
   return { isMix: false, label: formatModelId(selectedModel), dotClass: null, poolPcts: [], poolCount: 0 };
 }
 
+/** The courier's health as this device sees it. A device that plays through
+ *  another tab (a phone, while the model runs on the computer) has no courier
+ *  of its own: it reads whether that tab is online instead of showing red. */
+export function localCourierStatus(
+  bridge: LocalBridgeChannelData | null | undefined,
+  remoteOnline: boolean | null | undefined,
+): LocalBridgeChannelData["status"] | null {
+  if (bridge) return bridge.status;
+  if (remoteOnline === true) return "connected";
+  if (remoteOnline === false) return "error";
+  return "connecting";
+}
+
 /** Composer dot for a local model: green while the courier can serve a turn,
  *  red once it can't. Absent status reads as down — the honest default when the
  *  selected model lives on a machine we've lost contact with. */
@@ -2206,7 +2240,7 @@ export function BalanceTag({
 }
 
 export function ModelTrigger({ onClick, model, className, provider, showBalance = true, compactBalance = false, hideName = false }: { onClick: () => void; model?: string; className?: string; provider?: "official" | "private"; showBalance?: boolean; compactBalance?: boolean; /** Small phone with pinned composer buttons: dot + balance only, name in the title. */ hideName?: boolean }) {
-  const { selectedModel, preferredProvider: storyProvider, mixMode, modelPool, language, localBridge } = useYumina();
+  const { selectedModel, preferredProvider: storyProvider, mixMode, modelPool, language, localBridge, localRemoteOnline } = useYumina();
   const preferredProvider = provider ?? storyProvider;
   const currentModel = model || selectedModel;
   const lang: Lang = pickLang(language);
@@ -2225,7 +2259,7 @@ export function ModelTrigger({ onClick, model, className, provider, showBalance 
   // The pill is the only always-visible model surface in play, so it carries
   // the courier's health: red here is the difference between "the model is
   // thinking" and "nothing will ever come back".
-  const localDot = isLocal ? localBridgeDotClass(localBridge?.status) : null;
+  const localDot = isLocal ? localBridgeDotClass(localCourierStatus(localBridge, localRemoteOnline)) : null;
 
   const tierInfo = useMemo(() => {
     if (isLocal || preferredProvider !== "official") return null;

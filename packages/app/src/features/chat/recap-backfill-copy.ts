@@ -14,7 +14,7 @@ export function recapBackfillConfirmCopy(language: string | undefined, credits: 
       title: "補上前情提要？",
       description: c
         ? `把看不到的舊劇情整理進前情提要，約 ${c} 蘑菇幣，一次性。`
-        : `把看不到的舊劇情整理進前情提要，用你自己的 key 或會員額度。`,
+        : `把看不到的舊劇情整理進前情提要，用你自己的 key 或蘑菇幣。`,
       confirm: "補上",
     };
   }
@@ -23,7 +23,7 @@ export function recapBackfillConfirmCopy(language: string | undefined, credits: 
       title: "补上前情提要？",
       description: c
         ? `把看不到的旧剧情整理进前情提要，约 ${c} 蘑菇币，一次性。`
-        : `把看不到的旧剧情整理进前情提要，用你自己的 key 或会员额度。`,
+        : `把看不到的旧剧情整理进前情提要，用你自己的 key 或蘑菇币。`,
       confirm: "补上",
     };
   }

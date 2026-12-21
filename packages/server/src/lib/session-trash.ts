@@ -40,28 +40,47 @@ async function presentTables(execute: Execute, names: string[]): Promise<Set<str
   return new Set(rows.map((r) => String(r.name)));
 }
 
+/**
+ * A jsonb value cannot pass 256 MB, and a long save's messages (each carrying its swipes and a state snapshot)
+ * can: one copy of the whole save then failed and the delete with it. So the save's own row holds play_sessions,
+ * and each table's rows follow in rows of their own, at most about this many bytes of JSON text each.
+ */
+export const TRASH_CHUNK_BYTES = 32 * 1024 * 1024;
+
 /** Run inside the delete's transaction, before the DELETE. Does nothing where session_trash is not installed. */
 export async function trashSessions(
   execute: Execute,
   userId: string,
   sessionIds: string[],
   batch: { id: string; libraryWorldIds?: string[] },
+  chunkBytes = TRASH_CHUNK_BYTES,
 ): Promise<number> {
   const present = await presentTables(execute, ["session_trash", ...PARTS.map(([t]) => t)]);
   if (!present.has("session_trash")) return 0;
-  const parts = PARTS.filter(([t]) => present.has(t)).map(([t, where]) =>
-    sql.raw(`'${t}', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) FROM ${t} x WHERE ${where})`));
+  const parts = PARTS.filter(([t]) => present.has(t));
   let saved = 0;
   for (const id of sessionIds) {
     const r = await execute(sql`INSERT INTO session_trash
         (id, batch_id, user_id, world_id, session_id, name, message_count, last_played_at, payload, deleted_at)
       SELECT ${crypto.randomUUID()}, ${batch.id}, s.user_id, s.world_id, s.id, s.name,
         (SELECT count(*)::int FROM messages WHERE session_id = s.id), s.updated_at,
-        jsonb_build_object('play_sessions', jsonb_build_array(to_jsonb(s))${parts.length ? sql`, ${sql.join(parts, sql`, `)}` : sql``}),
-        ${NOW}
+        jsonb_build_object('play_sessions', jsonb_build_array(to_jsonb(s))), ${NOW}
       FROM play_sessions s WHERE s.id = ${id} AND s.user_id = ${userId} AND NOT s.ephemeral
       RETURNING id`);
-    saved += r.rows.length;
+    if (!r.rows.length) continue;
+    saved += 1;
+    for (const [table, where] of parts) {
+      // Rows are numbered, then cut wherever the running size passes another chunkBytes; one trash row per piece.
+      await execute(sql`INSERT INTO session_trash (id, batch_id, user_id, world_id, session_id, payload, deleted_at)
+        SELECT ${`${crypto.randomUUID()}:`} || c.piece::text, ${batch.id}, s.user_id, s.world_id, s.id,
+          jsonb_build_object(${table}::text, jsonb_agg(c.j)), ${NOW}
+        FROM play_sessions s, LATERAL (
+          SELECT r.j, floor(sum(octet_length(r.j::text)) OVER (ORDER BY r.n) / ${chunkBytes}::bigint)::bigint AS piece
+          FROM (SELECT to_jsonb(x) AS j, row_number() OVER () AS n FROM ${sql.raw(table)} x WHERE ${sql.raw(where)}) r
+        ) c
+        WHERE s.id = ${id} AND s.user_id = ${userId}
+        GROUP BY s.user_id, s.world_id, s.id, c.piece`);
+    }
   }
   const worldIds = batch.libraryWorldIds ?? [];
   if (worldIds.length) {
@@ -103,7 +122,7 @@ export async function listTrash(execute: Execute, userId: string): Promise<Trash
       (array_agg(t.world_id ORDER BY t.session_id IS NULL, t.deleted_at))[1] AS world_id,
       (array_agg(w.name ORDER BY t.session_id IS NULL, t.deleted_at))[1] AS world_name,
       (array_agg(w.thumbnail_url ORDER BY t.session_id IS NULL, t.deleted_at))[1] AS thumbnail_url,
-      count(t.session_id)::int AS saves, coalesce(sum(t.message_count), 0)::int AS messages,
+      count(DISTINCT t.session_id)::int AS saves, coalesce(sum(t.message_count), 0)::int AS messages,
       coalesce(array_agg(t.name) FILTER (WHERE t.name IS NOT NULL AND t.name <> ''), '{}') AS names,
       bool_or(t.session_id IS NULL) AS from_library,
       to_char(max(t.deleted_at), 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS deleted_at,
@@ -139,34 +158,32 @@ export async function restoreTrash(
     WHERE batch_id = ${batchId} AND user_id = ${userId} AND ${live()} FOR UPDATE`)).rows;
   if (!rows.length) return null;
   const ids = sql.join(rows.map((r) => sql`${String(r.id)}`), sql`,`);
-  const sessionIds = rows.filter((r) => r.session_id).map((r) => String(r.session_id));
+  const sessionIds = [...new Set(rows.filter((r) => r.session_id).map((r) => String(r.session_id)))];
   const present = await presentTables(execute, ["user_library", "play_sessions", ...PARTS.map(([t]) => t)]);
-  // Every row of one table across the batch's copies, as one JSON array (table names are constants).
-  const elements = (table: string) => sql`(SELECT jsonb_agg(e) FROM session_trash t,
-    jsonb_array_elements(coalesce(t.payload->${sql.raw(`'${table}'`)}, '[]'::jsonb)) e WHERE t.id IN (${ids}))`;
+  // Every copied row of one table across the batch, one at a time: gathering them into one JSON array would hit
+  // the same 256 MB jsonb limit the copy is split to avoid (table names are constants).
+  const insertEach = (table: string, row: SQL = sql`e`) => sql`INSERT INTO ${sql.raw(table)} SELECT r.* FROM session_trash t,
+    jsonb_array_elements(coalesce(t.payload->${sql.raw(`'${table}'`)}, '[]'::jsonb)) e,
+    jsonb_populate_record(NULL::${sql.raw(table)}, ${row}) r
+    WHERE t.id IN (${ids}) ON CONFLICT DO NOTHING`;
 
   if (sessionIds.length) {
     const sids = sql.join(sessionIds.map((s) => sql`${s}`), sql`,`);
-    await execute(sql`INSERT INTO play_sessions SELECT * FROM jsonb_populate_recordset(NULL::play_sessions,
-      (SELECT jsonb_agg(CASE WHEN e->>'parent_session_id' IS NULL
+    await execute(insertEach("play_sessions", sql`CASE WHEN e->>'parent_session_id' IS NULL
           OR e->>'parent_session_id' IN (${sids})
           OR EXISTS (SELECT 1 FROM play_sessions p WHERE p.id = e->>'parent_session_id')
-        THEN e ELSE e || '{"parent_session_id": null}'::jsonb END)
-       FROM session_trash t, jsonb_array_elements(t.payload->'play_sessions') e WHERE t.id IN (${ids})))
-      ON CONFLICT DO NOTHING`);
+        THEN e ELSE e || '{"parent_session_id": null}'::jsonb END`));
     const checkpointIds = sql`SELECT id FROM checkpoints WHERE session_id IN (${sids})`;
     for (const [table] of PARTS) {
       if (!present.has(table)) continue;
       if (TRIGGER_COPIED.has(table)) {
         await execute(sql`DELETE FROM ${sql.raw(table)} WHERE session_id IN (${sids}) OR checkpoint_id IN (${checkpointIds})`);
       }
-      await execute(sql`INSERT INTO ${sql.raw(table)} SELECT * FROM jsonb_populate_recordset(NULL::${sql.raw(table)},
-        ${elements(table)}) ON CONFLICT DO NOTHING`);
+      await execute(insertEach(table));
     }
   }
   if (present.has("user_library")) {
-    await execute(sql`INSERT INTO user_library SELECT * FROM jsonb_populate_recordset(NULL::user_library,
-      ${elements("user_library")}) ON CONFLICT DO NOTHING`);
+    await execute(insertEach("user_library"));
   }
   await execute(sql`DELETE FROM session_trash WHERE id IN (${ids})`);
   return { saves: sessionIds.length, worldIds: [...new Set(rows.map((r) => String(r.world_id)))] };

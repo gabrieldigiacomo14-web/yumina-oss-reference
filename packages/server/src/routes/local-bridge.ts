@@ -25,6 +25,8 @@ import { authMiddleware } from "../middleware/auth.js";
 import type { AppEnv } from "../lib/types.js";
 import {
   addConnection,
+  getAdvertisedModels,
+  hasLocalConnection,
   setAdvertisedModels,
   submitEvent,
   type AdvertisedModel,
@@ -73,6 +75,16 @@ localBridgeRoutes.post("/announce", async (c) => {
   const models = sanitizeModels(body.models);
   setAdvertisedModels(currentUser.id, models);
   return c.json({ ok: true, count: models.length });
+});
+
+// GET /api/local-bridge/status — whether a tab of this account is running the
+// model right now, for a device that plays through it (a phone, a second tab):
+// it has no courier of its own to ask. A running tab re-announces its models
+// every minute, so "online" here is at most a few minutes stale once it closes.
+localBridgeRoutes.get("/status", async (c) => {
+  const userId = c.get("user").id;
+  const online = hasLocalConnection(userId) || (await getAdvertisedModels(userId)).length > 0;
+  return c.json({ online });
 });
 
 localBridgeRoutes.get("/poll", async (c) => {

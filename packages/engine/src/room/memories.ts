@@ -6,21 +6,25 @@
  * or shares with others in a pool (`station.history: "own"`, `memoryPool`);
  * the thread an AI the card calls keeps of its own earlier calls
  * (`sees.ownThread`); and the notes an AI behind the scenes writes for others
- * to read (`inputs` of kind `worker`). They were readable only field by field.
+ * to read (`inputs` of kind `worker`). A fifth is declared outright: a memory
+ * the game writes to (`memories[].kind: "transcript"`, room/game-memory.ts),
+ * which the card's code and its AIs add lines to. They were readable only field by field.
  * This gathers them, with who reads and who writes each, so the editor and
  * anything else can show a card's memories without knowing the fields.
  *
  * A read model: it changes nothing a turn does, stores nothing and needs no
  * state. The card may name a memory (`memories`); it cannot make or remove one
- * here, since each exists because a field above says so.
+ * here, since each exists because a field above says so. The one exception is
+ * a memory the game writes to, which exists because `memories` declares it.
  */
 import type { Worldbook, WorldDefinition } from "../types/index.js";
 import { CARD_AI, isAnyModule, resolveInputs, resolveStation, type ResolvedStation } from "../lorebook/station.js";
+import { memoriesCodeAddsTo, writtenMemories } from "./game-memory.js";
 
-export type CardMemoryKind = "conversation" | "pool" | "thread" | "notes";
+export type CardMemoryKind = "conversation" | "pool" | "thread" | "notes" | "transcript";
 
 export interface CardMemory {
-  /** `conversation`; a pool's id exactly as a turn keys it (`station.memoryPool`, or `pool-<id>` for a memory of one's own); `thread:<AI id>`; `notes:<AI id>`. */
+  /** `conversation`; a pool's id exactly as a turn keys it (`station.memoryPool`, or `pool-<id>` for a memory of one's own); `thread:<AI id>`; `notes:<AI id>`; for a memory the game writes to, the id the card gave it. */
   id: string;
   kind: CardMemoryKind;
   /** The card's name for it (`memories`), or the default below. */
@@ -31,6 +35,8 @@ export interface CardMemory {
   /** AI ids (`core` is the card's own story AI), in the card's order. */
   readers: string[];
   writers: string[];
+  /** The card's own code adds lines to it (`api.addToMemory`). Only on a memory the game writes to. */
+  byCode?: boolean;
 }
 
 /** The conversation's id: there is one per card. */
@@ -50,7 +56,7 @@ export const MEMORY_DEFAULT_NAMES = {
   notes: (aiName: string) => `${aiName}'s notes`,
 } as const;
 
-type MemoryWorld = Partial<Pick<WorldDefinition, "worldbooks" | "memories">>;
+type MemoryWorld = Partial<Pick<WorldDefinition, "worldbooks" | "memories" | "rootComponent">>;
 type Ai = { book: Worldbook; station: ResolvedStation };
 
 /** Triggers that run an AI through a call or a silence, not behind the scenes: it writes no notes. */
@@ -147,6 +153,19 @@ export function memoriesOf(world: MemoryWorld): CardMemory[] {
   }
   for (const { book } of background) {
     add({ id: notesMemoryId(book.id), kind: "notes", name: MEMORY_DEFAULT_NAMES.notes(aiName(book)), where: placeOf(book), readers: inOrder(notesReaders.get(book.id)!), writers: [book.id] });
+  }
+  // The memories the game writes to: who is handed their last lines, whose words go in, and whether the card's code adds to them.
+  const written = writtenMemories(world);
+  if (written.length) {
+    const taken = new Set(out.map((memory) => memory.id));
+    const code = memoriesCodeAddsTo((world.rootComponent as { files?: Record<string, unknown> } | null | undefined)?.files);
+    for (const memory of written) {
+      if (taken.has(memory.id)) continue; // a name for a memory a station already makes: that one stands
+      const readers = ais.filter((ai) => (ai.book.station?.sees?.memories ?? []).some((m) => m.id === memory.id)).map((ai) => ai.book.id);
+      const writers = ais.filter((ai) => (ai.book.station?.addsTo ?? []).includes(memory.id)).map((ai) => ai.book.id);
+      const byCode = code.ids.has(memory.id) || code.any;
+      out.push({ id: memory.id, kind: "transcript", name: memory.name, ...(named.get(memory.id)?.note ? { note: named.get(memory.id)!.note } : {}), where: "card", readers: inOrder(readers), writers: inOrder(writers), ...(byCode ? { byCode: true } : {}) });
+    }
   }
   return out;
 }

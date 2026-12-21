@@ -30,9 +30,10 @@
  *
  * Two kinds of reward:
  *   - COUNTED quests pay the tier's amount (PLANS_V2.questPayout), scaled by
- *     the global dial and clamped to the cycle cap (questMonthlyCap).
+ *     the global dial. They add up on the board's dial (questMonthlyCap is what
+ *     a perfect month pays); nothing caps them, each pays once per period.
  *   - FIXED quests (the weekly invite quest, every forge rung) pay a set amount
- *     at every tier, scaled only by the dial, and never count against the cap.
+ *     at every tier, scaled only by the dial.
  *
  * Two quests were deliberately NOT included. "Write a review" and "share a
  * playthrough" would pollute the very thing they measure: the site has 478
@@ -469,34 +470,25 @@ export async function questProgress(
   }
 }
 
-/** Whether a quest's reward counts against the cycle cap. */
+/** Whether a quest pays the tier's amount (and adds to the board's dial) rather than a fixed one. */
 export function countsAgainstCap(quest: QuestDef): boolean {
   return quest.fixed === undefined;
 }
 
-/** Every quest key whose reward is fixed and outside the cap, retired ones included. */
+/** Every quest key whose reward is fixed, retired ones included. */
 export const FIXED_QUEST_KEYS: readonly string[] = [
   ...[...WEEKLY_BOARD, ...CYCLE_BOARD].filter((q) => !countsAgainstCap(q)).map((q) => q.key),
   ...RETIRED_FIXED_QUEST_KEYS,
 ];
 
-/** What one quest pays this wallet, before the cycle cap. */
+/** What one quest pays this wallet. */
 export function questReward(plan: PlanId, quest: QuestDef): number {
   const config = PLANS_V2[plan] ?? PLANS_V2.free;
   const base = quest.fixed ?? config.questPayout[quest.payout];
   return Math.max(0, Math.round(base * questMultiplierV2()));
 }
 
-/** …and what it pays once the cycle's remaining budget is applied. Fixed quests ignore the budget. */
-export function questRewardCapped(plan: PlanId, quest: QuestDef, usedThisCycle: number): number {
-  const reward = questReward(plan, quest);
-  if (!countsAgainstCap(quest)) return reward;
-  const cap = (PLANS_V2[plan] ?? PLANS_V2.free).questMonthlyCap;
-  const remaining = cap > 0 ? Math.max(0, cap - usedThisCycle) : 0;
-  return Math.min(reward, remaining);
-}
-
-/** Quest Bonus already earned in the wallet's current cycle that COUNTS against the cap. */
+/** Quest Bonus from tier-priced quests earned in the wallet's current cycle (the board's dial). */
 export async function questBonusUsedThisCycle(userId: string, periodStart: Date, database: LedgerDatabase = db): Promise<number> {
   const [r] = await database.select({ total: sql<number>`COALESCE(SUM(${questClaims.rewardAmount}), 0)` }).from(questClaims)
     .where(and(

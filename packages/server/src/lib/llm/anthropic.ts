@@ -1,8 +1,9 @@
 import { IMAGE_MODEL_CAPABILITIES } from "@yumina/shared";
-import type { LLMProvider, GenerateParams, StreamChunk, Model, MessageContent } from "./types.js";
+import type { LLMProvider, GenerateParams, StreamChunk, Model } from "./types.js";
 import { LLM_CONNECTION_TIMEOUT_MS, LLM_REQUEST_TIMEOUT_MS, LLM_STREAM_INACTIVITY_TIMEOUT_MS } from "./constants.js";
 import { clampTemperatureForModel } from "./sampling-limits.js";
 import { buildAnthropicThinking, acceptsLegacySamplingParams } from "./anthropic-thinking.js";
+import { toAnthropicMessages } from "./anthropic-messages.js";
 
 const ANTHROPIC_BASE = "https://api.anthropic.com/v1";
 
@@ -56,32 +57,6 @@ function resolveTokenBudgets(
   return { maxTokens: cappedTotal, thinkingBudget: safeBudget };
 }
 
-/** Convert OpenAI-format content to Anthropic content blocks */
-function toAnthropicContent(content: MessageContent): string | Array<Record<string, unknown>> {
-  if (typeof content === "string") return content;
-
-  return content.map((part) => {
-    if (part.type === "text") return { type: "text", text: part.text };
-    if (part.type === "image_url") {
-      const url = part.image_url.url;
-      // data:image/png;base64,... → extract media_type and data
-      const match = url.match(/^data:([^;]+);base64,(.+)$/);
-      if (match) {
-        return {
-          type: "image",
-          source: { type: "base64", media_type: match[1], data: match[2] },
-        };
-      }
-      // URL-based image
-      return {
-        type: "image",
-        source: { type: "url", url },
-      };
-    }
-    return { type: "text", text: "" };
-  });
-}
-
 export class AnthropicProvider implements LLMProvider {
   private apiKey: string;
 
@@ -107,29 +82,12 @@ export class AnthropicProvider implements LLMProvider {
     const systemParts = params.messages
       .filter((m) => m.role === "system")
       .map((m) => typeof m.content === "string" ? m.content : m.content.filter((p) => p.type === "text").map((p) => (p as { type: "text"; text: string }).text).join("\n"));
-    const nonSystemMessages = params.messages.filter((m) => m.role !== "system");
 
-    // Build Anthropic message array with cache breakpoints
-    const anthropicMessages = nonSystemMessages.map((m) => ({ role: m.role, content: toAnthropicContent(m.content) }));
-    if (cacheSupported && params.cacheBreakpoints?.length) {
-      // Map breakpoint indices from the full message array to the non-system message array
-      const nonSystemIndices = params.messages.reduce<number[]>((acc, m, i) => {
-        if (m.role !== "system") acc.push(i);
-        return acc;
-      }, []);
-      for (const bp of params.cacheBreakpoints) {
-        const mappedIdx = nonSystemIndices.indexOf(bp);
-        if (mappedIdx < 0 || mappedIdx >= anthropicMessages.length) continue;
-        const msg = anthropicMessages[mappedIdx]!;
-        const content = msg.content;
-        if (typeof content === "string") {
-          msg.content = [{ type: "text", text: content, cache_control: { type: "ephemeral", ttl: params.cacheTtl ?? "1h" } }];
-        } else if (Array.isArray(content) && content.length > 0) {
-          const last = content[content.length - 1] as Record<string, unknown>;
-          last.cache_control = { type: "ephemeral", ttl: params.cacheTtl ?? "1h" };
-        }
-      }
-    }
+    // Anthropic message array (tool calls and results in its own shape), with cache breakpoints
+    const anthropicMessages = toAnthropicMessages(
+      params.messages,
+      cacheSupported ? { breakpoints: params.cacheBreakpoints, ttl: params.cacheTtl ?? "1h" } : undefined,
+    );
 
     const { maxTokens: reqMaxTokens, thinkingBudget } = resolveTokenBudgets(
       params.maxTokens,
@@ -384,27 +342,11 @@ export class AnthropicProvider implements LLMProvider {
               .map((p) => (p as { type: "text"; text: string }).text)
               .join("\n")
       );
-    const nonSystemMessages = params.messages.filter((m) => m.role !== "system");
 
-    const anthropicMessages = nonSystemMessages.map((m) => ({ role: m.role, content: toAnthropicContent(m.content) }));
-    if (cacheSupported && params.cacheBreakpoints?.length) {
-      const nonSystemIndices = params.messages.reduce<number[]>((acc, m, i) => {
-        if (m.role !== "system") acc.push(i);
-        return acc;
-      }, []);
-      for (const bp of params.cacheBreakpoints) {
-        const mappedIdx = nonSystemIndices.indexOf(bp);
-        if (mappedIdx < 0 || mappedIdx >= anthropicMessages.length) continue;
-        const msg = anthropicMessages[mappedIdx]!;
-        const content = msg.content;
-        if (typeof content === "string") {
-          msg.content = [{ type: "text", text: content, cache_control: { type: "ephemeral", ttl: params.cacheTtl ?? "1h" } }];
-        } else if (Array.isArray(content) && content.length > 0) {
-          const last = content[content.length - 1] as Record<string, unknown>;
-          last.cache_control = { type: "ephemeral", ttl: params.cacheTtl ?? "1h" };
-        }
-      }
-    }
+    const anthropicMessages = toAnthropicMessages(
+      params.messages,
+      cacheSupported ? { breakpoints: params.cacheBreakpoints, ttl: params.cacheTtl ?? "1h" } : undefined,
+    );
 
     const { maxTokens: reqMaxTokens, thinkingBudget } = resolveTokenBudgets(
       params.maxTokens,

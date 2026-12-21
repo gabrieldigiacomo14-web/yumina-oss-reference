@@ -30,12 +30,18 @@
  * sent (ids stay; a situation name code calls stays), and names a custom part only shows ({ name: '伯瓦根' }) were
  * frozen as lookup keys -> they take the glossary's form when nothing matches on them (card-translate-tsx.ts).
  */
-import { applyDisplayStrings, applyNameRenames, checkTsxRewrite, comparedValues, displayedNameRenames, extractDisplayStrings, hasVisibleProse, nameFieldValues, retargetExtrasLang, retargetLang, type DisplayString } from "./card-translate-tsx.js";
+import { applyDisplayStrings, applyNameRenames, plainPunctuation, checkTsxRewrite, comparedValues, displayedNameRenames, extractDisplayStrings, hasVisibleProse, nameFieldValues, retargetExtrasLang, retargetLang, splitMessage, tsxLiterals, type DisplayString } from "./card-translate-tsx.js";
 import { lostValues, valueNote } from "./card-translate-literals.js";
 import { cleanKeywords, keywordPrompt } from "./card-translate-keywords.js";
 import { CardPatternRunner } from "./card-translate-regex/runner.js";
 import { CUSTOM_HEAD, CUSTOM_TAIL, exactPlaceholders, getAt, setAt, uiDocTexts, uiDocValues } from "./card-translate-uidoc.js";
 import { compileUiDocInto, uiDocOwnedFiles } from "./studio-tools/ui-doc-tools.js";
+import { fileKey, partOfUnit, TRANSLATION_SOURCE_KEY } from "./card-translate-parts.js";
+import { UNREAD_KEYS, codeQuotes, hasScript, partOfPath, quotedIn, schemaLeaves, scriptRuns, sentenceValue, type FieldRule, type Path, type ProblemField } from "./card-translate-fields.js";
+import { leftoverScan, type LeftoverReport } from "./card-translate-leftover.js";
+import { stripLanguagePins } from "./card-translate-langpin.js";
+import { fixKeptWords } from "./card-translate-fixkept.js";
+import { dropRenamedGlosses, listSiblings, renameCandidates, renameStateWords, type KeptTerm } from "./card-translate-rename.js";
 
 export const CARD_TRANSLATE_LANGS = ["en", "zh", "es", "ko", "id", "ru"] as const;
 export type CardLang = (typeof CARD_TRANSLATE_LANGS)[number];
@@ -55,6 +61,24 @@ export interface CardTranslateInput {
   schema: Record<string, any>;
   sourceLang: CardLang;
   targetLang: CardLang;
+  /**
+   * Translate only these parts (card-translate-parts.ts keys); everything else comes back in the source
+   * language and the caller takes it from the version being updated. The whole card is still read for the
+   * values its code and rules check.
+   */
+  only?: ReadonlySet<string>;
+  /** Names and terms an earlier translation of this card used: kept, so an update names things the same way. */
+  glossarySeed?: Record<string, string>;
+  /**
+   * The state words an earlier translation of this version renamed (card-translate-rename.ts): an update renames
+   * them in the parts it translates, to the same form, and decides no new ones (the parts it keeps hold the old words).
+   */
+  renameSeed?: Record<string, string>;
+  /**
+   * Decide which state words to rename (default true). Off when updating a version in full: its players' saves hold
+   * the words it was translated with, and a rule renamed under them would stop matching those saves.
+   */
+  decideRenames?: boolean;
 }
 
 export interface CardTranslateReport {
@@ -68,6 +92,8 @@ export interface CardTranslateReport {
   tsxKeptOriginal: string[];
   /** Interface files translated string by string (display texts only) after whole-file rewrites kept touching logic. */
   tsxPartial: string[];
+  /** Interface texts a whole-file rewrite left in the source language, translated afterwards one by one. */
+  tsxFilled: number;
   repaired: number;
   /** Format markers the interface parses (【Bella】, <face>smile</face>, a ``` fence) put back after the model lost them. */
   markersRestored: number;
@@ -79,11 +105,25 @@ export interface CardTranslateReport {
   /** Texts that never came back (left in the source language); unitsRefused of them because the model refused. */
   unitsMissing: number;
   unitsRefused: number;
+  /** Parts (card-translate-parts.ts keys) with text that stayed in the source language. */
+  untranslatedParts: string[];
+  /** What is still in the source language over the whole result (card-translate-leftover.ts); null between two languages of one script. */
+  leftover: LeftoverReport | null;
+  /** Trigger keyword lists (rules, reactions, situations, music) that got forms in the target language. */
+  triggersTranslated: number;
+  /** Words the card shows and checks, renamed everywhere they are used (card-translate-rename.ts). */
+  renamed: Array<{ from: string; to: string }>;
+  /** Such words kept as written, and why: the creator is shown them. */
+  keptWords: KeptTerm[];
+  /** The pass that edits code for words built into names (card-translate-fixkept.ts): what it did and cost. */
+  keptFix?: { costUsd: number; renamed: number; edited: string[]; skipped?: string };
+  /** Source-language state values left in the result before and after the renaming (leftover scan), for logs. */
+  stateLeft: { before: number; after: number } | null;
 }
 
 export interface TranslateProblem {
   kind: "missing" | "refused" | "untranslated" | "placeholders" | "duplicate" | "too_short" | "state_value" | "interface_kept";
-  field: "title" | "description" | "opening" | "entry" | "variable" | "behavior" | "interface";
+  field: ProblemField;
   /** Entry / variable / behavior name, or interface file name; "" for title, description and opening. */
   where: string;
   detail: string;
@@ -108,6 +148,10 @@ export interface CardTranslateOutput {
   announcement: string | null;
   schema: Record<string, any>;
   report: CardTranslateReport;
+  /** The names and terms used, for the next update of this version. */
+  glossary: Record<string, string>;
+  /** State words renamed in this version, for its next update. */
+  renamed: Record<string, string>;
 }
 
 export type TranslateProgress = (step: "glossary" | "text" | "keywords" | "interface" | "checks", done: number, total: number) => void;
@@ -118,6 +162,8 @@ export type TranslateProgress = (step: "glossary" | "text" | "keywords" | "inter
 const BRAND = "Yumina";
 /** Interface files longer than this skip the whole-file rewrite: the answer could not fit the output cap. */
 const WHOLE_FILE_MAX = 60000;
+/** Name given to a pre-v20 customUI component's code while it goes through the interface pass. */
+const LEGACY_FILE = "customUI:";
 /** Keyword lists per keyword call, and their size cap (JSON characters). */
 const KEYWORD_BATCH = 40;
 const KEYWORD_BATCH_CHARS = 4000;
@@ -250,7 +296,10 @@ const scriptOf = (lang: CardLang) => lang === "zh" ? "cjk" : lang === "ko" ? "ha
  * "silver-green (серебристо-зелёный)", "flat (прижаты) back (назад)". Between two Latin-script languages a
  * gloss can't be told from a remark by its script, so there only a code value counts ("flat (plano)").
  */
-export function glosses(src: string, out: string, sourceLang: CardLang, targetLang: CardLang, values: ReadonlySet<string> = new Set()): Array<{ text: string; word: string; meaning: string; index: number }> {
+export function glosses(src: string, out: string, sourceLang: CardLang, targetLang: CardLang, values: ReadonlySet<string> = new Set(), except?: ReadonlySet<string>): Array<{ text: string; word: string; meaning: string; index: number }> {
+  // `except`: glosses of these words (or of part of one) are left alone, the narrator has to write them as they are.
+  // An empty value ("" for "not yet") is in every word, and one character in most: only a part of two or more counts.
+  const excepted = (w: string) => !!except && [...except].some((v) => v.trim() !== "" && (v === w || v.includes(w) || (v.trim().length >= 2 && w.includes(v))));
   const sameScript = scriptOf(sourceLang) === scriptOf(targetLang);
   const re = new RegExp(`(?<![\\p{L}\\p{N}_{])(${SCRIPT_RUN[scriptOf(sourceLang)]})[ \\t]*[(（]([^()（）\\n]{1,60})[)）]`, "gu");
   const res: Array<{ text: string; word: string; meaning: string; index: number }> = [];
@@ -266,6 +315,7 @@ export function glosses(src: string, out: string, sourceLang: CardLang, targetLa
     }
     // The source wrote this bracket itself ("Seiran (her nickname)"): not a gloss.
     if (new RegExp(`${escapeRe(word)}[ \\t]*[(（]`).test(src)) continue;
+    if (excepted(word)) continue;
     const at = m.index! + m[1]!.length - word.length;
     res.push({ text: out.slice(at, m.index! + m[0].length), word, meaning, index: at });
   }
@@ -277,6 +327,7 @@ export function glosses(src: string, out: string, sourceLang: CardLang, targetLa
       const prev = out.slice(0, m.index!).trimEnd().slice(-1);
       if (!prev || !inScript(targetLang, prev + prev) || !src.toLowerCase().includes(word.toLowerCase())) continue;
       if (new RegExp(`[(（]${escapeRe(word)}[)）]`, "i").test(src)) continue;
+      if (excepted(word)) continue;
       res.push({ text: m[0], word, meaning: "", index: m.index! });
     }
   }
@@ -284,9 +335,9 @@ export function glosses(src: string, out: string, sourceLang: CardLang, targetLa
 }
 
 /** Drop the source-language half of each gloss, keeping the translation (capitalised where the word was, or at a sentence start). */
-export function stripGlosses(src: string, out: string, sourceLang: CardLang, targetLang: CardLang, values: ReadonlySet<string> = new Set()): string {
+export function stripGlosses(src: string, out: string, sourceLang: CardLang, targetLang: CardLang, values: ReadonlySet<string> = new Set(), except?: ReadonlySet<string>): string {
   let text = out;
-  for (const g of glosses(src, out, sourceLang, targetLang, values).sort((a, b) => b.index - a.index)) {
+  for (const g of glosses(src, out, sourceLang, targetLang, values, except).sort((a, b) => b.index - a.index)) {
     // At the very start the source decides ("flat back" is a lowercase label; "The purple-haired girl" a sentence).
     const before = text.slice(0, g.index);
     const startsSentence = /^\p{Lu}/u.test(g.word) || (/^[*_«"“—\s-]*$/.test(before) ? /^[^\p{L}]*\p{Lu}/u.test(src) : /(?:\n|[.!?…]["»”]?\s+)[*_«"“—-]*\s*$/.test(before));
@@ -309,7 +360,7 @@ export function uiRules(src: CardLang, tgt: CardLang, glossary: Record<string, s
 Rules:
 1. Translate each text plainly into natural, concise ${LANG_NAME[tgt]} interface language; short labels stay short.
 2. Never leave a ${LANG_NAME[src]} word next to its translation and never add a translation or explanation in parentheses: "flat back" becomes only the ${LANG_NAME[tgt]} words for "flat back".
-3. Keep every {placeholder}, {{placeholder}}, %s, emoji, markup, line break and leading/trailing space exactly. Keep an empty-looking text as it is.
+3. Keep every {placeholder}, {{placeholder}}, %s, emoji, markup, line break and leading/trailing space exactly. Keep an empty-looking text as it is. A numbered {0}, {1} stands for a value the game fills in: keep every one of them exactly once and in the same order, and write the sentence around them ("第 {0} 天" is one sentence: "Day {0}").
 4. Address the player as ${PLAYER_YOU[tgt]}. "${BRAND}" is the platform's name: never translate it.
 5. Adult or dark content is translated faithfully. Add no notes.
 6. Use this glossary for names and terms: ${JSON.stringify(glossary)}
@@ -376,8 +427,12 @@ export async function translateCard(input: CardTranslateInput, chat: ChatFn, onP
 async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, chat: ChatFn, onProgress?: TranslateProgress): Promise<CardTranslateOutput> {
   const { sourceLang: src, targetLang: tgt } = input;
   if (src === tgt) throw new Error("source and target language are the same");
-  const S = input.schema;
-  const report: CardTranslateReport = { costUsd: 0, calls: 0, issues: [], warnings: [], tsxTranslated: [], tsxKeptOriginal: [], tsxPartial: [], repaired: 0, markersRestored: 0, valuesPinned: 0, problems: [], unitsTotal: 0, unitsMissing: 0, unitsRefused: 0 };
+  // The record of what an earlier translation was made from is not card content.
+  const S: Record<string, any> = { ...input.schema };
+  delete S[TRANSLATION_SOURCE_KEY];
+  const only = input.only;
+  const wanted = (part: string) => !only || only.has(part);
+  const report: CardTranslateReport = { costUsd: 0, calls: 0, issues: [], warnings: [], tsxTranslated: [], tsxKeptOriginal: [], tsxPartial: [], tsxFilled: 0, repaired: 0, markersRestored: 0, valuesPinned: 0, problems: [], unitsTotal: 0, unitsMissing: 0, unitsRefused: 0, untranslatedParts: [], leftover: null, triggersTranslated: 0, renamed: [], keptWords: [], stateLeft: null };
   const call: ChatFn = async (m, o) => { const r = await chat(m, o); report.costUsd += r.costUsd; report.calls++; return r; };
 
   const entries: any[] = Array.isArray(S.entries) ? S.entries : [];
@@ -385,6 +440,10 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   const rules: any[] = Array.isArray(S.rules) ? S.rules : [];
   const settings: Record<string, any> = S.settings && typeof S.settings === "object" ? S.settings : {};
   const files: Array<[string, string]> = Object.entries(S.rootComponent?.files ?? {}).map(([k, v]: [string, any]) => [k, typeof v === "string" ? v : v?.content ?? ""]);
+  // A card saved before root components (v19) is drawn from its customUI code until it is opened and migrated.
+  const legacyCode = !S.rootComponent?.files && Array.isArray(S.customUI);
+  if (legacyCode) (S.customUI as any[]).forEach((c, i) => { if (typeof c?.tsxCode === "string" && c.tsxCode.trim() && (c.language ?? "tsx") === "tsx") files.push([`${LEGACY_FILE}${i}.tsx`, c.tsxCode]); });
+  const reactions: any[] = Array.isArray(S.reactions) ? S.reactions : [];
   const varIds = variables.map((v) => String(v.id));
   const varIdSet = new Set(varIds);
   // The interface document, when the card has one. Its compiled files are regenerated from it below rather
@@ -396,8 +455,30 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   // State values: anything the interface compares, plus string values rules/conditions test against.
   const logic = new Set<string>();
   for (const [, code] of files) for (const v of comparedValues(code)) logic.add(v);
-  const walk = (o: any) => { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === "object") { if (typeof o.value === "string" && o.value.length < 40) logic.add(o.value); Object.values(o).forEach(walk); } };
+  // A value a condition compares is logic. A value an effect writes is logic too when it is a state ("害羞",
+  // "Safe House"); a sentence it writes (a note for the narrator, a status line) is text, unless something else in
+  // the card compares that very sentence.
+  const written: string[] = [];
+  const walk = (o: any, writes = false): void => {
+    if (Array.isArray(o)) o.forEach((x) => walk(x, writes));
+    else if (o && typeof o === "object") {
+      if (typeof o.value === "string" && o.value.length < 40) { if (writes) written.push(o.value); else logic.add(o.value); }
+      for (const [k, v] of Object.entries(o)) walk(v, writes || k === "actions" || k === "then");
+    }
+  };
   walk(rules); walk(entries.map((e) => e.conditions));
+  // Reactions: what their conditions compare and the short values they write. What `when.match.content` looks for
+  // is text in the chat (a name the narrator writes), not a state: it is translated with the triggers below.
+  for (const r of reactions) {
+    if (!r || typeof r !== "object") continue;
+    walk(r.conditions); walk(r.stopConditions);
+    walk(r.then, true);
+    for (const e of Array.isArray(r.then) ? r.then : []) for (const c of Array.isArray(e?.valueRandom?.candidates) ? e.valueRandom.candidates : []) if (typeof c === "string" && c.length < 40) written.push(c);
+    for (const [field, m] of Object.entries<any>(r.when?.match ?? {})) if (field !== "content" && typeof m?.value === "string" && m.value.length < 40) logic.add(m.value);
+  }
+  // Situations' own conditions, and the per-opening values an opening starts with.
+  walk(Array.isArray(S.worldbooks) ? S.worldbooks.map((b: any) => [b?.activation, b?.station?.trigger, b?.station?.pieces]) : []);
+  walk(variables.map((v) => v?.activation));
   // What the interface document compares or writes into variables (a button's set value, a choice's value).
   if (uiDoc) for (const v of uiDocValues(uiDoc)) if (v.length <= 40) logic.add(v);
   // Everything else the code matches literally: lookup-map keys, substring scans, options, JSON keys,
@@ -406,16 +487,22 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   for (const v of [...lit.values, ...lit.keys]) if (v.length <= 40) logic.add(v);
   // Names the interface builds its patterns from: the code keeps reading them, so its rewrite must keep them too.
   for (const v of lit.built ?? []) if (v.length <= 40) logic.add(v);
+  // A sentence the card's code quotes as well may be checked there through a constant (FIXED_IDENTITY = "…"): state.
+  const sourceQuotes = codeQuotes(S);
+  for (const v of written) if (!sentenceValue(v, src) || sourceQuotes(v)) logic.add(v);
   // Situations (worldbooks) and their AIs can be called by name from code (ctx.callAi("神谕"), matched by id, station
   // name or situation name in findCalledAi / calledSpeaker). A name the card's code or data spells as a quoted value is
   // logic: the situation keeps it and the code keeps calling it. Prose (lore, rules text, notes) does not count.
   const folders: any[] = Array.isArray(S.entryFolders) ? S.entryFolders : [];
   const books: any[] = Array.isArray(S.worldbooks) ? S.worldbooks : [];
-  const refText = !books.length ? "" : (() => {
+  const ais: any[] = Array.isArray(S.ais) ? S.ais : [];
+  const refText = !books.length && !ais.length && !settings.multiplayer ? "" : (() => {
     const c = JSON.parse(JSON.stringify({ ...S, entries: undefined, entryFolders: undefined, graphLayout: undefined }));
     for (const b of Array.isArray(c.worldbooks) ? c.worldbooks : []) if (b && typeof b === "object") { delete b.name; delete b.description; delete b.note; if (b.station && typeof b.station === "object") delete b.station.name; }
     for (const v of Array.isArray(c.variables) ? c.variables : []) if (v && typeof v === "object") { delete v.name; delete v.description; delete v.behaviorRules; }
     if (c.settings && typeof c.settings === "object") { delete c.settings.systemPrompt; delete c.settings.greeting; }
+    for (const a of Array.isArray(c.ais) ? c.ais : []) if (a && typeof a === "object") { delete a.name; delete a.job; delete a.spelled; }
+    if (c.settings?.multiplayer && typeof c.settings.multiplayer === "object") { for (const r of Array.isArray(c.settings.multiplayer.roles) ? c.settings.multiplayer.roles : []) if (r && typeof r === "object") { delete r.name; delete r.note; } if (c.settings.multiplayer.ai) delete c.settings.multiplayer.ai.names; }
     return JSON.stringify(c);
   })();
   const quotedInCard = (n: string) => {
@@ -425,6 +512,8 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   for (const b of books) for (const n of [b?.name, b?.station?.name]) if (typeof n === "string" && n.trim() && n.length <= 40 && quotedInCard(n)) logic.add(n);
   // Values a variable lists that a code regex reads: kept in prose like the rest, but not interface logic.
   const codeMatched = [...lit.values, ...lit.keys, ...lit.listed];
+  /** Every value something checks, however it was found: a gloss of one of these stays where the narrator reads it. */
+  const checkedValues = new Set<string>([...logic, ...codeMatched]);
   const state = new Set<string>([...logic, ...[...lit.listed].filter((v) => v.length <= 40)]);
   const proseBlob = [...entries.map((e) => e.content ?? ""), ...variables.map((v) => `${v.description ?? ""} ${v.behaviorRules ?? ""}`)].join("\n");
   // A one-letter value ("A" for a grade) would match every English article; such values are left to the TSX check.
@@ -445,37 +534,19 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   for (const v of variables) { leavesOf(v.defaultValue); leavesOf(v.options); }
   const nameKeep = new Set<string>([...state, ...varValues]);
 
-  // 1. Glossary
-  onProgress?.("glossary", 0, 1);
-  let glossary: Record<string, string> = {};
-  try {
-    const r = await call([
-      { role: "system", content: "You build a translation glossary. Reply with JSON only." },
-      { role: "user", content: `List every proper noun in this ${LANG_NAME[src]} roleplay card (people, places, groups, items, invented terms) and give the ${LANG_NAME[tgt]} form a professional translator of web fiction would use, consistently. Return {"terms":{"source":"target"}}.\n\nTITLE: ${input.name}\nDESCRIPTION: ${input.description}\n${shownNames.length ? `NAMES SHOWN IN THE INTERFACE: ${shownNames.join(", ")}\n` : ""}${entries.map((e) => `## ${e.name}\n${e.content ?? ""}`).join("\n\n").slice(0, 24000)}` },
-    ], { json: true, maxTokens: 16000 });
-    glossary = (parseJsonObject(r.text).terms as Record<string, string>) ?? {};
-  } catch { report.warnings.push("glossary step failed; names may be inconsistent"); }
-  for (const [k, v] of Object.entries(glossary)) {
-    const clean = typeof v === "string" ? v.replace(/\{\{[^}]+\}\}/g, "") : "";
-    const broken = typeof v !== "string" || /[?？]/.test(v) || (!isLatinLang(tgt) && /[A-Za-z]{3,}/.test(clean.replace(/APP|PTSD|NSFW|OOC|AI/g, ""))) || (tgt !== "zh" && isCjk(clean)) || (tgt !== "ko" && /[가-힣]/.test(clean)) || (tgt !== "ru" && isCyrillic(clean));
-    if (broken) delete glossary[k];
-  }
-  // A variable id or a JSON field name is code, not a term: Indonesian DanMachi's glossary held "title": "judul" and
-  // "gear": "perlengkapan", and the rules then told the narrator to write falna.judul / falna.perlengkapan.
-  const fieldNames = new Set<string>(varIds.map((x) => x.toLowerCase()));
-  const addKeys = (v: unknown, depth = 0): void => { if (!v || typeof v !== "object" || depth > 3) return; for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v)) fieldNames.add(k.toLowerCase()); addKeys(x, depth + 1); } };
-  for (const v of variables) if (v.type === "json") addKeys(v.defaultValue);
-  for (const k of Object.keys(glossary)) if (/^[a-z_][\w-]*$/.test(k.trim()) && fieldNames.has(k.trim().toLowerCase())) delete glossary[k];
-  glossary[BRAND] = BRAND;
-  onProgress?.("glossary", 1, 1);
-
   // 2. Prose units
   const units: Record<string, string> = {};
   const playerFacing = new Set<string>();
+  // A sentence pinning the reply to the card's language ("请用中文回复") goes: the player's language decides.
+  const unpinned = new Map<string, string>();
   const put = (k: string, v: unknown, facing = false) => {
     if (typeof v !== "string" || !v.trim()) return;
-    if (!inScript(src, v)) return;
-    units[k] = v; if (facing) playerFacing.add(k);
+    if (!facing && (/^entry\.\d+\.content$/.test(k) || k === "settings.systemPrompt")) {
+      const s = stripLanguagePins(v, src);
+      if (s !== v && wanted(partOfUnit(k, S))) { unpinned.set(k, s); v = s; if (!s.trim()) return; }
+    }
+    if (!inScript(src, v as string)) return;
+    units[k] = v as string; if (facing) playerFacing.add(k);
   };
   put("meta.name", input.name, true); put("meta.description", input.description, true);
   put("meta.extended_description", input.extendedDescription, true); put("meta.announcement", input.announcement, true);
@@ -493,11 +564,17 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
     ? x.trim().length >= 4
     : (inList ? /[A-Za-zÀ-ÿЀ-ӿ]{2,}(?:[^A-Za-zÀ-ÿЀ-ӿ]+[A-Za-zÀ-ÿЀ-ӿ]{2,})+/ : /[A-Za-zÀ-ÿЀ-ӿ]{2,}(?:[^A-Za-zÀ-ÿЀ-ӿ]+[A-Za-zÀ-ÿЀ-ӿ]{2,}){2,}/).test(x));
   const defaultLeaves: Array<{ key: string; i: number; path: Array<string | number> }> = [];
+  // One source value, one fate. A default, an opening's starting value and what effects write are often the same
+  // text (a mission board seeded by default and again by a behaviour): the first of them to be translated is the
+  // unit, and the others take its words, or stay with it. Translated apart, the card would flip between two
+  // wordings, or back to the source language, when the behaviour fires.
+  const valueUnit = new Map<string, string>();
+  const valueAlias: Array<{ path: Path; text: string; rule: FieldRule }> = [];
   const walkDefault = (i: number, node: unknown, path: Array<string | number>) => {
     // Identifier fields (slugs, ids, model names) are data even when they look like words.
     const field = [...path].reverse().find((x) => typeof x === "string");
     if (typeof field === "string" && ID_FIELD.test(field)) return;
-    if (proseValue(node, typeof path[path.length - 1] === "number")) { const key = `var.${i}.default${path.length ? "." + path.join(".") : ""}`; put(key, node, true); if (key in units) defaultLeaves.push({ key, i, path }); }
+    if (proseValue(node, typeof path[path.length - 1] === "number")) { const key = `var.${i}.default${path.length ? "." + path.join(".") : ""}`; put(key, node, true); if (key in units) { defaultLeaves.push({ key, i, path }); if (!valueUnit.has(node)) valueUnit.set(node, key); } }
     else if (Array.isArray(node)) node.forEach((x, j) => walkDefault(i, x, [...path, j]));
     else if (node && typeof node === "object") for (const [k, x] of Object.entries(node)) walkDefault(i, x, [...path, k]);
   };
@@ -531,13 +608,118 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
     return uiTagKeys.get(l.text)!;
   };
   for (const l of ui.leaves) if (l.optionTitle || !state.has(l.text.trim())) put(uiKeyOf(l), l.text, true);
+  // Every other text field of the card (card-translate-fields.ts): behaviours' notices and lines, situations' and
+  // AIs' instructions, field labels, track and picture notes, seat names. A name the card's code or data spells as
+  // a value stays; a value an effect writes is translated only when it reads as a sentence and nothing checks it.
+  const tableUnits = new Map<string, { path: Path; rule: FieldRule }>();
+  /** Lists matched against the chat (a rule's trigger keywords, a situation's): they get target-language forms. */
+  const triggerLists = new Map<string, { path: Path; words: string[] }>();
+  /** A single text a reaction looks for in a message. */
+  const triggerValues: Array<{ path: Path; text: string }> = [];
+  for (const leaf of schemaLeaves(S)) {
+    const rule = leaf.rule;
+    if (!rule || rule.core || UNREAD_KEYS.has(String(leaf.path[0]))) continue;
+    const t = leaf.text.trim();
+    if (rule.cls === "match") {
+      if (/^\/.*\/[a-z]*$/.test(t)) continue; // a regex keyword is code
+      if (typeof leaf.path[leaf.path.length - 1] === "number") {
+        const k = `x.${leaf.path.slice(0, -1).join(".")}`;
+        const l = triggerLists.get(k) ?? { path: leaf.path.slice(0, -1), words: [] };
+        l.words.push(leaf.text);
+        triggerLists.set(k, l);
+      } else if (inScript(src, t) && !state.has(t)) triggerValues.push({ path: leaf.path, text: t });
+      continue;
+    }
+    if (rule.cls !== "text" && rule.cls !== "value") continue;
+    if (rule.cls === "value") {
+      if (valueUnit.has(leaf.text)) { valueAlias.push({ path: leaf.path, text: leaf.text, rule }); continue; }
+      if (!sentenceValue(leaf.text, src) || state.has(t) || varValues.has(leaf.text)) continue;
+    }
+    if (rule.when === "name" && (state.has(t) || t.length > 40 || quotedInCard(t))) continue;
+    if (rule.when === "word" && (!scriptRuns(src, t).length || /^(you|player|你|玩家|tú|jugador|당신|플레이어|kamu|pemain|ты|игрок|user)$/i.test(t))) continue;
+    const key = `x.${leaf.path.join(".")}`;
+    put(key, leaf.text, !!rule.facing || rule.cls === "value");
+    if (key in units) { tableUnits.set(key, { path: leaf.path, rule }); if (rule.cls === "value") valueUnit.set(leaf.text, key); }
+  }
+  for (const [k, l] of triggerLists) if (!l.words.some((w) => inScript(src, w)) || (only && !wanted(partOfUnit(k, S)))) triggerLists.delete(k);
+  // An update translates only the parts that changed: the rest is left out here and kept from the version.
+  if (only) for (const k of Object.keys(units)) if (!wanted(partOfUnit(k, S))) { delete units[k]; playerFacing.delete(k); }
+  // The values that follow another one. In an update the one they follow may be left out (its part did not change):
+  // the first of them in a part that is translated becomes the unit instead.
+  const valueFollows: Array<{ path: Path; key: string }> = [];
+  for (const a of valueAlias) {
+    const own = `x.${a.path.join(".")}`;
+    if (only && !wanted(partOfUnit(own, S))) continue;
+    const key = valueUnit.get(a.text)!;
+    if (key in units) { valueFollows.push({ path: a.path, key }); continue; }
+    units[own] = a.text; playerFacing.add(own);
+    tableUnits.set(own, { path: a.path, rule: a.rule });
+    valueUnit.set(a.text, own);
+  }
+  const tsxTodo = files.filter(([name, code]) => !docOwned.has(name) && wanted(fileKey(name)) && hasVisibleProse(code, src));
+  const customTodo = wanted("ui") ? ui.custom : [];
+  const kwEntries = entries.map((e, i) => wanted(partOfUnit(`entry.${i}.content`, S)));
+  const anyWork = Object.keys(units).length > 0 || tsxTodo.length > 0 || customTodo.length > 0 || triggerLists.size > 0 || triggerValues.length > 0
+    || entries.some((e, i) => kwEntries[i] && ((Array.isArray(e.keywords) && e.keywords.length) || (Array.isArray(e.secondaryKeywords) && e.secondaryKeywords.length)));
+
+  // 1. Glossary
+  onProgress?.("glossary", 0, 1);
+  let glossary: Record<string, string> = {};
+  const seed = input.glossarySeed ?? {};
+  // An update sends only the text being translated, with the names an earlier translation already settled on.
+  const glossaryBody = only
+    ? `${Object.keys(seed).length ? `ALREADY DECIDED (keep these): ${JSON.stringify(seed).slice(0, 4000)}\n` : ""}${Object.values(units).join("\n\n").slice(0, 24000)}`
+    : `${shownNames.length ? `NAMES SHOWN IN THE INTERFACE: ${shownNames.join(", ")}\n` : ""}${entries.map((e) => `## ${e.name}\n${e.content ?? ""}`).join("\n\n").slice(0, 24000)}`;
+  if (anyWork) try {
+    const r = await call([
+      { role: "system", content: "You build a translation glossary. Reply with JSON only." },
+      { role: "user", content: `List every proper noun in this ${LANG_NAME[src]} roleplay card (people, places, groups, items, invented terms) and give the ${LANG_NAME[tgt]} form a professional translator of web fiction would use, consistently. Return {"terms":{"source":"target"}}.\n\nTITLE: ${input.name}\nDESCRIPTION: ${input.description}\n${glossaryBody}` },
+    ], { json: true, maxTokens: 16000 });
+    glossary = (parseJsonObject(r.text).terms as Record<string, string>) ?? {};
+  } catch { report.warnings.push("glossary step failed; names may be inconsistent"); }
+  const dropBroken = (terms: Record<string, string>) => {
+    for (const [k, v] of Object.entries(terms)) {
+      const clean = typeof v === "string" ? v.replace(/\{\{[^}]+\}\}/g, "") : "";
+      const broken = typeof v !== "string" || /[?？]/.test(v) || (!isLatinLang(tgt) && /[A-Za-z]{3,}/.test(clean.replace(/APP|PTSD|NSFW|OOC|AI/g, ""))) || (tgt !== "zh" && isCjk(clean)) || (tgt !== "ko" && /[가-힣]/.test(clean)) || (tgt !== "ru" && isCyrillic(clean));
+      if (broken) delete terms[k];
+    }
+  };
+  dropBroken(glossary);
+  // Names the interface shows in data rows and texts a reaction looks for in the chat take the glossary's form or
+  // none at all (they are never sent as prose). The ones the glossary did not return are asked for once, by name.
+  const seedHas = (n: string) => n in seed || n in glossary;
+  const askNames = [...new Set([
+    ...(tsxTodo.length || customTodo.length ? shownNames : []),
+    ...triggerValues.filter((v) => !only || wanted(partOfUnit(`x.${v.path.join(".")}`, S))).map((v) => v.text),
+  ])].filter((n) => !seedHas(n) && !nameKeep.has(n) && n.length <= 40).slice(0, 200);
+  if (anyWork && askNames.length) try {
+    const r = await call([
+      { role: "system", content: "You build a translation glossary. Reply with JSON only." },
+      { role: "user", content: `These ${LANG_NAME[src]} names and short terms appear in a roleplay card titled "${input.name}". Give each one the ${LANG_NAME[tgt]} form a professional translator of web fiction would use, consistent with the terms already decided. Return {"terms":{"source":"target"}} with every one of them as a key.\n\nALREADY DECIDED: ${JSON.stringify(glossary).slice(0, 6000)}\n\nNAMES: ${JSON.stringify(askNames)}` },
+    ], { json: true, maxTokens: 8000 });
+    const more = (parseJsonObject(r.text).terms as Record<string, string>) ?? {};
+    dropBroken(more);
+    for (const n of askNames) if (typeof more[n] === "string" && more[n]!.trim() && !(n in glossary)) glossary[n] = more[n]!.trim();
+  } catch { report.warnings.push("some shown names got no glossary form; they stay as written"); }
+  // A variable id or a JSON field name is code, not a term: Indonesian DanMachi's glossary held "title": "judul" and
+  // "gear": "perlengkapan", and the rules then told the narrator to write falna.judul / falna.perlengkapan.
+  const fieldNames = new Set<string>(varIds.map((x) => x.toLowerCase()));
+  const addKeys = (v: unknown, depth = 0): void => { if (!v || typeof v !== "object" || depth > 3) return; for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v)) fieldNames.add(k.toLowerCase()); addKeys(x, depth + 1); } };
+  for (const v of variables) if (v.type === "json") addKeys(v.defaultValue);
+  for (const k of Object.keys(glossary)) if (/^[a-z_][\w-]*$/.test(k.trim()) && fieldNames.has(k.trim().toLowerCase())) delete glossary[k];
+  Object.assign(glossary, seed);
+  glossary[BRAND] = BRAND;
+  onProgress?.("glossary", 1, 1);
 
   const protectedUnits: Record<string, { text: string; spans: string[]; salt: string }> = {};
   for (const [k, v] of Object.entries(units)) protectedUnits[k] = protect(v, varIdSet);
   const keys = Object.keys(units);
   // The markers as they appear in this card (【Bella】, <face>smile</face>, [Status Panel]), so the model
   // sees the exact strings to copy rather than a regex.
-  const markerTexts = Object.entries(units).filter(([k]) => /^(entry\.\d+\.content|settings\.(greeting|systemPrompt)|rule\.\d+\.action\.\d+\.content)$/.test(k)).map(([k, text]) => ({ text, facing: playerFacing.has(k) }));
+  // Texts an AI is instructed by: entries, the main prompt, a rule's chapter instruction, and the instructions of
+  // situations, AIs and reactions from the table. Their format markers and state values are checked.
+  const isText = (k: string) => /^(entry\.\d+\.content|settings\.(greeting|systemPrompt)|rule\.\d+\.action\.\d+\.content)$/.test(k) || tableUnits.get(k)?.rule.prompt === true;
+  const markerTexts = Object.entries(units).filter(([k]) => isText(k)).map(([k, text]) => ({ text, facing: playerFacing.has(k) }));
   const markers = new Set<string>(await rx.markers(markerTexts, lit.patterns));
   if (lit.patterns.some((p) => p.multiline && /`{3}/.test(p.src))) markers.add("```");
   const rulesText = proseRules(src, tgt, varIds, stateValues, glossary, [...markers]);
@@ -599,7 +781,6 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
     const v = variables[Number(k.split(".")[1])];
     return lostValues(units[k]!, text, [...codeMatched, ...stateValues], { ids: varIds, onlyAssigned: v?.type === "number" || v?.type === "boolean" });
   };
-  const isText = (k: string) => /^(entry\.\d+\.content|settings\.(greeting|systemPrompt)|rule\.\d+\.action\.\d+\.content)$/.test(k);
   const isVarRule = (k: string) => /^var\..*(behaviorRules|description)$/.test(k);
   // Variable rules are where state values are defined: a value translated there means the
   // narrator will write a value the interface does not recognise (zh->en run: 苍浪大学 -> "Canglang University").
@@ -644,6 +825,11 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
     // Glosses the retry kept: drop the source-language half (before the markers go back, so a marker
     // value glossed as "Neutral (нейтрально)" is put back whole by the label restore).
     if (playerFacing.has(k)) out[k] = stripGlosses(units[k]!, out[k]!, src, tgt, state);
+    // Text only the narrator reads may gloss a value it has to write as is (rule 3), but only a value something
+    // checks. "stage: 陌生 (Stranger) / 依赖 (Reliant)" for a value nothing compares had the narrator write 依赖,
+    // and the panel showed it.
+    else out[k] = stripGlosses(units[k]!, out[k]!, src, tgt, state, checkedValues);
+    if (src === "zh" && countsWords(tgt)) out[k] = charCountsToWords(units[k]!, out[k]!);
     if (isText(k)) {
       const check = await rx.check(units[k]!, out[k]!, lit.patterns, playerFacing.has(k));
       if (check.lost.length || check.markers.length) {
@@ -662,15 +848,19 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   // source keywords. What comes back is filtered (card-translate-keywords.ts) before it is used.
   const kw: Record<string, string[]> = {};
   entries.forEach((e, i) => {
+    if (!kwEntries[i]) return;
     if (Array.isArray(e.keywords) && e.keywords.length) kw[`entry.${i}.keywords`] = e.keywords;
     if (Array.isArray(e.secondaryKeywords) && e.secondaryKeywords.length) kw[`entry.${i}.secondaryKeywords`] = e.secondaryKeywords;
   });
-  const kwKeys = Object.keys(kw);
+  // Trigger lists from the table go in the same batches; they are filtered on their own below.
+  const kwAll: Record<string, string[]> = { ...kw };
+  for (const [k, l] of triggerLists) kwAll[k] = l.words;
+  const kwKeys = Object.keys(kwAll);
   const kwRaw: Record<string, string[]> = {};
   const kwBatches: string[][] = [];
   { let cur: string[] = [], size = 0;
     for (const k of kwKeys) {
-      const n = JSON.stringify(kw[k]).length;
+      const n = JSON.stringify(kwAll[k]).length;
       if (cur.length && (cur.length >= KEYWORD_BATCH || size + n > KEYWORD_BATCH_CHARS)) { kwBatches.push(cur); cur = []; size = 0; }
       cur.push(k); size += n;
     }
@@ -681,7 +871,7 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   const runKw = async (b: string[]): Promise<void> => {
     for (let t = 0; t < 2 && b.length; t++) {
       try {
-        const r = parseJsonObject((await call([{ role: "system", content: kwSystem }, { role: "user", content: JSON.stringify(Object.fromEntries(b.map((k) => [k, kw[k]]))) }], { json: true, maxTokens: 12000 })).text);
+        const r = parseJsonObject((await call([{ role: "system", content: kwSystem }, { role: "user", content: JSON.stringify(Object.fromEntries(b.map((k) => [k, kwAll[k]]))) }], { json: true, maxTokens: 12000 })).text);
         for (const k of b) { const v = r[k]; if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) kwRaw[k] = v as string[]; }
         b = b.filter((k) => !(k in kwRaw));
       } catch (e) {
@@ -696,8 +886,23 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   };
   await pool(kwBatches, 4, async (b) => { await runKw(b); kwDone++; onProgress?.("keywords", kwDone, kwBatches.length); });
   if (kwFailed) report.warnings.push(`keyword translation failed for ${kwFailed} of ${kwKeys.length} keyword lists; those keep their ${LANG_NAME[src]} keywords`);
+  // A trigger keeps every keyword it had (a chat in the source language still fires it) and gains the forms a
+  // chat in the target language would use: in the target script, long enough not to fire on half the chat.
+  const triggerOut = new Map<string, string[]>();
+  for (const [k, l] of triggerLists) {
+    const have = new Set(l.words.map((w) => w.trim().toLowerCase()));
+    const added: string[] = [];
+    for (const w of kwRaw[k] ?? []) {
+      const t = typeof w === "string" ? w.trim() : "";
+      if (!t || have.has(t.toLowerCase()) || inScript(src, t) && !isLatinLang(src)) continue;
+      if (isLatinLang(tgt) ? !/[A-Za-zÀ-ÿ]{3,}/.test(t) : !inScript(tgt, t) || [...t].length < 2) continue;
+      if (t.length > 40 || added.length >= Math.max(4, l.words.length * 3)) continue;
+      have.add(t.toLowerCase()); added.push(t);
+    }
+    if (added.length) { triggerOut.set(k, [...l.words, ...added]); report.triggersTranslated++; }
+  }
   const kwClean = cleanKeywords({
-    tgt, glossary, original: kw, proposed: kwRaw,
+    tgt, glossary, original: kw, proposed: Object.fromEntries(Object.entries(kwRaw).filter(([k]) => k in kw)),
     entries: entries.map((e, i) => ({ srcName: String(e.name ?? ""), srcText: String(e.content ?? ""), name: String(out[`entry.${i}.name`] ?? e.name ?? ""), text: String(out[`entry.${i}.content`] ?? e.content ?? ""), matchWholeWords: !!e.matchWholeWords && isLatinLang(tgt) })),
   });
   const kwOut = kwClean.keywords;
@@ -706,15 +911,17 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
 
   // 4. Interface (TSX)
   const tsxOut: Record<string, string> = {};
-  // Files compiled from the interface document are compiled again from the translated document instead.
-  const tsxTodo = files.filter(([name, code]) => !docOwned.has(name) && hasVisibleProse(code, src));
+  /** Files whose second pass (the texts the rewrite left) could not be asked for. */
+  const fillFailed: string[] = [];
+  // Files compiled from the interface document are compiled again from the translated document instead (tsxTodo, above).
   const tsxRules = `You localize one file of a game's React (TSX) interface from ${LANG_NAME[src]} into ${LANG_NAME[tgt]}. Return the COMPLETE file in one \`\`\`tsx block, nothing else.
 Translate ONLY text a player reads on screen: JSX text, aria-label/title/placeholder text, display strings in label maps and string tables (const STR = { ... }), captions and fallback text. Translate plainly: never leave a ${LANG_NAME[src]} word next to its translation or add a translation in parentheses.
 Never change: code, className / CSS / style values, ids, object keys, import paths, data-* attributes, any string compared with === / !== / switch-case / includes, variable ids (${varIds.join(", ")}), and these state values: ${stateValues.filter((w) => logic.has(w)).join(", ") || "(none)"}. Values of name, id, key, value, type, kind, state or mode fields stay exactly as written even when they are character names (the code looks them up); translate the label shown next to them instead. Keep every line without player-visible text byte-identical. Glossary: ${JSON.stringify(glossary)}`;
   // Interface texts translated one by one get their own rules (no state values to keep: those are never sent).
   const uiText = uiRules(src, tgt, glossary);
   /** Translate picked-out display strings in batches; a batch cut off at the output cap is split, never resent whole. */
-  const translateStrings = async (items: DisplayString[]): Promise<Record<string, string>> => {
+  /** `onFail`: called when a batch could not be asked at all (the call itself failed), not when the model left a text. */
+  const translateStrings = async (items: DisplayString[], onFail?: () => void): Promise<Record<string, string>> => {
     const map: Record<string, string> = {};
     const batches: DisplayString[][] = [];
     let cur: DisplayString[] = [], size = 0;
@@ -724,10 +931,18 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
     }
     if (cur.length) batches.push(cur);
     const run = async (b: DisplayString[]): Promise<void> => {
+      let threw = false;
       for (let t = 0; t < 2 && b.length; t++) {
         try {
+          threw = false;
           const r = parseJsonObject((await call([{ role: "system", content: uiText }, { role: "user", content: JSON.stringify(Object.fromEntries(b.map((i) => [i.id, i.text])), null, 1) }], { json: true, maxTokens: 16000 })).text);
-          for (const i of b) { const v = r[i.id]; if (typeof v === "string" && v.trim()) map[i.id] = stripGlosses(i.text, v, src, tgt, logic); }
+          for (const i of b) {
+            const v = r[i.id];
+            if (typeof v !== "string" || !v.trim()) continue;
+            // A sentence with numbered holes must come back with every hole, in order, or it cannot be put back.
+            if (i.parts) { if (splitMessage(i.parts, v)) map[i.id] = v; continue; }
+            map[i.id] = stripGlosses(i.text, v, src, tgt, logic);
+          }
           b = b.filter((i) => !(i.id in map));
         } catch (e) {
           if (isTruncation(String((e as Error).message)) && b.length > 1) {
@@ -735,12 +950,19 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
             await run(b.slice(0, half)); await run(b.slice(half));
             return;
           }
+          threw = true;
         }
       }
+      if (threw && b.length) onFail?.();
     };
     await pool(batches, 3, run);
     return map;
   };
+  /** Of a translated file's display texts, those still in the source language. Letters tell for Chinese, Korean
+   *  and Russian; between Latin-script languages only a five-word run does (names and ids stay Latin anyway). */
+  const stillSource = (items: DisplayString[]) => items.filter((i) => (isLatinLang(src)
+    ? !isLatinLang(tgt) && /(?:[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’-]*[ ,;:]+){4,}[A-Za-zÀ-ÿ]/.test(i.text)
+    : hasScript(src, i.text)));
   let tDone = 0;
   await pool(tsxTodo, 3, async ([name, code]) => {
     let last = "";
@@ -781,9 +1003,27 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
         } catch (e) { last = (e as Error).message; }
       }
     }
+    // What a whole-file rewrite left behind. The rewrite is checked for what it must not change, never for what
+    // it should have: a model that skipped a table or a screen passed. Texts still in the source language are
+    // picked out of the result and translated one by one (the same pass a too-big file gets).
+    if (tsxOut[name] && !report.tsxPartial.includes(name)) {
+      const base = tsxOut[name]!;
+      const rest = stillSource(extractDisplayStrings(base, src, logic));
+      if (rest.length) {
+        try {
+          const map = await translateStrings(rest, () => { if (!fillFailed.includes(name)) fillFailed.push(name); });
+          const next = applyDisplayStrings(base, rest, map);
+          if (next !== base && !checkTsxRewrite(base, next, logic).length) { tsxOut[name] = next; report.tsxFilled += Object.keys(map).length; }
+        } catch { if (!fillFailed.includes(name)) fillFailed.push(name); /* the rewrite stands; what is left is counted below */ }
+      }
+    }
     // A card that keeps its texts in a string table and names its language (const LANG = "en") now speaks the
     // target language: say so, the way the card's own build step does for each language it ships.
     if (tsxOut[name]) tsxOut[name] = retargetLang(tsxOut[name]!, src, tgt);
+    if (tsxOut[name] && isLatinLang(tgt)) {
+      const plain = plainPunctuation(tsxOut[name]!, logic);
+      if (plain !== tsxOut[name] && !checkTsxRewrite(tsxOut[name]!, plain, logic).length) tsxOut[name] = plain;
+    }
     if (!tsxOut[name]) { report.tsxKeptOriginal.push(name); report.issues.push(`interface file ${name} left in ${LANG_NAME[src]} (${last})`); }
     tDone++; onProgress?.("interface", tDone, tsxTodo.length);
   });
@@ -791,7 +1031,7 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
   // read each other's data, so they are judged together; a file left in the source language keeps its names too.
   const rootRenames = displayedNameRenames(ownCode.map(([, c]) => c), glossary, nameKeep);
   if (rootRenames.size) for (const [file, code] of ownCode) {
-    if (report.tsxKeptOriginal.includes(file)) continue;
+    if (report.tsxKeptOriginal.includes(file) || !wanted(fileKey(file))) continue;
     const base = tsxOut[file] ?? code;
     const next = applyNameRenames(base, rootRenames);
     if (next !== base && !checkTsxRewrite(code, next, logic, rootRenames).length) tsxOut[file] = next;
@@ -801,7 +1041,7 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
   // pass as an interface file's, and are put back only if the code around them is unchanged. Names a part only
   // shows take the glossary's form, as in the files above.
   const customOut = new Map<string, string>();
-  for (const [ci, c] of ui.custom.entries()) {
+  for (const [ci, c] of customTodo.entries()) {
     const wrapped = customCode[ci]!;
     const where = `custom part ${String(getAt(uiDoc, [...c.path.slice(0, -1), "id"]) ?? c.path.join("."))}`;
     const items = hasVisibleProse(wrapped, src) ? extractDisplayStrings(wrapped, src, logic) : [];
@@ -848,11 +1088,11 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
       if (k !== BRAND && inScript(tgt, v) && name.includes(k)) name = name.split(k).join(v);
     }
   }
-  const description = T("meta.description", input.description);
+  let description = T("meta.description", input.description);
   schema.name = name; schema.description = description;
   (schema.entries ?? []).forEach((e: any, i: number) => {
     e.name = T(`entry.${i}.name`, e.name);
-    e.content = T(`entry.${i}.content`, e.content);
+    e.content = T(`entry.${i}.content`, unpinned.get(`entry.${i}.content`) ?? e.content);
     if (kwOut[`entry.${i}.keywords`]) e.keywords = kwOut[`entry.${i}.keywords`];
     if (kwOut[`entry.${i}.secondaryKeywords`]) e.secondaryKeywords = kwOut[`entry.${i}.secondaryKeywords`];
     // Chinese has no word boundaries; Korean glues particles onto words (엘리스가, 엘리스를); Russian
@@ -861,8 +1101,9 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
   });
   // A default the final interface code still quotes word for word is state the code checks
   // (a kept-original file, a record compared field by field): it stays in the source language.
-  const finalCode = files.map(([name, code]) => tsxOut[name] ?? code).join("\n");
-  const quotedInCode = (t: string) => finalCode.includes(JSON.stringify(t)) || finalCode.includes(`'${t.replace(/'/g, "\\'")}'`);
+  // A behaviour's own script and a panel's script are not rewritten: what they quote counts as well.
+  const finalCode = [...files.map(([name, code]) => tsxOut[name] ?? code), ...schemaLeaves(S).filter((l) => l.rule?.cls === "code" && l.path[0] !== "rootComponent" && l.path[0] !== "customUI").map((l) => l.text)].join("\n");
+  const quotedInCode = (t: string) => quotedIn(finalCode, t);
   for (const leaf of defaultLeaves) {
     const v = schema.variables?.[leaf.i];
     if (!v || !(leaf.key in out)) continue;
@@ -892,12 +1133,33 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
     b.name = named(`book.${i}.name`, b.name);
     if (b.description != null) b.description = T(`book.${i}.description`, b.description);
   });
+  // Texts from the table go back where they came from. A value an effect writes that the final code still quotes
+  // word for word is checked by the code after all: it stays.
+  for (const [k, u] of tableUnits) {
+    const next = out[k];
+    if (typeof next !== "string" || !next.trim()) continue;
+    if (u.rule.cls === "value" && quotedInCode(units[k]!)) continue;
+    setAt(schema, u.path, u.rule.prompt ? next : next.trim());
+  }
+  for (const f of valueFollows) {
+    const next = out[f.key];
+    if (typeof next !== "string" || !next.trim() || quotedInCode(units[f.key]!)) continue;
+    setAt(schema, f.path, f.key.startsWith("var.") ? next : next.trim());
+  }
+  for (const [k, words] of triggerOut) setAt(schema, triggerLists.get(k)!.path, words);
+  // A text a reaction looks for in a message is what the narrator now writes: the glossary's form of it.
+  for (const v of triggerValues) {
+    if (only && !wanted(partOfUnit(`x.${v.path.join(".")}`, S))) continue;
+    const form = glossary[v.text];
+    if (typeof form === "string" && form.trim() && form !== v.text && (isLatinLang(tgt) || inScript(tgt, form))) { setAt(schema, v.path, form.trim()); report.triggersTranslated++; }
+  }
   schema.settings = schema.settings ?? {};
   if (greetingIsEntry) schema.settings.greeting = schema.entries[greetIdx].content;
   else if (settings.greeting != null) schema.settings.greeting = T("settings.greeting", settings.greeting);
-  if (settings.systemPrompt) schema.settings.systemPrompt = T("settings.systemPrompt", settings.systemPrompt);
+  if (settings.systemPrompt) schema.settings.systemPrompt = T("settings.systemPrompt", unpinned.get("settings.systemPrompt") ?? settings.systemPrompt);
   if (/^(you|player|你|玩家|tú|jugador|당신|플레이어|kamu|pemain|ты|игрок)$/i.test(String(settings.playerName ?? ""))) schema.settings.playerName = PLAYER_YOU[tgt];
   for (const [file, code] of Object.entries(tsxOut)) {
+    if (file.startsWith(LEGACY_FILE)) { const c = schema.customUI?.[Number.parseInt(file.slice(LEGACY_FILE.length), 10)]; if (c) c.tsxCode = code; continue; }
     const f = schema.rootComponent.files[file];
     if (typeof f === "string") schema.rootComponent.files[file] = code; else f.content = code;
   }
@@ -924,6 +1186,7 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
       } catch (e) {
         report.issues.push(`interface document translated, but its interface could not be compiled again (${(e as Error).message.slice(0, 120)}); the player still sees the ${LANG_NAME[src]} interface`);
         report.problems.push({ kind: "interface_kept", field: "interface", where: "uiDoc", detail: "" });
+        report.untranslatedParts.push("ui");
       }
     }
   }
@@ -940,6 +1203,110 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
   }
   // The stored precompiled bundle no longer matches the files; the renderer recompiles when the hash differs.
   if ((Object.keys(tsxOut).length || retargeted) && schema.rootComponent?.compiled) delete schema.rootComponent.compiled;
+
+  // 5b. Words the card both shows and checks (a mood, a place, an item, a name a picker compares) take one form in
+  // every place at once, or stay as written where one place cannot be rewritten (card-translate-rename.ts). An update
+  // renames only the words its version already renamed, in the parts it translates.
+  const meta = {
+    name, description: String(description ?? ""),
+    extendedDescription: input.extendedDescription ? String(T("meta.extended_description", input.extendedDescription)) : input.extendedDescription ?? null,
+    announcement: input.announcement ? String(T("meta.announcement", input.announcement)) : input.announcement ?? null,
+  };
+  const forms = new Map<string, string>();
+  let unnamed: string[] = [];
+  if (only) {
+    for (const [k, v] of Object.entries(input.renameSeed ?? {})) if (typeof v === "string" && v.trim()) forms.set(k, v);
+  } else if (input.decideRenames !== false) {
+    const blob = JSON.stringify(schema);
+    // Besides the state found above: the strings the interface code itself compares or looks up by ({ name: "琉璃" }
+    // picked by name, a case label), which are the names and labels a picker shows.
+    const codeWords: string[] = [];
+    for (const [, code] of [...ownCode, ...customCode.map((c) => ["", c] as [string, string])]) {
+      try { for (const l of tsxLiterals(code)) if ((l.role === "compare" || l.role === "key") && l.text.length <= 40 && inScript(src, l.text)) codeWords.push(l.text); } catch { /* unparsed: its words are kept by the rename check */ }
+    }
+    const exclude = new Set<string>([...varIds, ...JS_WORDS, BRAND, ...[...JS_WORDS].map((w) => w.toUpperCase())]);
+    const base = renameCandidates([...state, ...varValues, ...codeWords], src, exclude, new Set(codeWords));
+    const siblings = listSiblings(schema, base);
+    const words = (siblings.length ? renameCandidates([...base, ...siblings], src, exclude, new Set([...codeWords, ...siblings])) : base)
+      .filter((w) => blob.includes(w)).slice(0, 300);
+    // Every word is named by one call, so a panel's labels read alike ("the bun shop" from the prose glossary next to
+    // "Hospital" did not). People keep the glossary's names; the glossary is the fallback for a word left out.
+    const ask = words;
+    if (ask.length) {
+      // What each word is, for the model: the variable it is a value of.
+      const hint = (w: string) => {
+        const v = variables.find((x) => { const leaves: string[] = []; const l = (y: unknown, d = 0): void => { if (typeof y === "string") leaves.push(y.trim()); else if (y && typeof y === "object" && d < 6) { if (!Array.isArray(y)) leaves.push(...Object.keys(y)); Object.values(y).forEach((z) => l(z, d + 1)); } }; l(x.defaultValue); l(x.options); return leaves.includes(w); });
+        return v ? `value of "${String(v.name ?? v.id)}"` : "a value the rules check";
+      };
+      // A long list comes back with some words left out: those are asked again once on their own.
+      const nameAll = async (list: string[], used: string[] = []) => {
+        const r = await call([
+          { role: "system", content: "You name the values of a game in another language. Reply with JSON only." },
+          { role: "user", content: `These ${LANG_NAME[src]} words are values a roleplay game stores and shows its player in panels and menus (moods, places, items, statuses, names). Give each the ${LANG_NAME[tgt]} label a player should see: short, the same kind of word (a mood stays one mood, a place one place name), written like a label${isLatinLang(tgt) ? " (no leading article, capitalised like a menu item)" : ""}, no quotes, no brackets, no explanations, no two words with the same label. People's names are exactly the glossary's. Return {"terms":{"source":"target"}} with every word as a key.\n\nGLOSSARY: ${JSON.stringify(glossary).slice(0, 6000)}${used.length ? `\n\nThese labels are taken by other words; give each word its own, and a word that is part of a longer name the label of just that part: ${JSON.stringify(used.slice(0, 200))}` : ""}\n\nWORDS: ${JSON.stringify(Object.fromEntries(list.map((w) => [w, hint(w)])))}` },
+        ], { json: true, maxTokens: 8000 });
+        const more = (parseJsonObject(r.text).terms as Record<string, string>) ?? {};
+        dropBroken(more);
+        for (const w of list) if (typeof more[w] === "string" && more[w]!.trim()) forms.set(w, more[w]!.trim());
+      };
+      try {
+        await nameAll(ask);
+        const missing = ask.filter((w) => !forms.has(w));
+        if (missing.length) await nameAll(missing);
+        // Two words given one label would become one state ("星穹玻璃" and "玻璃花房" both "Starry Glass Greenhouse"):
+        // the longest keeps it, the others are asked once more for labels of their own.
+        const shared = sharedLabelLosers(ask.filter((w) => forms.has(w)).map((w) => [w, forms.get(w)!] as [string, string]));
+        if (shared.length) {
+          for (const w of shared) forms.delete(w);
+          await nameAll(shared, [...new Set(forms.values())]);
+          const still = sharedLabelLosers(ask.filter((w) => forms.has(w)).map((w) => [w, forms.get(w)!] as [string, string]));
+          for (const w of still) forms.delete(w);
+        }
+      } catch { report.warnings.push("state words got no labels from the model; the glossary's are used"); }
+      for (const w of ask) {
+        const g = Object.prototype.hasOwnProperty.call(glossary, w) ? glossary[w] : undefined;
+        if (!forms.has(w) && typeof g === "string" && g.trim() && g.trim() !== w) forms.set(w, g.trim());
+      }
+      unnamed = ask.filter((w) => !forms.has(w));
+    }
+  }
+  if (forms.size || unnamed.length) {
+    const before = leftoverScan(meta, schema, src, tgt, { keep: new Set() });
+    const renameOpts = {
+      src, tgt, sourceSchema: S,
+      ...(only ? { skipPath: (p: Path) => { const part = partOfPath(p, S); return !part || !wanted(part); }, skipFile: (f: string) => !wanted(fileKey(f)) } : {}),
+    };
+    // A label the interface shows inside a frame it adds ("武將" + "派" became "Military Faction" + " Faction") loses
+    // the frame's word.
+    const codeOf = (x: any): string[] => x?.rootComponent?.files && typeof x.rootComponent.files === "object"
+      ? Object.values(x.rootComponent.files as Record<string, unknown>).map((f) => typeof f === "string" ? f : String((f as any)?.content ?? "")) : [];
+    for (const [w, to] of trimFrameWords(forms, codeOf(S), codeOf(schema))) forms.set(w, to);
+    const done = renameStateWords(schema, meta, forms, renameOpts);
+    // Words kept because code builds names out of them: one scoped model pass edits those lines, then they rename.
+    const costBefore = report.costUsd;
+    const fixed = await fixKeptWords(schema, meta, done.kept, forms, renameOpts, call);
+    if (fixed) {
+      done.renamed.push(...fixed.renamed);
+      done.kept = fixed.kept;
+      report.keptFix = { costUsd: report.costUsd - costBefore, renamed: fixed.renamed.length, edited: fixed.edited, ...(fixed.skipped ? { skipped: fixed.skipped } : {}) };
+    }
+    report.renamed = done.renamed;
+    if (done.renamed.length) {
+      const original = JSON.stringify(S);
+      for (const e of Array.isArray(schema.entries) ? schema.entries : []) if (e && typeof e.content === "string") e.content = dropRenamedGlosses(e.content, done.renamed, original);
+      for (const v of Array.isArray(schema.variables) ? schema.variables : []) for (const f of ["behaviorRules", "description"] as const) if (v && typeof v[f] === "string") v[f] = dropRenamedGlosses(v[f], done.renamed, original);
+    }
+    // A word an update was told to rename but could not is listed too: the parts it kept already use the new form.
+    report.keptWords = done.kept;
+    unnamed = unnamed.filter((w) => JSON.stringify(schema).includes(w));
+    if (done.renamed.length) {
+      name = meta.name; description = meta.description;
+      schema.name = name; schema.description = description;
+    }
+    // A word the model gave no label: it stays as written, and the creator sees it with the others.
+    for (const w of unnamed) if (!report.keptWords.some((k) => k.term === w)) report.keptWords.push({ term: w, why: "no_form" });
+    const after = leftoverScan(meta, schema, src, tgt, { keep: new Set() });
+    if (before.measured) report.stateLeft = { before: before.state.count, after: after.state.count };
+  }
 
   // Chinese chats write fewer directives; tell the narrator in Chinese (only when the card has state).
   if (tgt === "zh" && variables.length) {
@@ -961,6 +1328,11 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
     if ((m = k.match(/^book\.(\d+)\./))) return { field: "entry", where: String(books[Number(m[1])]?.name ?? "") };
     if ((m = k.match(/^ui\.pages\.(\d+)\./))) return { field: "interface", where: String(uiDoc?.pages?.[Number(m[1])]?.name ?? "uiDoc") };
     if (k.startsWith("ui.")) return { field: "interface", where: "uiDoc" };
+    const u = tableUnits.get(k);
+    if (u) {
+      const item = typeof u.path[1] === "number" ? (S as any)[String(u.path[0])]?.[u.path[1]] : null;
+      return { field: u.rule.field ?? "entry", where: String(item?.name ?? item?.id ?? "") };
+    }
     return { field: "entry", where: k };
   };
   for (const k of keys) {
@@ -974,14 +1346,93 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
   report.unitsTotal = keys.length;
   report.unitsMissing = keys.filter((k) => !(k in out)).length;
   report.unitsRefused = keys.filter((k) => !(k in out) && failedWith[k] === "refused").length;
+  for (const k of keys) if (!(k in out)) report.untranslatedParts.push(partOfUnit(k, S));
+  for (const f of report.tsxKeptOriginal) report.untranslatedParts.push(f.startsWith("uiDoc ") ? "ui" : fileKey(f));
+  // A file whose leftover texts could not be asked for (the call failed) is tried again too.
+  for (const f of fillFailed) report.untranslatedParts.push(fileKey(f));
+  // What is still in the source language over the whole result, sent or not. A part this run was asked to
+  // translate that still shows source text is told to the creator. It is not tried again by the next update
+  // (untranslatedParts): the checks above already asked the model twice, and what is left after that is mostly text
+  // this translator never sends (a behaviour's own script). Leaving the part out of the record would mark the
+  // version "needs update" for good, and charge for the same result each time.
+  const kept = new Set<string>([...state, ...varValues, ...keepWords]);
+  const leftover = leftoverScan({ name, description, extendedDescription: meta.extendedDescription ?? "", announcement: meta.announcement ?? "" }, schema, src, tgt, { keep: kept });
+  report.leftover = leftover;
+  if (leftover.measured) {
+    const told = new Set(report.problems.map((p) => `${p.field}\u0000${p.where}`));
+    for (const g of leftover.shown) {
+      if (!wanted(g.part)) continue;
+      if (!told.has(`${g.field}\u0000${g.where}`)) {
+        report.problems.push({ kind: "untranslated", field: g.field, where: g.where, detail: `${g.count} left: ${g.samples.slice(0, 3).join(" | ")}` });
+        report.issues.push(`${g.part}: ${g.count} ${LANG_NAME[src]} text(s) left (${g.samples.slice(0, 2).join(" | ")})`);
+      }
+    }
+  }
+  report.untranslatedParts = [...new Set(report.untranslatedParts)];
   onProgress?.("checks", 1, 1);
 
   return {
     name, description,
-    extendedDescription: input.extendedDescription ? T("meta.extended_description", input.extendedDescription) : input.extendedDescription ?? null,
-    announcement: input.announcement ? T("meta.announcement", input.announcement) : input.announcement ?? null,
-    schema, report,
+    extendedDescription: meta.extendedDescription,
+    announcement: meta.announcement,
+    schema, report, glossary,
+    // An update keeps the version's words: the parts it did not translate still use those forms.
+    renamed: only ? { ...(input.renameSeed ?? {}) } : Object.fromEntries(report.renamed.map((x) => [x.from, x.to])),
   };
+}
+
+/**
+ * A Chinese length in 字 the model carried over as "characters" ("8至18字" -> "8 to 18 characters"): an English
+ * narrator then wrote its 8-18 characters in Chinese. The same numbers next to 字 in the source become words, at
+ * about 0.6 (the rule the prompt already gives, which the model did not always follow).
+ */
+export function charCountsToWords(source: string, out: string): string {
+  const nums = new Set<string>();
+  for (const m of source.matchAll(/(\d+)\s*(?:[至到~～\-–—]\s*(\d+)\s*)?(?:个|個)?(?:汉|漢)?字/g)) { nums.add(m[1]!); if (m[2]) nums.add(m[2]); }
+  if (!nums.size) return out;
+  const w = (n: string) => String(Math.max(1, Math.round(Number(n) * 0.6)));
+  return out.replace(/(\d+)(\s*(?:to|-|–|—|~)\s*)?(\d+)?(\s*)(?:Chinese\s+)?characters?\b/gi, (all, a: string, sep: string | undefined, b: string | undefined, sp: string) => {
+    if (!nums.has(a) || (b && !nums.has(b))) return all;
+    return b ? `${w(a)}${sep}${w(b)}${sp}words` : `${w(a)}${sp}${Number(w(a)) === 1 ? "word" : "words"}`;
+  });
+}
+
+/**
+ * Labels that repeat a word the interface adds around them. The source code shows a value inside a frame it adds
+ * (name + "派"); the translated code adds the frame's translation (name + " Faction"); a label that already ends
+ * (or starts) with that word ("Military Faction") would read "Military Faction Faction". Returns the shortened labels.
+ */
+export function trimFrameWords(forms: ReadonlyMap<string, string>, sourceCodes: readonly string[], outCodes: readonly string[]): Array<[string, string]> {
+  const id = "[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*|\\[[^\\]\\n]{1,40}\\])*";
+  const suffixRe = new RegExp(`${id}\\s*\\+\\s*(["'])([^"'\\n]{1,30})\\1`, "g");
+  const prefixRe = new RegExp(`(["'])([^"'\\n]{1,30})\\1\\s*\\+\\s*${id}`, "g");
+  const cjkFrame = (t: string) => /^[\u4e00-\u9fff]{1,3}$/.test(t);
+  const src = sourceCodes.join("\n");
+  const srcSuffix = [...src.matchAll(suffixRe)].map((m) => m[2]!).filter(cjkFrame);
+  const srcPrefix = [...src.matchAll(prefixRe)].map((m) => m[2]!).filter(cjkFrame);
+  if (!srcSuffix.length && !srcPrefix.length) return [];
+  const out = outCodes.join("\n");
+  const words = (t: string) => t.trim().split(/\s+/).length;
+  const latinFrame = (t: string) => /^[A-Za-zÀ-ÿ'’-]+(?: [A-Za-zÀ-ÿ'’-]+)?$/.test(t.trim()) && words(t) <= 2;
+  const suffixes = srcSuffix.length ? [...new Set([...out.matchAll(suffixRe)].map((m) => m[2]!).filter((t) => /^\s/.test(t) && latinFrame(t)).map((t) => t.trim()))] : [];
+  const prefixes = srcPrefix.length ? [...new Set([...out.matchAll(prefixRe)].map((m) => m[2]!).filter((t) => /\s$/.test(t) && latinFrame(t)).map((t) => t.trim()))] : [];
+  const res: Array<[string, string]> = [];
+  for (const [w, label] of forms) {
+    // Only a word the source shows inside such a frame, and does not hold the frame's word itself.
+    if (srcSuffix.some((f) => w.endsWith(f)) || srcPrefix.some((f) => w.startsWith(f))) continue;
+    let next = label;
+    for (const f of suffixes) if (words(next) > words(f) && next.toLowerCase().endsWith(" " + f.toLowerCase())) next = next.slice(0, next.length - f.length - 1).trim();
+    for (const f of prefixes) if (words(next) > words(f) && next.toLowerCase().startsWith(f.toLowerCase() + " ")) next = next.slice(f.length + 1).trim();
+    if (next !== label && next) res.push([w, next]);
+  }
+  return res;
+}
+
+/** Of words given the same label, all but the longest (the full name keeps its label). */
+export function sharedLabelLosers(pairs: ReadonlyArray<readonly [string, string]>): string[] {
+  const by = new Map<string, string[]>();
+  for (const [w, l] of pairs) { const k = l.trim().toLowerCase(); by.set(k, [...(by.get(k) ?? []), w]); }
+  return [...by.values()].filter((ws) => ws.length > 1).flatMap((ws) => [...ws].sort((a, b) => b.length - a.length || a.localeCompare(b)).slice(1));
 }
 
 export const DIRECTIVE_REMINDER_ZH_HEADER = "## 状态指令（必须遵守）";

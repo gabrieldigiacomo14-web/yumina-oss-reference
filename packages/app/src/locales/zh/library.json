@@ -234,7 +234,8 @@
     "lastPlayed": "上次游玩",
     "lastEdited": "上次编辑",
     "created": "创建时间",
-    "tokens": "Token",
+    "tokens": "内容 Token",
+    "turnTokens": "每回合 Token",
     "estTime": "预计时长",
     "share": "分享",
     "inviteTesters": "邀请好友试玩",
@@ -281,6 +282,7 @@
     "totalPlaytime": "累计游玩",
     "openGallery": "查看图集（{{count}} 张）",
     "galleryImageAlt": "图集第 {{index}} 张，共 {{total}} 张",
+    "galleryVideoAlt": "图集第 {{index}} 项（视频），共 {{total}} 项",
     "updateHistory": "更新记录",
     "updateHistorySaveFirst": "保存作品后可查看更新记录。",
     "updateHistoryLoading": "正在加载更新记录…",
@@ -626,7 +628,7 @@
       "errorBase": "目前只支持 SDXL 系列模型",
       "errorType": "只能导入 LoRA 和底模",
       "errorFetch": "无法获取该模型",
-      "errorQuota": "套餐存储空间不足",
+      "errorQuota": "会员存储空间不足",
       "errorImport": "导入失败",
       "tabMine": "我的",
       "tabCommunity": "广场",
@@ -904,7 +906,7 @@
         "gptImage2": "上一代 · 慢",
         "flux2Pro": "性价比",
         "flux2Max": "细节多",
-        "flux3": "最新 · 场景丰富",
+        "flux31": "最新 · 场景丰富",
         "qwenImage3": "便宜 · 慢",
         "qwenImage3Pro": "细节多 · 慢",
         "grokImagine": "最便宜 · 快",
@@ -1021,7 +1023,7 @@
       "generating": "生成中…",
       "wait": "通常十几秒，整曲会更久，别关这个窗。",
       "failed": "生成失败，再试一次",
-      "noCredits": "蘑菇不够",
+      "noCredits": "蘑菇币不够",
       "unavailable": "现在不能生成音乐",
       "thisRun": "本次 {{count}} 蘑菇币 · 约 15 秒出曲",
       "play": "播放",
@@ -1898,7 +1900,12 @@
           "hunyuan": {
             "name": "混元 3D 3.1 Pro",
             "maker": "Tencent",
-            "facts": "近看最清晰 · 约 4 分钟"
+            "facts": "约 4 分钟"
+          },
+          "hunyuan36": {
+            "name": "混元 3D 3.6",
+            "maker": "Tencent",
+            "facts": "脸最清楚 · 约 5 分钟"
           },
           "rodin": {
             "name": "Rodin Gen-2.5",
@@ -1916,7 +1923,7 @@
             "facts": "最快，约 40 秒 · 近看偏糊，适合打草稿"
           },
           "meshy": {
-            "name": "Meshy 7.1",
+            "name": "Meshy 7.5",
             "maker": "Meshy",
             "facts": "约 2 分钟"
           }
@@ -1986,6 +1993,11 @@
           "name": "音效",
           "desc": "按文字做短音效。",
           "placeholder": "例：木门吱呀打开"
+        },
+        "scene-audio": {
+          "name": "整段场景",
+          "desc": "多人台词、环境声和音乐一次做成。",
+          "placeholder": "谁说什么、在哪里、背景声和音乐"
         },
         "voice": {
           "name": "配音",
@@ -2478,6 +2490,7 @@
         "voice": "声音",
         "music": "音乐",
         "sfx": "音效",
+        "scene": "整段场景",
         "bgm": "背景乐",
         "song": "带人声的歌",
         "mine": "我的声音",
@@ -2577,6 +2590,20 @@
       },
       "emptyStudio": "还没有作品",
       "moreActions": "更多",
+      "own": {
+        "pin": "在个人主页置顶",
+        "unpin": "取消置顶",
+        "hide": "在个人主页隐藏",
+        "show": "在个人主页显示",
+        "remove": "从广场删除",
+        "pinned": "置顶",
+        "hidden": "已隐藏",
+        "pinnedProfile": "个人主页置顶",
+        "hiddenProfile": "个人主页隐藏",
+        "removeTitle": "从广场删除？",
+        "removeBody": "点赞和评论会一起删除。文件还在你的素材库里。",
+        "removeBodyStory": "点赞和评论会一起删除。图片还在原来的聊天里。"
+      },
       "resizeSettings": "拖动调整设置栏宽度",
       "tools": "工具",
       "copyRef": "复制引用",
@@ -2807,6 +2834,7 @@
         },
         "engineTag": {
           "lyria": "推荐",
+          "lyria4": "最新",
           "bgm-mureka": "整曲",
           "song-mureka": "推荐",
           "song": "定长",
@@ -2851,7 +2879,8 @@
         "empty": {
           "voice": "还没有配音",
           "music": "还没有音乐",
-          "sfx": "还没有音效"
+          "sfx": "还没有音效",
+          "scene": "还没有场景"
         },
         "emptyBody": "在左边写一句就能开始",
         "kind": {
@@ -2946,6 +2975,8 @@
         "noSaved": "还没收藏声音，去广场看看",
         "morePlaza": "去广场找更多声音",
         "dramaHint": "会照着方括号里的提示演，不会念出来",
+        "per100": "{{count}} 蘑菇币 / 100 字",
+        "modelTag": { "s3": "推荐", "drama": "演技更足" },
         "scenesLead": "试试",
         "scene": {
           "line": {
@@ -2974,6 +3005,8 @@
           }
         },
         "sfxPh": "说一个声音，例如：木门吱呀一声慢慢打开",
+        "scenePh": "写下谁说什么、在哪里、背景声和音乐。例如：\n深夜客栈，窗外下雨，没有音乐。\n林霜（女剑客，压低声音）：别点灯，外面有人。\n阿福（少年伙计，紧张）：姑娘，你是什么人？",
+        "sceneRule": "按时长收费，做出来短了退差价",
         "loopOn": "循环",
         "loopOff": "不循环",
         "sfxIdea": {
@@ -3222,8 +3255,7 @@
         "textOnly": "仅文字",
         "seconds": "最长 {{count}} 秒",
         "sound": "带声音",
-        "lastFrame": "首尾帧",
-        "wait": "约 {{time}}"
+        "lastFrame": "首尾帧"
       },
       "connectAi": "连接 AI",
       "lora": {
@@ -3431,6 +3463,7 @@
       "assistant": {
         "free": "免费",
         "usedUp": "今日已用完",
+        "copyAll": "全部复制",
         "perReply": "约 {{low}}–{{high}}/条",
         "newChat": "新对话",
         "view": "看大图",
@@ -3584,7 +3617,7 @@
     },
     "moreLimit": {
       "title": "继续生成？",
-      "body": "这一小时你已经生成了很多次，要继续吗？每次照常扣蘑菇。",
+      "body": "这一小时你已经生成了很多次，要继续吗？每次照常扣蘑菇币。",
       "confirm": "继续"
     }
   },

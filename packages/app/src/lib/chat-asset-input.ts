@@ -1,6 +1,6 @@
-import { MAX_CHAT_IMAGE_BYTES, type ChatImageAttachment, type ChatImageInput } from "@yumina/shared";
+import type { ChatImageAttachment, ChatImageInput } from "@yumina/shared";
 import { getAssetCdnUrl } from "./asset-url";
-import { readChatImages } from "./chat-image-input";
+import { MAX_CHAT_IMAGE_INPUT_BYTES, readChatImages } from "./chat-image-input";
 
 /** Read the original asset, never its thumbnail. The existing chat pipeline
  * validates and snapshots these bytes so later library edits cannot alter history. */
@@ -13,12 +13,12 @@ export async function readChatAsset(asset: ChatImageAttachment, signal?: AbortSi
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   try {
-    if (Number(response.headers.get("content-length")) > MAX_CHAT_IMAGE_BYTES) throw new Error("size");
+    if (Number(response.headers.get("content-length")) > MAX_CHAT_IMAGE_INPUT_BYTES) throw new Error("size");
     while (true) {
       const chunk = await reader.read();
       if (chunk.done) break;
       size += chunk.value.byteLength;
-      if (size > MAX_CHAT_IMAGE_BYTES) throw new Error("size");
+      if (size > MAX_CHAT_IMAGE_INPUT_BYTES) throw new Error("size");
       chunks.push(new Uint8Array(chunk.value));
     }
     const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() || asset.mimeType;

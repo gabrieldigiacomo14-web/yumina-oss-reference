@@ -31,6 +31,47 @@ const parser = new ResponseParser();
 
 /** `[id: …` with no `]` yet, at the very end. */
 const TRAILING_INCOMPLETE = /\[[\w\p{L}\p{N}$·・-]+(?:\.[\w\p{L}\p{N}$·・-]+(?: [\w\p{L}\p{N}$·・-]+)*)*(?:@[^\]:：\n"]{0,60})?\s*:[^\]]*$/u;
+/** `[id: set {` / `[id.path: push [`: a directive whose value is an object or a list. */
+const VALUE_DIRECTIVE_OPENER = /\[\s*[\w\p{L}\p{N}$·・-]+(?:\.[\w\p{L}\p{N}$·・-]+(?: [\w\p{L}\p{N}$·・-]+)*)*\s*:\s*(?:set|merge|push|delete)\s+(?=[{[])/gu;
+
+/**
+ * Whether the object or list that starts at `from` has ended, and with it the
+ * directive that holds it. Counts brackets the way the response parser does
+ * (text inside JSON strings does not count). A paragraph break before the end
+ * means the story went on, so that is not a directive still arriving.
+ */
+function valueDirectiveEnded(text: string, from: number): boolean {
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "\n" && text[i + 1] === "\n") return true;
+    if (escape) { escape = false; continue; }
+    if (c === "\\") { escape = true; continue; }
+    if (inString) { if (c === '"') inString = false; continue; }
+    if (c === '"') inString = true;
+    else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+    // The value is whole: the directive has ended once anything follows it.
+    if (depth === 0) return text.slice(i + 1).trim().length > 0;
+  }
+  return false;
+}
+
+/**
+ * Cut an `[id: set {…` directive that is still arriving. Its value closes
+ * inner lists (`"tags":["a","b"]`) long before the directive itself ends, so
+ * "no `]` yet" does not find it.
+ */
+function holdBackUnfinishedValueDirective(text: string): string {
+  VALUE_DIRECTIVE_OPENER.lastIndex = 0;
+  for (let m = VALUE_DIRECTIVE_OPENER.exec(text); m; m = VALUE_DIRECTIVE_OPENER.exec(text)) {
+    if (!valueDirectiveEnded(text, m.index + m[0].length)) return text.slice(0, m.index);
+  }
+  return text;
+}
+
 /** A last line that opened a bracket and has not closed it (`[sta`). */
 const TRAILING_OPEN_BRACKET_LINE = /(^|\n)[ \t]*\[[^\]\n]*$/;
 /** `[image: handle]` — the server turns it into an embed after the reply. */
@@ -53,7 +94,7 @@ export function cleanDisplayText(text: string, opts: DisplayTextOptions = {}): s
     .replace(BG_TAG, "")
     .replace(TRAILING_INCOMPLETE, "");
   if (opts.streaming) {
-    out = out
+    out = holdBackUnfinishedValueDirective(out)
       .replace(BARE_IMAGE_HANDLE, "")
       .replace(PARTIAL_BOOKKEEPING_TAIL_RE, "")
       .replace(TRAILING_OPEN_BRACKET_LINE, "$1");

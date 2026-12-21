@@ -87,6 +87,27 @@ test("one deleted save comes back on its own; a branch whose parent is gone beco
   assert.equal(await count(sql`SELECT count(*) n FROM play_sessions WHERE id = ${main}`), 0, "deleted without a batch: gone for good");
 });
 
+test("a save too big for one copy is kept in pieces and comes back whole", async () => {
+  const { uid, main } = await setup();
+  const batch = crypto.randomUUID();
+  // A tiny limit stands in for the 256 MB jsonb cap: every message lands in a row of its own.
+  await db.transaction(async (tx) => {
+    const execute = (s: SQL) => tx.execute(s) as unknown as Promise<{ rows: Record<string, unknown>[] }>;
+    assert.equal(await trashSessions(execute, uid, [main], { id: batch }, 1), 1);
+    await deleteSessionsKeepingUsage(execute, uid, { sessionId: main });
+  });
+  assert.ok(await count(sql`SELECT count(*) n FROM session_trash WHERE batch_id = ${batch} AND payload ? 'messages'`) >= 3);
+  const [listed] = await listTrash(run, uid);
+  assert.equal(listed!.saves, 1);
+  assert.equal(listed!.messages, 3);
+  assert.deepEqual(listed!.names, ["main"]);
+  const restored = await db.transaction((tx) => restoreTrash((s) => tx.execute(s) as never, uid, batch));
+  assert.deepEqual(restored!.saves, 1);
+  assert.deepEqual((await db.execute(sql`SELECT content FROM messages WHERE session_id = ${main} ORDER BY created_at`)).rows.map((r) => r.content),
+    ["hello", "a long fight", "the vow"]);
+  assert.equal(await count(sql`SELECT count(*) n FROM checkpoints WHERE session_id = ${main}`), 1);
+});
+
 test("after 48 hours a copy cannot be restored and is purged", async () => {
   const { uid, main } = await setup();
   const old = crypto.randomUUID();

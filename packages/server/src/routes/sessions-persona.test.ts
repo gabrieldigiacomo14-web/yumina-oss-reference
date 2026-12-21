@@ -43,7 +43,7 @@ test("session HTTP create, lock, conflict, reload, explicit none and unlock use 
     const { data: empty } = await none.json() as IdentityResponse;
     assert.equal(empty.persona, null, "legacy response shape remains available");
     assert.equal(empty.sessionPersona.persona, null);
-    assert.equal(empty.state.metadata.personaName, account!.username);
+    assert.equal(empty.state.metadata.personaName, account!.name);
     assert.deepEqual(empty.state.metadata.personaEntries, []);
     const unlock = await request(`/${id}/persona-lock`, "PUT", { locked: false, expectedVersion: empty.sessionPersona.selectionVersion });
     assert.equal(unlock.status, 200);

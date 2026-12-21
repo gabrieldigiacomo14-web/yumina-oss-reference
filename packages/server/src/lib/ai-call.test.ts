@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mayChange, writesOf, type AiOutputField, type GameState, type WorldDefinition } from "@yumina/engine";
+import { GAME_MEMORIES_KEY, addAiWords, addMemoryLine, mayChange, memoriesForAi, storedMemories, writesOf, type AiOutputField, type GameState, type WorldDefinition } from "@yumina/engine";
 import { buildAiCallPrompt, extractJson, findCalledAi, randomFields, routeFields, validateFields } from "./ai-call.js";
 
 const world = {
@@ -173,4 +173,38 @@ test("a called AI that names what it may change writes only that; its other fiel
   // nothing at all
   assert.deepEqual(narrowed([]).effects, []);
   assert.deepEqual(narrowed([]).skipped, ["favor", "bag"]);
+});
+
+test("a called AI that names a memory the game writes to is handed its last lines; one that names none is sent what it always was", () => {
+  const game = {
+    ...world,
+    memories: [{ id: "shop-talk", name: "店里的对话", kind: "transcript" }],
+    worldbooks: [
+      ...world.worldbooks!,
+      { id: "judge", name: "裁判", order: 3, host: "card", activation: { mode: "always" }, station: { kind: "worker", trigger: { on: "ui" }, task: "记下说过的话。", say: "none", sees: { memories: [{ id: "shop-talk", limit: 2 }] }, addsTo: ["shop-talk"] } },
+    ],
+  } as unknown as WorldDefinition;
+  let kept = storedMemories(state);
+  for (const [who, text, data] of [["玩家", "有伞吗？", undefined], ["沈霏", "最后一把。", { 柜台: "开着" }], ["玩家", "我要了。", undefined]] as const) {
+    const added = addMemoryLine(game, kept, "shop-talk", { who, text, data });
+    assert.equal(added.ok, true);
+    if (added.ok) kept = added.memories;
+  }
+  const playing = { ...state, metadata: { [GAME_MEMORIES_KEY]: kept } } as unknown as GameState;
+
+  const judge = game.worldbooks!.find((b) => b.id === "judge")!;
+  const system = String(buildAiCallPrompt({ world: game, state: playing, book: judge, station: judge.station!, input: "", history: [], thread: [], memories: memoriesForAi(game, judge.station, storedMemories(playing)) })[0]!.content);
+  assert.match(system, /店里的对话, the latest 2 lines, oldest first:\n沈霏: 最后一把。  \[\{"柜台":"开着"\}\]\n玩家: 我要了。/);
+  assert.doesNotMatch(system, /有伞吗/);
+
+  // The phone contact names no such memory: the same prompt with or without the session's lines.
+  const phone = game.worldbooks![0]!;
+  const args = { world: game, book: phone, station: phone.station!, input: "在吗？", history: [], thread: [] };
+  assert.deepEqual(
+    buildAiCallPrompt({ ...args, state: playing, memories: memoriesForAi(game, phone.station, storedMemories(playing)) }),
+    buildAiCallPrompt({ ...args, state }),
+  );
+
+  // What the judge says goes into the memory it adds to, under its own name.
+  assert.deepEqual(addAiWords(game, kept, judge.station, "裁判", "记下了。")["shop-talk"]!.at(-1), { who: "裁判", text: "记下了。" });
 });

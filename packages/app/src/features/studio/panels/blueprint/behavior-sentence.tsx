@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Children, Fragment, isValidElement, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Check as CheckIcon, ChevronDown, Plus, Variable as VariableIcon, X } from "lucide-react";
 import type { AudioTrack, Condition, Reaction, ReactionEffect, Variable, WorldEntry } from "@yumina/engine";
@@ -46,10 +46,9 @@ const NEW_VARIABLE = "__new__";
 /* ── The words and the slots ─────────────────────────────────────────── */
 
 /** A word of the sentence: quiet, never wraps mid-word. */
-const word = "shrink-0 whitespace-nowrap text-xs text-foreground/55";
+const word = "shrink-0 whitespace-nowrap text-xs text-foreground/70";
 /** A slot: one small sheet of glass in the line of text. */
 const slot = "studio-control h-[26px] min-w-0 rounded-md border px-2 text-xs text-foreground focus:studio-control-focus focus:outline-none disabled:opacity-40";
-const selectSlot = cn(slot, "max-w-full appearance-none pr-6 [&>optgroup]:bg-[#181a24] [&>option]:bg-[#181a24]");
 
 function Word({ text }: { text: string }) {
   return text ? <span className={word}>{text}</span> : null;
@@ -78,14 +77,51 @@ function TextSlot({ value, onCommit, type = "text", placeholder, width = "w-[72p
   );
 }
 
+type SlotOption = { value: string; label: ReactNode; disabled?: boolean; group?: string };
+
+/** The <option>s and <optgroup>s a slot is written with, read as a list. */
+function slotOptions(children: ReactNode, group?: string): SlotOption[] {
+  const out: SlotOption[] = [];
+  Children.toArray(children).forEach((child) => {
+    if (!isValidElement(child)) return;
+    const props = child.props as { value?: unknown; label?: string; disabled?: boolean; children?: ReactNode };
+    if (child.type === "optgroup") out.push(...slotOptions(props.children, props.label));
+    else if (child.type === "option") out.push({ value: String(props.value ?? ""), label: props.children, disabled: props.disabled, group });
+  });
+  return out;
+}
+
+/** A choice in the line: the same dark menu as the rest of the studio, not
+ *  the system's list. Written with <option>s like a select. */
 function SelectSlot({ value, onChange, children, label, width }: { value: string; onChange: (v: string) => void; children: ReactNode; label?: string; width?: string }) {
+  const options = slotOptions(children);
+  const current = options.find((o) => o.value === value);
   return (
-    <span className={cn("relative inline-flex min-w-0", width)}>
-      <select value={value} aria-label={label} title={label} onChange={(e) => onChange(e.target.value)} className={cn(selectSlot, "w-full")}>
-        {children}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-foreground/45" />
-    </span>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" aria-label={label} title={label} data-select-slot=""
+          className={cn(slot, "relative inline-flex max-w-full items-center pr-6 text-left data-[state=open]:studio-control-focus", width)}>
+          <span className="truncate">{current?.label ?? ""}</span>
+          <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-foreground/50" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-[min(60vh,420px)] min-w-[168px] overflow-y-auto rounded-lg border-white/10 bg-[#1b1d27] p-1">
+        {options.map((o, i) => (
+          <Fragment key={`${o.group ?? ""}:${o.value}:${i}`}>
+            {o.group !== undefined && o.group !== options[i - 1]?.group && (
+              <DropdownMenuLabel className={cn("px-2 pb-0.5 pt-1.5 text-[10.5px] font-medium text-foreground/45", i > 0 && "mt-1 border-t border-white/[0.06] pt-2")}>{o.group}</DropdownMenuLabel>
+            )}
+            {!o.disabled && (
+              <DropdownMenuItem onSelect={() => o.value !== value && onChange(o.value)}
+                className={cn("gap-2 rounded-md px-2 py-1.5 text-xs text-foreground/85 focus:bg-white/[0.07] focus:text-foreground", o.value === value && "text-[#f5d48a] focus:text-[#f5d48a]")}>
+                <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                {o.value === value && <CheckIcon className="h-3 w-3 shrink-0" />}
+              </DropdownMenuItem>
+            )}
+          </Fragment>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -115,14 +151,14 @@ function Sentence({ icon, children, onRemove, removeLabel, below, className }: {
 function AddLine({ label, onClick, disabled }: { label: string; onClick?: () => void; disabled?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
-      className="flex h-7 items-center gap-1 rounded-md px-1 -ml-1 text-xs text-foreground/50 transition-colors hover:bg-white/[0.05] hover:text-foreground disabled:opacity-40">
+      className="flex h-7 items-center gap-1 rounded-md px-1.5 -ml-1.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-white/[0.06] hover:text-foreground disabled:opacity-40">
       <Plus className="h-3.5 w-3.5" />{label}
     </button>
   );
 }
 
 function EmptyLine({ text }: { text: ReactNode }) {
-  return <p className="py-1 text-xs text-foreground/40">{text}</p>;
+  return <p className="py-1 text-xs text-foreground/55">{text}</p>;
 }
 
 /** A variable made right here. The picker's last option is "new…"; picking
@@ -149,6 +185,13 @@ function NewVariableLine({ onCreate, onCancel }: { onCreate: (draft: { name: str
   );
 }
 
+/** What the value box of a "set" holds: JSON for a list or table, else a number, true/false or text. */
+function parseConstValue(raw: string): SetEffect["value"] {
+  const text = raw.trim();
+  if (/^[[{]/.test(text)) { try { return JSON.parse(text); } catch { /* plain text that starts with a bracket */ } }
+  return parseSmartValue(raw);
+}
+
 /** The variable picker every sentence uses: the list, and "new…" at the end
  *  when the caller can make one. */
 function VariablePick({ value, variables, onPick, onNew, label, placeholder }: {
@@ -156,9 +199,15 @@ function VariablePick({ value, variables, onPick, onNew, label, placeholder }: {
 }) {
   const { t } = useTranslation("editor");
   const known = variables.some((v) => v.id === value);
+  // A field inside a list or table variable ("falna.lv") reads as that
+  // variable's name and the field, not as an empty picker.
+  const dot = known ? -1 : value.indexOf(".");
+  const root = dot > 0 ? variables.find((v) => v.id === value.slice(0, dot)) : undefined;
+  const field = root ? `${root.name}.${value.slice(dot + 1)}` : undefined;
   return (
-    <SelectSlot value={known ? value : ""} onChange={(v) => (v === NEW_VARIABLE ? onNew?.() : v && onPick(v))} label={label} width="max-w-[160px]">
-      {!known && <option value="" disabled>{placeholder ?? t("behaviors.selectVariable")}</option>}
+    <SelectSlot value={known || field ? value : ""} onChange={(v) => (v === NEW_VARIABLE ? onNew?.() : v && onPick(v))} label={label} width="max-w-[160px]">
+      {field && <option value={value} disabled>{field}</option>}
+      {!known && !field && <option value="" disabled>{placeholder ?? t("behaviors.selectVariable")}</option>}
       {variables.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
       {onNew && <option value={NEW_VARIABLE}>{t("conditionEditor.newVariable")}</option>}
     </SelectSlot>
@@ -352,6 +401,8 @@ function ChangeVariableSentence({ effect, variables, onUpdate, onRemove, onCreat
   const mode = valueModeOf(effect);
   const targetName = variables.find((v) => v.id === effect.path)?.name ?? "";
   const listRandom = mode === "random" && effect.valueRandom?.kind === "list";
+  const constIsJson = effect.value !== null && typeof effect.value === "object";
+  const constText = constIsJson ? JSON.stringify(effect.value) : String(effect.value ?? "");
 
   const setMode = (m: ValueMode) => {
     if (m === "const") {
@@ -384,12 +435,14 @@ function ChangeVariableSentence({ effect, variables, onUpdate, onRemove, onCreat
       )}
       {!listRandom && (
         <SelectSlot value={effect.operation ?? "set"} label={t("behaviors.doFields.operation")} onChange={(v) => patch({ operation: v as SetEffect["operation"] })}>
-          {CHANGE_OPS.map((op) => <option key={op} value={op}>{t(`blueprint.sentence.ops.${op}` as never)}</option>)}
+          {/* merge / push / delete are listed only on an effect that already uses one */}
+          {[...CHANGE_OPS, ...((CHANGE_OPS as readonly string[]).includes(effect.operation ?? "set") ? [] : [effect.operation!])].map((op) => <option key={op} value={op}>{t(`blueprint.sentence.ops.${op}` as never, { defaultValue: op })}</option>)}
         </SelectSlot>
       )}
       {mode === "const" && (
-        <TextSlot value={String(effect.value ?? "")} label={t("behaviors.doFields.value")} placeholder="10" width="w-[72px]"
-          onCommit={(v) => patch({ value: parseSmartValue(v) })} />
+        // A list or table value is shown and edited as JSON, never as "[object Object]".
+        <TextSlot value={constText} label={t("behaviors.doFields.value")} placeholder="10" width={constIsJson ? "w-[140px] flex-1 font-mono" : "w-[72px]"}
+          onCommit={(v) => patch({ value: parseConstValue(v) })} />
       )}
       {mode === "var" && (
         <SelectSlot value={effect.valueRef ?? ""} label={t("behaviors.operandVariable")} onChange={(v) => patch({ valueRef: v })} width="max-w-[140px]">
@@ -524,7 +577,7 @@ export function EffectSentences({ effects, variables, entries, audioTracks, allR
       })}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" className="flex h-7 items-center gap-1 rounded-md px-1 -ml-1 text-xs text-foreground/50 transition-colors hover:bg-white/[0.05] hover:text-foreground data-[state=open]:text-foreground">
+          <button type="button" className="flex h-7 items-center gap-1 rounded-md px-1.5 -ml-1.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-white/[0.06] hover:text-foreground data-[state=open]:text-foreground">
             <Plus className="h-3.5 w-3.5" />{t("blueprint.sentence.addEffect")}
           </button>
         </DropdownMenuTrigger>

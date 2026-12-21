@@ -6,12 +6,14 @@ import { LEVEL_BAND } from "./economy";
  * (features/cosmetics). The storage is the testing build's (tables cosmetics, user_cosmetics, user_appearance, so the
  * two stay one system), but only our own items exist here and they are defined in this file, not edited in a back
  * office: the Yumina Jam 2026 pendants and titles, the ten painted level frames and the four membership frames.
+ * Christmas Village 2026 adds three keepsakes, each a frame and a title (Jason, Dec 20).
  * Banners, effects, name styles, themes, sticker packs and the reward pass are not part of this build.
  *
  * How an item is held:
  *  - Jam items are granted (a user_cosmetics row) when a world is entered, a vote is cast, and results are published.
  *  - Level frames are held from the level that opens them: worked out from the account level, never granted.
  *  - Membership frames are lent by a paid plan for as long as it runs: worked out from the plan, never granted.
+ *  - Christmas keepsakes are held from what the player did in the village: worked out from its claims, never granted.
  * A worn item points at a user_cosmetics row, so a worked-out item gets its row the first time it is put on.
  */
 
@@ -46,13 +48,18 @@ export type CosmeticLook =
   /** A membership frame, painted in code in its plan's colours. */
   | { look: "plan"; plan: PlanFrameTier }
   /** A Jam title: the two-part pill (group on the left, place on the right). */
-  | { look: "medal"; group: JamCosmeticGroup; tier: JamCosmeticTier };
+  | { look: "medal"; group: JamCosmeticGroup; tier: JamCosmeticTier }
+  /** A Christmas keepsake frame, painted in code (features/cosmetics/christmas-scenes.tsx). */
+  | { look: "christmas"; tier: ChristmasTier }
+  /** A Christmas keepsake title: the same two-part pill as the Jam's, in the village's colours. */
+  | { look: "christmas_plate"; tier: ChristmasTier };
 
 /** How an item is held, which is also what the Cosmetics page says about a locked one. */
 export type CosmeticUnlock =
   | { kind: "jam"; group: JamCosmeticGroup; tier: JamCosmeticTier }
   | { kind: "level"; level: number }
-  | { kind: "plan"; plan: PlanFrameTier };
+  | { kind: "plan"; plan: PlanFrameTier }
+  | { kind: "christmas"; tier: ChristmasTier };
 
 export interface CosmeticItem {
   id: string;
@@ -140,10 +147,44 @@ export function levelFrameIds(level: number): string[] {
   return LEVEL_ITEMS.filter((item) => item.unlock.kind === "level" && level >= item.unlock.level).map((item) => item.id);
 }
 
+// ─── Christmas Village 2026 ────────────────────────────────────────────────
+
+/**
+ * Three keepsakes from the Christmas Village (Dec 21-27, 2026), each an avatar frame and a title. Each is held for
+ * good once its step is done, worked out from the village's own claims (quest_claims, periodKind "event"):
+ *   1  Visitor: anything taken in the village (the presents, a spin, a wish, a treat, a found ingredient).
+ *   2  Baker: the recipe book, every one of the six treats baked at least once.
+ *   3  Village Star: the recipe book, and all seven days of the wheel spun (make-up spins count).
+ * With the week's real play (Dec 13-19) about all, a quarter and a tenth of those who take part get each.
+ */
+export const CHRISTMAS_TIERS = [1, 2, 3] as const;
+export type ChristmasTier = (typeof CHRISTMAS_TIERS)[number];
+/** The village's two sets of claims: the wheel, presents and wish; the hearth. */
+export const CHRISTMAS_CLAIM_PERIODS = { village: "christmas-2026", hearth: "christmas-2026-hearth" } as const;
+export const CHRISTMAS_WHEEL_DAYS = 7;
+export const christmasFrameId = (tier: ChristmasTier) => `xmas26_frame_${tier}`;
+export const christmasTitleId = (tier: ChristmasTier) => `xmas26_title_${tier}`;
+/** What a player did in the village, as read from their claims. */
+export interface ChristmasProgress { claimed: boolean; book: boolean; wheelDays: number }
+/** The highest keepsake a player's village claims hold: 0 when they took nothing there. */
+export function christmasTierOf(p: ChristmasProgress): 0 | ChristmasTier {
+  if (!p.claimed) return 0;
+  if (!p.book) return 1;
+  return p.wheelDays >= CHRISTMAS_WHEEL_DAYS ? 3 : 2;
+}
+/** The keepsakes a tier holds: its own and every one under it. */
+export function christmasItemIds(tier: number): string[] {
+  return CHRISTMAS_TIERS.filter((t) => t <= tier).flatMap((t) => [christmasFrameId(t), christmasTitleId(t)]);
+}
+const CHRISTMAS_ITEMS: CosmeticItem[] = CHRISTMAS_TIERS.flatMap((tier) => [
+  { id: christmasFrameId(tier), slot: "avatar_frame" as const, config: { look: "christmas" as const, tier }, unlock: { kind: "christmas" as const, tier } },
+  { id: christmasTitleId(tier), slot: "nameplate" as const, config: { look: "christmas_plate" as const, tier }, unlock: { kind: "christmas" as const, tier } },
+]);
+
 // ─── The catalog ───────────────────────────────────────────────────────────
 
-/** Every item there is, in the order the Cosmetics page lists them: Jam first, then levels, then plans. */
-export const COSMETIC_ITEMS: readonly CosmeticItem[] = [...JAM_ITEMS, ...LEVEL_ITEMS, ...PLAN_ITEMS];
+/** Every item there is, in the order the Cosmetics page lists them: Christmas, Jam, levels, plans. */
+export const COSMETIC_ITEMS: readonly CosmeticItem[] = [...CHRISTMAS_ITEMS, ...JAM_ITEMS, ...LEVEL_ITEMS, ...PLAN_ITEMS];
 export const COSMETICS_BY_ID: ReadonlyMap<string, CosmeticItem> = new Map(COSMETIC_ITEMS.map((item) => [item.id, item]));
 
 /**

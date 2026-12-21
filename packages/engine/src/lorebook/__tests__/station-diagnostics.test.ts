@@ -118,6 +118,11 @@ describe("a worker that will never do anything", () => {
     const echo = book({ id: "echo", station: { kind: "worker", task: "t", trigger: { on: "after", from: "core" } } });
     expect(codes(echo, [echo])).toEqual(["worker.noInputs"]);
   });
+
+  it("accepts any AI", () => {
+    const echo = book({ id: "echo", station: { kind: "worker", task: "t", trigger: { on: "after", from: "*" } } });
+    expect(codes(echo, [echo])).toEqual(["worker.noInputs"]);
+  });
 });
 
 describe("wires that can never carry anything", () => {

@@ -2,13 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { sql } from "drizzle-orm";
+import { and, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Database } from "../db/index.js";
 import type { AppEnv } from "./types.js";
+import { reviews } from "../db/schema.js";
 import { WORLD_FEEDBACK_DDL } from "../db/world-feedback-ddl.js";
-import { createWorldFeedbackService, feedbackWorldIds } from "./world-feedback.js";
+import { createWorldFeedbackService, feedbackWorldIds, visibleFeedbackPost } from "./world-feedback.js";
 import { createWorldFeedbackRoutes } from "../routes/world-feedback.js";
 
 const author = { id: "author" }, other = { id: "other" }, creator = { id: "creator" }, admin = { id: "admin", role: "admin" };
@@ -341,8 +342,8 @@ test("discussion and comment edits enforce the three-minute deadline and ownersh
     const reply = await f.service.reply("world", post.id, other, { content: "My reply" });
     await f.service.editReply("world", post.id, reply.reply.id, other, { content: "My correction" });
     await rejectStatus(f.service.editReply("world", post.id, reply.reply.id, author, { content: "No" }), 403);
-    await f.pg.query("UPDATE reviews SET created_at=now()-interval '3 minutes' WHERE id=$1", [post.id]);
-    await f.pg.query("UPDATE review_replies SET created_at=now()-interval '3 minutes' WHERE id=$1", [reply.reply.id]);
+    await f.pg.query("UPDATE reviews SET created_at=now()-interval '1 hour' WHERE id=$1", [post.id]);
+    await f.pg.query("UPDATE review_replies SET created_at=now()-interval '1 hour' WHERE id=$1", [reply.reply.id]);
     await rejectStatus(f.service.editDiscussion("world", post.id, author, { title: "Late", content: "Late" }), 409);
     await rejectStatus(f.service.editReply("world", post.id, reply.reply.id, other, { content: "Late" }), 409);
   } finally { await f.pg.close(); }
@@ -432,5 +433,18 @@ test("pristine synthetic vote owners do not duplicate written reviews but all au
     assert(rows.some(row => row.id === 'feedback-vote-v4-vote'), 'never hide a row with replies after consolidation');
     await f.service.remove("world", 'feedback-vote-v4-vote', author);
     assert.equal((await f.pg.query("SELECT * FROM world_ratings WHERE user_id='author'")).rows.length, 1, 'archived synthetic owner cannot remove the new active vote');
+  } finally { await f.pg.close(); }
+});
+
+test("a rating with no words counts as stars only until its author writes something", async () => {
+  const f = await fixture();
+  try {
+    const rated = await f.service.saveReview("world", author, { rating: 5 });
+    const written = await f.service.saveReview("world", other, { rating: 4, content: "Good" });
+    const starsOnly = async () => (await f.db.select({ id: reviews.id, rating: reviews.rating }).from(reviews)
+      .where(and(inArray(reviews.id, [rated.id, written.id]), isNull(reviews.deletedAt), sql`NOT ${visibleFeedbackPost}`)));
+    assert.deepEqual(await starsOnly(), [{ id: rated.id, rating: 5 }]);
+    await f.service.saveReview("world", author, { rating: 5, content: "Now with words" });
+    assert.deepEqual(await starsOnly(), []);
   } finally { await f.pg.close(); }
 });

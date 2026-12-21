@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normaliseMultiplayer, readMultiplayer } from "./multiplayer.js";
+import { normaliseMultiplayer, readMultiplayer, worldPlayerCapacity } from "./multiplayer.js";
 
 test("off unless enabled", () => {
   assert.equal(normaliseMultiplayer(undefined), null);
@@ -28,4 +28,15 @@ test("roles: story only, deduped, required only when roles exist", () => {
   assert.equal(m.rolesRequired, true);
   assert.equal(normaliseMultiplayer({ enabled: true, rolesRequired: true })!.rolesRequired, false);
   assert.deepEqual(normaliseMultiplayer({ enabled: true, mode: "rules", roles: [{ id: "a", name: "x" }] })!.roles, []);
+});
+
+test("listing badges cover configured, native and tag-only multiplayer cards", () => {
+  assert.deepEqual(worldPlayerCapacity({ enabled: true, minSeats: 2, maxSeats: 3 }, null, []), { minSeats: 2, maxSeats: 3 });
+  assert.deepEqual(worldPlayerCapacity({ mode: "rules", minSeats: 4, maxSeats: 4 }, null, []), { minSeats: 4, maxSeats: 4 });
+  assert.deepEqual(worldPlayerCapacity(null, "/pvz/", []), { minSeats: 2, maxSeats: 2 });
+  assert.deepEqual(worldPlayerCapacity({ moduleId: "krew", roomId: "sea-1" }, null, []), { minSeats: 1, maxSeats: 250 });
+  assert.deepEqual(worldPlayerCapacity(null, "/krew", []), { minSeats: 1, maxSeats: 250 });
+  assert.deepEqual(worldPlayerCapacity({ moduleId: "avalon" }, null, []), { minSeats: 5, maxSeats: 10 });
+  assert.equal(worldPlayerCapacity(null, null, ["Multiplayer"]), "multiplayer");
+  assert.equal(worldPlayerCapacity({ enabled: false }, null, ["Multiple Characters"]), null);
 });

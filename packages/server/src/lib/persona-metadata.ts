@@ -2,14 +2,14 @@
  *  gets written into a session's GameState.metadata. Every message/session
  *  endpoint calls this so the resolution rule stays consistent.
  *
- *  Resolution chain (persona > account username > creator default > "Player"):
+ *  Resolution chain (persona > nickname > username > creator default > "Player"):
  *    - persona active  → persona.name + persona.avatarUrl + persona.*
- *    - no persona      → account.username (stable @handle) + account.image
+ *    - no persona      → account.name (the nickname) + account.image
  *
- *  Why username over account.name: `name` is a user-editable display field that
- *  can change or collide. `username` is the unique, stable identifier the user
- *  picked when signing up — it's what creators effectively mean by "who the
- *  player is" when they write {{user}} in a greeting or sandbox component.
+ *  Why the nickname and not the username: usernames are stored lowercase and most
+ *  were generated at signup, so stories called people "lavan" or "anna4821". The
+ *  username only stands in when the nickname can't be used (storyPlayerName).
+ *  A story already under way on a username keeps it.
  *
  *  The engine's {{user}} macro + sandbox `user` API both read these keys
  *  exclusively — they don't touch `currentUser` directly — so branching
@@ -20,12 +20,14 @@
  *  vs message send vs regenerate. */
 
 import type { GameStateManager } from "@yumina/engine";
-import type { PersonaEntry } from "@yumina/shared";
+import { storyPlayerName, type PersonaEntry } from "@yumina/shared";
 import type { SessionPersona } from "./session-persona.js";
 
 /** The committed write carries everything needed to update chat identity. */
-export function personaIdentityReceipt(id: string, binding: { personaLocked: boolean; sessionPersona: SessionPersona }, account: AccountLike) {
-  const state = { metadata: {} as Record<string, unknown> };
+export function personaIdentityReceipt(id: string, binding: { personaLocked: boolean; sessionPersona: SessionPersona }, account: AccountLike,
+  /** The save's stored identity, so the receipt names the player as the next turn will. */
+  saved?: { personaActive?: unknown; personaName?: unknown } | null) {
+  const state = { metadata: { ...saved } as Record<string, unknown> };
   applyPersonaMetadataToState(state, binding.sessionPersona.persona, account);
   return { id, ...binding, state };
 }
@@ -40,20 +42,19 @@ export interface ActivePersonaLike {
 }
 
 export interface AccountLike {
-  /** The user's stable @handle — preferred identity for {{user}} fallback. */
+  /** The user's @handle — stands in when the nickname can't be used as a name. */
   username?: string | null;
-  /** Formatted variant of username (case-preserved). Used if username itself is null. */
+  /** The @handle with the capitals it was typed with. */
   displayUsername?: string | null;
-  /** User-editable display name — last resort before literal fallbacks. */
+  /** The nickname: what {{user}} says when no persona is selected. */
   name?: string | null;
   image?: string | null;
 }
 
 /** Write the full persona metadata block. `persona` null = no active persona,
- *  in which case we fall back to the account's stable username so the
- *  {{user}} macro still resolves to something meaningful and unique. */
+ *  in which case {{user}} is the account's nickname (or username). */
 export function applyPersonaMetadata(
-  stateManager: Pick<GameStateManager, "setMetadata">,
+  stateManager: Pick<GameStateManager, "setMetadata"> & Partial<Pick<GameStateManager, "getMetadata">>,
   persona: ActivePersonaLike | null | undefined,
   account: AccountLike,
 ): void {
@@ -68,14 +69,10 @@ export function applyPersonaMetadata(
     return;
   }
 
-  // No active persona — fall back to the account's stable identity.
-  // Prefer username (@handle) > displayUsername > name > (nothing — engine
-  // then falls through to world.settings.playerName, then "Player").
-  const fallbackName =
-    account.username
-    || account.displayUsername
-    || account.name
-    || null;
+  // No active persona — the account's nickname, else its username (else the engine
+  // falls through to world.settings.playerName, then "Player").
+  const previous = stateManager.getMetadata?.("personaActive") === true ? undefined : stateManager.getMetadata?.("personaName");
+  const fallbackName = storyPlayerName(account, previous);
   stateManager.setMetadata("personaActive", false);
   stateManager.setMetadata("personaName", fallbackName ?? undefined);
   stateManager.setMetadata("personaImage", account.image ?? undefined);
@@ -95,7 +92,7 @@ export function applyPersonaMetadataToState(
   account: AccountLike,
 ): void {
   const metadata = state.metadata ??= {};
-  applyPersonaMetadata({ setMetadata: (key, value) => { metadata[key] = value; } }, persona, account);
+  applyPersonaMetadata({ getMetadata: (key) => metadata[key], setMetadata: (key, value) => { metadata[key] = value; } }, persona, account);
 }
 
 /** Identity is prompt configuration, not evidence of events in this chat.

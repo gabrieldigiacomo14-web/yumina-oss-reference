@@ -413,6 +413,10 @@ export const worlds = pgTable("worlds", {
   // What the author keeps to themselves on a card others may remix: entry and
   // folder ids, chosen in the publish dialog (lib/sealed-entries.ts).
   retained: jsonb("retained").$type<{ entryIds: string[]; folderIds: string[]; variableIds?: string[]; behaviorIds?: string[]; ui?: boolean } | null>(),
+  // Entries and folders only the creator's club gets, with the rank each needs
+  // (lib/member-parts.ts). Set in the publish dialog; never copied to anyone
+  // else's copy. scripts/2026-12-16-club-locked-parts.sql.
+  clubLocked: jsonb("club_locked").$type<import("@yumina/shared").ClubLockedParts | null>(),
   // This row is a copy holding text its owner may not read (entries with a
   // `sealed` mark naming someone else). Forces official keys for everyone,
   // the owner included. Set when the copy is made and never cleared.
@@ -445,8 +449,13 @@ export const worlds = pgTable("worlds", {
   averageRating: real("average_rating").notNull().default(0),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
   galleryImages: jsonb("gallery_images").$type<string[]>().default([]),
+  // Trailer videos for the preview gallery (scripts/add-gallery-videos.sql): storage keys, MP4 only, shown before the
+  // pictures. Kept out of gallery_images on purpose: everything that reads that array treats each entry as a picture.
+  galleryVideos: jsonb("gallery_videos").$type<string[]>().default([]),
   announcement: text("announcement"),
   totalTokens: integer("total_tokens").default(0),
+  /** What every turn sends whatever the player types (lib/world-turn-tokens.ts); 0 = never worked out. Discover's Light filter. */
+  turnTokens: integer("turn_tokens").notNull().default(0),
   approxTime: text("approx_time"),
   sourceWorldId: text("source_world_id"),
   // ── Derived from `schema` by the worlds_schema_derived_trg DB trigger ──
@@ -472,6 +481,12 @@ export const worlds = pgTable("worlds", {
   // schema.landscapeCoverPhone / landscapeCoverPhoneCrop: optional wide art for phone screens.
   landscapeCoverPhoneUrl: text("landscape_cover_phone_url"),
   landscapeCoverPhoneCrop: jsonb("landscape_cover_phone_crop"),
+  // Play recorded outside Yumina before the world was listed here (set by SQL, see
+  // scripts/2026-12-15-carried-world-stats.sql). Shown on the card with the measured
+  // totals; never read by ranking, Featured or earnings.
+  carriedInteractions: integer("carried_interactions").notNull().default(0),
+  carriedPlaytimeSeconds: integer("carried_playtime_seconds").notNull().default(0),
+  carriedDownloads: integer("carried_downloads").notNull().default(0),
   moderationNote: text("moderation_note"),
   moderationAction: text("moderation_action"),
   reviewStatus: text("review_status"),
@@ -799,6 +814,11 @@ export const messages = pgTable("messages", {
         model?: string;
         modelFallback?: import("@yumina/shared").ModelFallbackRecord;
         tokenCount?: number;
+        /** The prompt this reply read, tokens as the provider reported them,
+         *  and the turn's context limit (maxContext after the model clamp).
+         *  The memory panel shows them as "last reply read N / M". */
+        promptTokens?: number;
+        contextLimit?: number;
         creditCost?: number;
         creditBalanceAfter?: number;
         /** The model answered with a policy refusal instead of story text
@@ -1584,6 +1604,10 @@ export const imagePosts = pgTable("image_posts", {
   workRecipe: jsonb("work_recipe").$type<import("@yumina/shared").WorkbenchRecipe>(),
   // The elements the work's prompt @mentioned (ids; only public ones are handed out on remix).
   elementIds: jsonb("element_ids").$type<string[]>(),
+  // Its maker's own page (scripts/2026-12-16-profile-works-curation.sql): kept off it (still on the 广场 under their
+  // name), or first on it since this moment. Never both: routes/workbench.ts writes the two together.
+  profileHidden: boolean("profile_hidden").notNull().default(false),
+  profilePinnedAt: timestamp("profile_pinned_at"),
 }, (t) => [
   uniqueIndex("image_posts_asset_uidx").on(t.assetId),
   uniqueIndex("image_posts_image_key_uidx").on(t.imageKey),
@@ -1899,6 +1923,24 @@ export const bundles = pgTable("bundles", {
   // 'module' = a piece installed into an existing card; 'template' = a
   // whole-card skeleton used to start a new card.
   kind: text("kind").notNull().default("module"),
+  // Content mode, same values as worlds.age_rating: 'all' = Limited (everyone
+  // sees it), 'sensitive' = Limitless (only signed-in adults with Limitless on).
+  // blur_cover: null = follow the mode (a Limitless cover blurs). A move back to
+  // Limited on a live pack by an untrusted author waits in pending_age_rating
+  // with the rest of a held edit, and so does turning a live cover's blur off
+  // (pending_blur_cover = false), as a card's cover settings go through review.
+  // DDL: scripts/2026-12-13-bundle-age-rating.sql.
+  ageRating: text("age_rating").notNull().default("all"),
+  blurCover: boolean("blur_cover"),
+  pendingAgeRating: text("pending_age_rating"),
+  pendingBlurCover: boolean("pending_blur_cover"),
+  // The pack's listing text in other languages (name, description, settings
+  // labels), keyed by language code; one listing, shown in the reader's site
+  // language when there is one (lib/bundle-translations.ts). A change on a live
+  // pack by an untrusted author waits in pending_translations with the rest of
+  // a held edit (null = nothing held). DDL: scripts/2026-12-13-bundle-translations.sql.
+  translations: jsonb("translations").$type<import("../lib/bundle-translations.js").BundleTranslations>().notNull().default({}),
+  pendingTranslations: jsonb("pending_translations").$type<import("../lib/bundle-translations.js").BundleTranslations>(),
   // A published card of the bundle's own author that shows the bundle in
   // action (示范卡). Validated on write (owner + publicly published) and
   // re-checked on read, so a later unpublish just hides it.
@@ -1957,8 +1999,9 @@ export const bundles = pgTable("bundles", {
 ]);
 
 // Snapshots of a bundle's LIVE content, one per change that went live
-// (approved first publish, approved held edit, trusted direct edit). The
-// newest row's version is bundles.version. DDL: scripts/2026-10-29-bundle-step2.sql.
+// (approved first publish, approved held edit, trusted direct edit), and of a
+// private pack's content each time its author saves a change. The newest
+// row's version is bundles.version. DDL: scripts/2026-10-29-bundle-step2.sql.
 export const bundleVersions = pgTable("bundle_versions", {
   id: text("id")
     .primaryKey()
@@ -1970,6 +2013,11 @@ export const bundleVersions = pgTable("bundle_versions", {
   content: jsonb("content").notNull().$type<Record<string, unknown>>(),
   coverImage: text("cover_image"),
   note: text("note"),
+  // Saved while the pack was private: only its author reads it, so the
+  // author's own cards can tell their edits from the pack's. Only the newest
+  // few (and the ones a card still sits on) are kept, see lib/bundle-versions.ts.
+  // DDL: scripts/2026-12-16-bundle-private-versions.sql.
+  private: boolean("private").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
 }, (t) => [
@@ -2784,6 +2832,31 @@ export const questCommunityVisits = pgTable("quest_community_visits", {
 ]);
 
 /** Billing lineup v2: one quest claim per user per reward day; rewards land in wallet_bonus_lots. */
+/** Christmas 2026, the Wishing Tree: one wish per person (lib/wish-tree.ts). Migration 0068. */
+export const christmasWishes = pgTable("christmas_wishes", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().unique().references(() => user.id, { onDelete: "cascade" }),
+  text: text("text").notNull(),
+  ornament: text("ornament").notNull().default("red"),
+  showName: boolean("show_name").notNull().default(true),
+  /** The site language it was written in: readers see wishes in their own language first. */
+  locale: text("locale").notNull().default("en"),
+  /** Taken down by an admin, or by enough reports. */
+  hiddenAt: timestamp("hidden_at"),
+  /** What the AI (or an admin) made of it, after it was hung. 'ok': shown to everyone. 'pending': not read yet. 'held': the AI would show it, but it names death or harm, so an admin decides. 'refused': the AI would not show it (review_why). Only its writer sees a wish that is not 'ok'. Migration 0069. */
+  review: text("review").notNull().default("ok"),
+  /** A few words from whoever decided: the AI's note, or "admin". */
+  reviewNote: text("review_note"),
+  /** Why the AI refused it: harm | selfharm | hate | sexual | spam | junk | other. */
+  reviewWhy: text("review_why"),
+  /** What the wish is written in, once it has been translated: one of the site's languages, or "other". Null: not translated yet. */
+  lang: text("lang"),
+  /** The wish in the site's other languages, by the AI (lib/wish-translate.ts): { en: "…", ja: "…" }. */
+  translations: jsonb("translations").$type<Record<string, string>>(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 export const questClaims = pgTable("quest_claims", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
@@ -2802,6 +2875,9 @@ export const questClaims = pgTable("quest_claims", {
   unique("quest_claims_user_period_quest_uniq").on(t.userId, t.periodKind, t.periodKey, t.questKey),
   index("quest_claims_user_period_idx").on(t.userId, t.periodKind, t.periodKey),
   index("quest_claims_user_claimed_idx").on(t.userId, t.claimedAt),
+  // Site-wide counts of one event's claims (The Golden Hearth's shared fire)
+  // without reading every user's quests. Migration 0067 (by hand).
+  index("quest_claims_period_quest_idx").on(t.periodKind, t.periodKey, t.questKey),
 ]);
 
 export const walletUsageRefunds = pgTable("wallet_usage_refunds", {
@@ -4428,6 +4504,26 @@ export const worldGameLabels = pgTable("world_game_labels", {
  * a row with no file is a web-only entry. Content columns are all set or all
  * null (a hide-only row). Installed by scripts/add-changelog-entries.sql.
  */
+/** One application sent from a role page at /careers. The resume, when there is one, is a private object. */
+export const jobApplications = pgTable("job_applications", {
+  id: text("id").primaryKey(),
+  role: text("role").notNull(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  experience: text("experience").notNull(),
+  projects: text("projects"),
+  links: text("links"),
+  location: text("location"),
+  resumeKey: text("resume_key"),
+  resumeName: text("resume_name"),
+  resumeType: text("resume_type"),
+  status: text("status").notNull().default("new"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, t => [
+  check("job_applications_status_check", sql`${t.status} IN ('new','archived')`),
+  index("job_applications_status_created_idx").on(t.status, t.createdAt),
+]);
+
 export const changelogEntries = pgTable("changelog_entries", {
   id: text("id").primaryKey(),
   date: text("date"),
@@ -5559,7 +5655,8 @@ export const clubChatReports = pgTable("club_chat_reports", {
 export const clubPosts = pgTable("club_posts", {
   id: clubId(),
   clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
-  rankId: text("rank_id").notNull().references(() => clubRanks.id),
+  /** The lowest rank that reads it; null: everyone, from outside the club too. */
+  rankId: text("rank_id").references(() => clubRanks.id),
   body: text("body").notNull(),
   removedAt: clubTime("removed_at"),
   createdAt: clubTime("created_at").notNull().defaultNow(),
@@ -5928,4 +6025,79 @@ export const gameAppManifests = pgTable("game_app_manifests", {
 }, (t) => [
   primaryKey({ columns: [t.clientId, t.version] }),
   index("game_app_manifests_game_idx").on(t.gameId),
+]);
+
+// ─── Weekly email digest (lib/weekly-digest/) ───────────────────────
+// DDL: scripts/2026-12-17-weekly-digest.sql. A reader's own choice lives in
+// user.preferences.emailDigest ({ weekly, unrestricted, region }).
+
+/** The digest's switch, one row. 'off' sends nothing, 'admins' only to admins (to check an issue),
+ * 'live' to `rolloutPercent` of the readers it may write to. The day and hour are UTC. */
+export const emailDigestSettings = pgTable("email_digest_settings", {
+  id: text("id").primaryKey().default("switch"),
+  mode: text("mode").notNull().default("off"),
+  rolloutPercent: integer("rollout_percent").notNull().default(25),
+  sendWeekday: integer("send_weekday").notNull().default(4),
+  /** The hour where each reader lives. */
+  sendHour: integer("send_hour").notNull().default(19),
+  /** Only readers on the site within this many days: 7, 30, 90 or 180. */
+  activeWithinDays: integer("active_within_days").notNull().default(7),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, t => [
+  check("email_digest_settings_singleton", sql`${t.id} = 'switch'`),
+  check("email_digest_settings_mode", sql`${t.mode} IN ('off','admins','live')`),
+  check("email_digest_settings_rollout", sql`${t.rolloutPercent} BETWEEN 0 AND 100`),
+  check("email_digest_settings_weekday", sql`${t.sendWeekday} BETWEEN 0 AND 6`),
+  check("email_digest_settings_hour", sql`${t.sendHour} BETWEEN 0 AND 23`),
+  check("email_digest_settings_reach", sql`${t.activeWithinDays} IN (7, 30, 90, 180)`),
+]);
+
+/** One week's issue, keyed by its send day (YYYY-MM-DD, UTC): the team's note in each language,
+ * and whether this week is skipped. */
+export const emailDigestIssues = pgTable("email_digest_issues", {
+  weekKey: text("week_key").primaryKey(),
+  note: jsonb("note").$type<Record<string, string>>().notNull().default({}),
+  skipped: boolean("skipped").notNull().default(false),
+  startedAt: timestamp("started_at"),
+  finishedAt: timestamp("finished_at"),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+/** Whether an email may show a Limitless world's cover: one row per set of pictures (the card art and the
+ * landscape cover, see visibility.ts coverKeySql), answered by the card review's two models. A changed
+ * cover is a new key, so it is looked at again. `hashes`: the SHA-256 of each picture's bytes as they were
+ * looked at; an email serves a cover only while its bytes still match. `failed`: no answer was reached
+ * (or the bytes changed behind the address); asked again a day later. */
+export const emailDigestCoverChecks = pgTable("email_digest_cover_checks", {
+  cover: text("cover").primaryKey(),
+  fine: boolean("fine").notNull(),
+  failed: boolean("failed").notNull().default(false),
+  hashes: jsonb("hashes").$type<string[]>().notNull().default([]),
+  answers: jsonb("answers").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  checkedAt: timestamp("checked_at").notNull().defaultNow(),
+});
+
+/** Every digest sent, one row per reader per week (test sends have a 'test:' week). `links` are
+ * the email's click targets by slot, so a click link carries only the row and the slot. */
+export const emailDigestSends = pgTable("email_digest_sends", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  weekKey: text("week_key").notNull(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  language: text("language").notNull(),
+  status: text("status").notNull().default("pending"),
+  worldIds: jsonb("world_ids").$type<string[]>().notNull().default([]),
+  links: jsonb("links").$type<string[]>().notNull().default([]),
+  unrestricted: boolean("unrestricted").notNull().default(false),
+  providerId: text("provider_id"),
+  error: text("error"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  sentAt: timestamp("sent_at"),
+  clickedAt: timestamp("clicked_at"),
+  unsubscribedAt: timestamp("unsubscribed_at"),
+}, t => [
+  unique("email_digest_sends_week_user").on(t.weekKey, t.userId),
+  index("email_digest_sends_user_idx").on(t.userId, t.createdAt),
+  check("email_digest_sends_status", sql`${t.status} IN ('pending','sent','failed')`),
 ]);

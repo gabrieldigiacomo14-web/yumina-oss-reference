@@ -25,6 +25,7 @@ import { useTranslation } from "react-i18next";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type TFn = (key: any) => string;
 import { useEditorStore } from "@/stores/editor";
+import { ClubLockButton } from "@/edition/slots";
 import { ConditionEditor } from "../components/condition-editor";
 import { KeywordsInput } from "../components/keywords-input";
 import { ModuleScopeChips } from "../components/module-scope-chips";
@@ -482,6 +483,8 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                   <h2 className="text-xl font-bold text-foreground">
                     {t("behaviors.editBehavior")}
                   </h2>
+                  <div className="flex shrink-0 items-center gap-1">
+                  {useEditorStore.getState().serverWorldId && <ClubLockButton worldId={useEditorStore.getState().serverWorldId} kind="behaviors" id={selected.id} className="mr-1" />}
                   <TwoTapDeleteButton
                     onConfirm={() => handleDelete(selected.id)}
                     className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
@@ -490,6 +493,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                     <Trash2 className="h-4 w-4" />
                     {t("behaviors.delete")}
                   </TwoTapDeleteButton>
+                  </div>
                 </div>
 
                 {/* Name */}

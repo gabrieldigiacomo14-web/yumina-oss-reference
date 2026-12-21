@@ -48,7 +48,7 @@ const modalImporters = {
 } as const;
 const AuthModal = lazy(() => modalImporters.AuthModal().then((m) => ({ default: m.AuthModal })));
 // 广场's player bar: outside the pages, so a track keeps playing while the listener moves about the site.
-import { PlazaPlayerBar } from "@/edition/slots";
+import { ChristmasPageDecor, PlazaPlayerBar } from "@/edition/slots";
 const SessionManagerModal = lazy(() => modalImporters.SessionManagerModal().then((m) => ({ default: m.SessionManagerModal })));
 const ExtensionPreviewModal = lazy(() => modalImporters.ExtensionPreviewModal().then((m) => ({ default: m.ExtensionPreviewModal })));
 
@@ -132,7 +132,7 @@ function getWallpaperBaseOpacity(page: WallpaperPage) {
 }
 
 function getAtmosphereClass(pathname: string) {
-  if (isDiscoverAddress(pathname) || pathname.startsWith("/@") || pathname.startsWith("/app/profile") || pathname.startsWith("/app/users") || pathname.startsWith("/app/settings") || pathname.startsWith("/app/extensions")) return "atmosphere-vibrant";
+  if (isDiscoverAddress(pathname) || pathname.startsWith("/@") || pathname.startsWith("/app/profile") || pathname.startsWith("/app/users") || pathname.startsWith("/app/clubs") || pathname.startsWith("/app/settings") || pathname.startsWith("/app/extensions")) return "atmosphere-vibrant";
   if (pathname.match(/\/app\/worlds\/[^/]+\/edit/) || pathname.startsWith("/app/studio") || pathname === "/app/worlds/create")
     return "atmosphere-none";
   return "atmosphere-subtle";
@@ -247,7 +247,8 @@ function AppShellFrame({ children }: AppShellProps) {
 
   // A world address (/@user/name-id) is Discover with a preview open; a bare /@user is a profile.
   const isDiscover = isDiscoverAddress(location.pathname) ||/^\/@[^/]+\/.+/.test(location.pathname);
-  const isProfile = location.pathname.startsWith("/app/profile") || location.pathname.startsWith("/app/users") || /^\/@[^/]+\/?$/.test(location.pathname);
+  // A club's page is a creator's page: it stands on the profile's wallpaper.
+  const isProfile = location.pathname.startsWith("/app/profile") || location.pathname.startsWith("/app/users") || location.pathname.startsWith("/app/clubs") || /^\/@[^/]+\/?$/.test(location.pathname);
   const isSettings = location.pathname.startsWith("/app/settings");
   const isHubOrProfile = isDiscover || isProfile || isSettings;
   const isLibrary = location.pathname.startsWith("/app/library") || isCreatePagePicker;
@@ -465,7 +466,9 @@ function AppShellFrame({ children }: AppShellProps) {
   const studioTakeover = useUiStore((s) => s.studioTakeover);
   // A conversation on the workbench is immersive: the site's rail and top bar step away while it is open.
   const workbenchFocus = useUiStore((s) => s.workbenchFocus) && location.pathname === "/app/generate";
-  const hideSidebar = isAdminPage || (theaterMode && isPlayPage) || studioTakeover || workbenchFocus;
+  // The Christmas Village is a place to be in: the rail steps away there, and the village has its own way out.
+  const isVillage = location.pathname.replace(/\/$/, "") === "/app/christmas";
+  const hideSidebar = isAdminPage || (theaterMode && isPlayPage) || studioTakeover || workbenchFocus || isVillage;
   // Full screen on a game: the sidebar is slid away, not taken off the page, so it can slide back (motion.css).
   const sidebarAway = theaterMode && isPlayPage && !isAdminPage && !studioTakeover;
   // The game's frame changes width in one step when the sidebar goes or comes back (animating the width would
@@ -630,6 +633,8 @@ function AppShellFrame({ children }: AppShellProps) {
       <HostedShellOverlays />
       <BatFlyby />
       <LeafFall />
+      {/* Christmas week: slow snow and the top garland; a card's own play screen stays untouched. */}
+      {!isPlayPage && <ChristmasPageDecor />}
       {settled && <Suspense fallback={null}><PlazaPlayerBar /></Suspense>}
       <Toaster />
       <BlockedDialogHost />

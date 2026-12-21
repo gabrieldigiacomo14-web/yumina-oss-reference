@@ -22,6 +22,7 @@ import { buildComponent } from "../src/lib/tsx/tsx-component-builder";
 import { useAssetFont } from "../src/lib/asset-font";
 import { originalImageUrl, resolveAssetUrl, resolveAssetRefs } from "../src/lib/asset-url";
 import { rewriteSandboxRootSelectors } from "../src/lib/sandbox-style-isolation";
+import { StyleDeduper } from "../src/lib/sandbox-style-dedupe";
 import {
   classifyTopEdgeSample,
   shouldRevealTopEdge,
@@ -60,6 +61,7 @@ import { MessageList } from "./chat/message-list";
 import { isScrollIntent } from "./chat/scroll-intent";
 import { restoreTranscriptPosition, setTranscriptActive, trackCustomTranscriptPositions } from "./chat/transcript-position";
 import { MessageInput } from "./chat/message-input";
+import { restoreKeptNote, setKeptNoteReporter } from "./chat/player-note-draft";
 import { reportRoomComposerAfterBoot } from "./chat/story-room";
 import { makeChatT } from "./chat/i18n";
 import { ModelPickerModal, ModelTrigger } from "./chat/model-picker-modal";
@@ -72,6 +74,9 @@ import { PlaySettingsHost } from "./chat/play-settings";
 import { PromptsQuickSheet } from "./chat/player-prompts";
 import { CoreMemoryPanel } from "./chat/core-memory";
 import { ChatSearchPanel, OpenAtMessageHost } from "./chat/chat-search";
+
+// 给 AI 的话 the player keeps: the host stores it for the chat (src/lib/kept-note.ts).
+setKeptNoteReporter((note) => postToParentWindow(wrapMessage({ type: "kept-note" as const, note })));
 
 // ── Channel State ───────────────────────────────────────────────────
 
@@ -105,6 +110,7 @@ function assembleState(channels: ChannelState): SandboxState {
     sessionId: channels.session?.sessionId ?? "",
     currentUser: channels.session?.currentUser ?? null,
     user: channels.session?.user ?? { name: "Player", avatar: null },
+    club: channels.session?.club ?? null,
     entries: channels.session?.entries ?? [],
     loreUiBindings: channels.session?.loreUiBindings ?? [],
     worldbooks: channels.session?.worldbooks ?? [],
@@ -136,6 +142,7 @@ function assembleState(channels: ChannelState): SandboxState {
     installedExtensions: channels.ui?.installedExtensions ?? [],
     preferredProvider: channels.ui?.preferredProvider ?? "official",
     localBridge: channels.ui?.localBridge ?? null,
+    localRemoteOnline: channels.ui?.localRemoteOnline ?? null,
     mixMode: channels.ui?.mixMode ?? false,
     modelPool: channels.ui?.modelPool ?? [],
     reasoningEffort: channels.ui?.reasoningEffort ?? "low",
@@ -150,6 +157,7 @@ function assembleState(channels: ChannelState): SandboxState {
     playFontSize: channels.ui?.playFontSize ?? "default",
     messageButtonColor: channels.ui?.messageButtonColor ?? "default",
     worldFontSize: channels.ui?.worldFontSize ?? null,
+    showClock: channels.ui?.showClock === true,
     playColorMode: channels.ui?.playColorMode === "light" ? "light" : "dark",
     composerPins: Array.isArray(channels.ui?.composerPins) ? channels.ui.composerPins : [],
     composerSendKey: channels.ui?.composerSendKey ?? "enter",
@@ -162,6 +170,8 @@ function assembleState(channels: ChannelState): SandboxState {
     storyRoom: channels.ui?.storyRoom ?? null,
     storyRoomOffer: channels.ui?.storyRoomOffer === true,
     studioImages: channels.ui?.studioImages === true,
+    batchedVariableWrites: channels.ui?.batchedVariableWrites === true,
+    variableWritesWithActions: channels.ui?.variableWritesWithActions === true,
   };
 }
 
@@ -931,9 +941,9 @@ export function ComponentHost() {
   apiRef.current = api;
   useEffect(() => {
     const handler = (e: Event) => {
-      const code = (e as CustomEvent).detail?.code as { reactionId: string; source: string; names?: Record<string, string> } | undefined;
+      const code = (e as CustomEvent).detail?.code as { reactionId: string; source: string; names?: Record<string, string>; variables?: Record<string, unknown> } | undefined;
       if (!code?.source) return;
-      void runBehaviorCode(code.source, apiRef.current as unknown as BehaviorCodeApi, code.names ?? {}, { reactionId: code.reactionId });
+      void runBehaviorCode(code.source, apiRef.current as unknown as BehaviorCodeApi, code.names ?? {}, { reactionId: code.reactionId }, code.variables);
     };
     window.addEventListener(STORY_EVENT, handler);
     return () => window.removeEventListener(STORY_EVENT, handler);
@@ -1284,6 +1294,11 @@ export function ComponentHost() {
         break;
       }
 
+      case "restore-kept-note": {
+        restoreKeptNote(typeof msg.note === "string" ? msg.note : null);
+        break;
+      }
+
       case "restore-transcript-position": {
         restoreTranscriptPosition(msg.position);
         break;
@@ -1404,6 +1419,12 @@ export function ComponentHost() {
       queueMicrotask(() => { suppressObserver = false; });
     };
 
+    // Identical <style> copies (a card that renders its CSS inside every chat
+    // message) are switched off synchronously, before the browser styles them.
+    const styleDeduper = new StyleDeduper();
+    styleDeduper.scan(document.head);
+    styleDeduper.scan(host);
+
     // Initial full scan — covers everything already in the tree on mount.
     suppressObserver = true;
     rewriteSandboxRootSelectors(host);
@@ -1431,6 +1452,7 @@ export function ComponentHost() {
 
     const enqueue = (mutations: MutationRecord[]) => {
       if (suppressObserver) return;
+      styleDeduper.handle(mutations);
       let hasWork = false;
       for (const m of mutations) {
         if (m.type === "childList") {
@@ -1473,6 +1495,7 @@ export function ComponentHost() {
     return () => {
       observer.disconnect();
       headObserver.disconnect();
+      styleDeduper.dispose();
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (throttleId !== null) clearTimeout(throttleId);
     };

@@ -9,7 +9,7 @@
  * each one. Same voice ids; routes/tts.ts falls back to OpenRouter (S2.1 Pro) on any failure here.
  */
 
-import { TTS_MODEL } from "@yumina/shared";
+import { DRAMA_TTS_MODEL, TTS_MODEL } from "@yumina/shared";
 import { fishApiKey, type FetchLike } from "./fish-voice-design.js";
 
 const FISH_STAMPED_URL = "https://api.fish.audio/v1/tts/stream/with-timestamp";
@@ -21,7 +21,7 @@ const SYNTHESIS_TIMEOUT_MS = 60_000;
  *  the OpenRouter fallback stays on S2.1. */
 const FISH_MODEL: Readonly<Record<string, string>> = {
   [TTS_MODEL]: "s3-pro",
-  "fish-audio/drama-3": "drama-3",
+  [DRAMA_TTS_MODEL]: "drama-3",
 };
 
 /** A voice cloned from someone's recording sounds a little less like them on S3 (speaker similarity 0.88 against

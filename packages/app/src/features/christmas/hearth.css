@@ -1,0 +1,122 @@
+/* Christmas 2026, The Golden Hearth: the kitchen inside the middle cottage (kitchen.tsx).
+   Things are placed on the painting (1280 x 720) and sized in its own width (cqw). Transforms and opacity only. */
+.kitchen { position: absolute; inset: 0; overflow: hidden; container-type: size; background: linear-gradient(#22140C, #3A2416 30%, #4A2E1B 78%, #2B1A10); color: #F6EAD2; }
+.kitchen__room { position: absolute; left: 50%; bottom: 0; width: min(100cqw, 182cqh); aspect-ratio: 1280 / 720; transform: translateX(-50%); container-type: inline-size; }
+/* a page taller than the painting: it sits in the middle and fades into the ceiling and the floor */
+@container (max-aspect-ratio: 176/100) { .kitchen:not(.kitchen--tall) .kitchen__room { bottom: calc((100cqh - 56.25cqw) * 0.42); } .kitchen:not(.kitchen--tall) .kitchen__painting { mask-image: linear-gradient(transparent, #000 7%, #000 94%, transparent); } }
+@container (min-aspect-ratio: 183/100) { .kitchen:not(.kitchen--tall) .kitchen__painting { mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); } }
+.kitchen__painting { display: block; position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; user-select: none; }
+.kitchen__wait { position: absolute; inset: 0; display: grid; place-items: center; }
+.kitchen__how { position: absolute; z-index: 20; right: 16px; top: 36px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(24, 14, 8, 0.72); border: 1px solid rgba(255, 240, 210, 0.22); }
+.kitchen__how:hover { background: rgba(24, 14, 8, 0.95); }
+
+.kitchen__fire { position: absolute; mix-blend-mode: screen; pointer-events: none; }
+.kitchen__flames { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; transform-origin: 50% 92%; animation: kitchen-flicker 1.7s ease-in-out infinite; }
+.kitchen__flames--flare { animation: kitchen-flare 1.1s ease-out, kitchen-flicker 1.7s ease-in-out 1.1s infinite; }
+@keyframes kitchen-flicker { 0%, 100% { transform: scale(1); opacity: 0.94; } 30% { transform: scale(0.985, 1.035); opacity: 1; } 62% { transform: scale(1.015, 0.975); opacity: 0.9; } }
+@keyframes kitchen-flare { 0% { transform: scale(1); } 35% { transform: scale(1.12, 1.42); opacity: 1; } 100% { transform: scale(1); } }
+.kitchen__glow { position: absolute; inset: -70% -60%; background: radial-gradient(closest-side, rgba(255, 150, 60, 0.4), rgba(255, 130, 50, 0.12) 60%, transparent); animation: kitchen-flicker 2.6s ease-in-out infinite; }
+
+.kitchen__pantry { margin: 0; padding: 0; list-style: none; }
+.kitchen__ing { position: absolute; width: 5.1cqw; aspect-ratio: 1; transform: translate(-50%, -96%); }
+.kitchen__ing-pic { width: 100%; height: 100%; filter: drop-shadow(0 0.25cqw 0.25cqw rgba(20, 8, 2, 0.5)); }
+.kitchen__ing--none .kitchen__ing-pic { opacity: 0.4; filter: grayscale(0.7); }
+.kitchen__ing-n { position: absolute; right: -8%; bottom: -4%; min-width: 1.55em; padding: 0 0.35em; border-radius: 9999px; text-align: center; font-size: clamp(11px, 1.15cqw, 17px); font-weight: 800; line-height: 1.55; color: #FFF3D6; background: #3B2213; border: 1.5px solid #E2BE82; }
+.kitchen__ing--none .kitchen__ing-n { opacity: 0.6; }
+
+.kitchen__note { position: absolute; margin: 0; font-size: clamp(11.5px, 1.1cqw, 17px); font-weight: 600; line-height: 1.4; text-align: center; color: #F8E8C6; text-shadow: 0 1px 2px rgba(24, 10, 2, 0.95), 0 0 8px rgba(24, 10, 2, 0.8); }
+.kitchen__note a, .kitchen__note button { color: #FFD98A; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+
+.kitchen__treat { position: absolute; width: 7.9cqw; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; color: #3A2110; text-align: center; }
+.kitchen:not(.kitchen--tall) .kitchen__treat-pic { margin-top: -6.4cqw; }
+.kitchen__treat-pic { position: relative; display: block; width: 6.5cqw; aspect-ratio: 1; filter: drop-shadow(0 0.4cqw 0.35cqw rgba(24, 8, 2, 0.5)); transition: transform 0.22s cubic-bezier(0.3, 1.7, 0.5, 1); }
+.kitchen__treat-n { position: absolute; right: -10%; top: -2%; padding: 0 0.4em; border-radius: 9999px; background: #C8453C; color: #FFF3D6; font-size: clamp(10.5px, 1cqw, 15px); font-weight: 800; line-height: 1.6; }
+.kitchen__tag { display: flex; flex-direction: column; align-items: center; gap: 0.25em; width: 100%; margin-top: 1.35cqw; padding: 0.5em 0.25em 0; border-radius: 0.55em; overflow: hidden; background: #F3E4C5; box-shadow: 0 0.3cqw 0.6cqw rgba(24, 8, 2, 0.45); font-size: clamp(10.5px, 1.02cqw, 16px); line-height: 1.2; }
+.kitchen__tag > b { display: flex; align-items: center; min-height: 2.4em; font-weight: 800; overflow-wrap: anywhere; }
+.kitchen__needs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.1em 0.2em; }
+.kitchen__need { display: inline-flex; align-items: center; font-size: 0.9em; font-weight: 800; }
+.kitchen__need-pic { width: 2em; height: 2em; }
+.kitchen__need--short { color: #B03A2C; }
+.kitchen__need--short .kitchen__need-pic { opacity: 0.38; }
+.kitchen__bake { display: grid; place-items: center; width: calc(100% + 0.5em); min-height: 2.1em; background: #DCC8A0; color: rgba(58, 33, 16, 0.55); font-weight: 800; }
+.kitchen__treat--ready .kitchen__bake { background: #C8453C; color: #FFF3D6; }
+/* a treat whose ingredients are all in: the red dot on the top right corner of its card (christmas.css: .xmas-dot) */
+.kitchen__dot { z-index: 1; top: 1.38cqw; right: -0.07cqw; width: clamp(6px, 0.46cqw, 8px); }
+.kitchen__treat--ready .kitchen__treat-pic { animation: kitchen-ready 1.9s ease-in-out infinite; }
+@keyframes kitchen-ready { 0%, 100% { transform: none; } 50% { transform: translateY(-5%) rotate(-2deg); } }
+@media (hover: hover) { .kitchen__treat--ready:hover .kitchen__treat-pic { animation: none; transform: scale(1.14) rotate(3deg); } }
+.kitchen__treat--ready:active .kitchen__treat-pic { animation: none; transform: scale(0.92); }
+.kitchen__treat:not(.kitchen__treat--ready) { cursor: default; }
+.kitchen__treat:focus-visible { outline: 3px solid #FFD98A; outline-offset: 3px; border-radius: 10px; }
+.kitchen__treat--baked .kitchen__treat-pic { animation: kitchen-baked 0.5s ease-out; }
+@keyframes kitchen-baked { 35% { transform: scale(1.25) rotate(-5deg); } 70% { transform: scale(0.95); } }
+.kitchen__fx { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 3; }
+.kitchen__plus { position: absolute; left: 0; top: -1.2em; transform: translateX(-50%); font-size: clamp(18px, 2.1cqw, 32px); font-weight: 900; color: #FFD777; text-shadow: 0 2px 5px rgba(24, 8, 2, 0.9); animation: kitchen-plus 1.7s ease-out forwards; }
+@keyframes kitchen-plus { 0% { opacity: 0; transform: translate(-50%, 40%) scale(0.5); } 18% { opacity: 1; transform: translate(-50%, -30%) scale(1.15); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -170%); } }
+.kitchen__all { position: absolute; transform: translate(-50%, -50%); }
+.kitchen__all .christmas-button, .kitchen__all-loose .christmas-button { margin: 0; box-shadow: 0 6px 18px rgba(20, 6, 0, 0.5); }
+
+/* the wooden plaque over the mantelpiece */
+.kitchen__plaque { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5em; padding: 0 3.5%; background: url("/christmas/scene/plank.webp") center / 100% 100% no-repeat; color: #3A2110; text-align: center; font-size: clamp(11px, 1.12cqw, 17px); filter: drop-shadow(0 0.4cqw 0.5cqw rgba(16, 8, 2, 0.6)); }
+.kitchen__plaque p { margin: 0; }
+.kitchen__plaque-title { font-size: 1.22em; font-weight: 900; }
+.kitchen__plaque-line { text-wrap: balance; font-weight: 700; line-height: 1.25; }
+.kitchen__bar { position: relative; width: 100%; height: 1.6em; border-radius: 9999px; overflow: hidden; background: #54321C; box-shadow: inset 0 2px 4px rgba(20, 8, 0, 0.6); }
+.kitchen__bar span { position: absolute; inset: 0; border-radius: 9999px; background: linear-gradient(90deg, #C8452E, #F0A040 80%, #FFD26E); transform-origin: 0 50%; transition: transform 0.7s ease-out; }
+.kitchen__bar b { position: relative; display: grid; place-items: center; height: 100%; font-weight: 800; color: #FFF6E0; text-shadow: 0 1px 2px rgba(30, 10, 0, 0.9); font-variant-numeric: tabular-nums; }
+
+.kitchen__goals { position: absolute; margin: 0; padding: 0; list-style: none; display: grid; gap: 0.45em; font-size: clamp(11.5px, 1.08cqw, 16px); }
+.kitchen__goals li { position: relative; display: flex; align-items: center; gap: 0.5em; padding: 0.42em 0.7em; border-radius: 0.6em; background: #F3E4C5; color: #3A2110; font-weight: 700; line-height: 1.25; box-shadow: 0 2px 6px rgba(20, 8, 0, 0.45); }
+.kitchen__goals li span { flex: 1; min-width: 0; }
+.kitchen__goals svg { flex: none; width: 1.2em; height: 1.2em; color: #B8742A; }
+.kitchen__goals b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kitchen__goals i { position: absolute; right: 0.5em; top: -1em; font-style: normal; font-weight: 900; font-size: 1.5em; color: #FFD777; text-shadow: 0 2px 4px rgba(24, 8, 2, 0.9); }
+.kitchen__goal--done svg { color: #2F8A55; }
+.kitchen__mushie { position: absolute; left: 4.6%; bottom: 4.6%; width: 9.2%; }
+
+/* phones: shelves, table, fireplace, one under the other */
+.kitchen--tall { overflow-y: auto; container-type: inline-size; background: #4A2C18; }
+.kitchen__crop { position: relative; width: 100%; overflow: hidden; }
+.kitchen__crop .kitchen__room { aspect-ratio: 1280 / 720; }
+.kitchen--tall .kitchen__note { font-size: 13px; }
+.kitchen--tall .kitchen__ing-n { font-size: 13.5px; }
+.kitchen__table { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; padding: 14px 12px 18px; background: linear-gradient(rgba(30, 14, 4, 0.55), transparent 16px), repeating-linear-gradient(#8A5A34 0 62px, #7C4F2C 62px 64px); border-top: 10px solid #A26E42; border-bottom: 12px solid #5E3A20; }
+.kitchen--tall .kitchen__treat { position: relative; width: 100%; transform: none; }
+.kitchen--tall .kitchen__treat-pic { width: min(84px, 22vw); }
+.kitchen--tall .kitchen__tag { margin-top: 4px; font-size: 13px; }
+.kitchen--tall .kitchen__dot { top: calc(min(84px, 22vw) + 3px); right: -1px; width: 7px; }
+.kitchen__all-loose { display: flex; justify-content: center; padding: 14px 0; background: #5E3A20; }
+.kitchen--tall .kitchen__plaque { font-size: 13.5px; }
+.kitchen--tall .kitchen__goals { font-size: 13px; }
+.kitchen--tall .kitchen__how { position: absolute; top: 18px; right: 10px; }
+@media (prefers-reduced-motion: reduce) { .kitchen__flames, .kitchen__glow, .kitchen__treat-pic { animation: none !important; } .kitchen__fx .hearth__spark { display: none; } }
+
+.hearth__failed { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 16px 22px; border-radius: 16px; background: rgba(18, 12, 9, 0.82); font-size: 14px; color: #F4ECDD; }
+.hearth__failed p { margin: 0; }
+.hearth__how-card { padding: 22px 22px 20px; }
+.hearth__how-list { display: flex; flex-direction: column; gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; color: rgba(236, 228, 214, 0.88); }
+.hearth__how-list li { display: flex; align-items: flex-start; gap: 10px; }
+.hearth__how-icon { flex: none; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 3px; border-radius: 9999px; background: color-mix(in srgb, var(--color-gold) 14%, transparent); color: var(--color-gold); }
+.hearth__spark { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(circle, #FFF6CF 0%, #F2C14E 55%, rgba(242, 193, 78, 0) 72%); animation: hearth-spark 0.85s ease-out forwards; }
+.hearth__spark:nth-child(3n) { background: radial-gradient(circle, #FFE1DC 0%, #E0574C 55%, rgba(224, 87, 76, 0) 72%); }
+.hearth__spark:nth-child(3n + 1) { background: radial-gradient(circle, #E3F7E8 0%, #5DBB7A 55%, rgba(93, 187, 122, 0) 72%); }
+@keyframes hearth-spark { 0% { opacity: 1; transform: rotate(var(--a)) translateY(-8px) scale(0.6); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-74px) scale(1.1); } }
+.christmas-page-hero__hearth {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 18px;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--color-gold) 55%, transparent);
+  color: var(--color-gold);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  /* Wraps in a narrow box (the Feast Table's "Your place") instead of spilling out. */
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  transition: background-color 0.15s ease;
+}
+.christmas-page-hero__hearth:hover { background: rgba(217, 178, 106, 0.1); }

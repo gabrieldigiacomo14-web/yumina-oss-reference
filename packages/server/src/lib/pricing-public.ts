@@ -29,6 +29,15 @@ const LADDER: readonly PlanId[] = ["free", "go", "plus", "pro", "ultra"];
 const TIER_ORDER: readonly CostTier[] = ["budget", "standard", "premium", "ultra"];
 const TIER_NAMES: Record<CostTier, string> = { budget: "Budget", standard: "Standard", premium: "Premium", ultra: "Ultra" };
 const GB = 1024 * 1024 * 1024;
+/**
+ * The models named first for a tier: the ones the shop names for the plan that opens it (app plans.json
+ * features.goModels / plusModels, economy-pages.tsx "+ Gemini Pro, Grok" / "+ Claude Sonnet, Opus"), so the three
+ * places say the same plan opens the same models. Any that leave the list drop out; the rest of the tier follows.
+ */
+const NAMED_FIRST: Partial<Record<CostTier, string[]>> = {
+  premium: ["Gemini 3.1 Pro", "Grok 4.20", "Claude Haiku 4.5"],
+  ultra: ["Claude Sonnet 5.5", "Claude Opus 5.5"],
+};
 
 export interface PublicPlan {
   id: PlanId;
@@ -36,7 +45,10 @@ export interface PublicPlan {
   priceCents: number;
   /** Mushies a month on the lineup a new account joins today. */
   monthlyMushies: number;
-  /** The most the quest board can add in a month; 0 when the lineup has no board. */
+  /**
+   * The most quests can add in a month: the quest board and the forge rungs the plan can reach, the same total the
+   * shop shows (routes/subscription.ts questMaxTotal, app lib/plan-earnings.ts). 0 when the lineup has no board.
+   */
   questMushies: number;
   /** World-side memory in tokens; null when it is never trimmed. */
   memoryTokens: number | null;
@@ -58,6 +70,12 @@ function tiersFor(plan: PlanId): CostTier[] {
   return TIER_ORDER.filter((tier) => open.has(tier));
 }
 
+function examplesOf(tier: CostTier, index: number): string[] {
+  const names = PLAY_MODELS.filter((m) => m.tier === tier && LADDER.indexOf((m.minPlan ?? "free") as PlanId) <= index).map((m) => m.name);
+  const first = (NAMED_FIRST[tier] ?? []).filter((name) => names.includes(name));
+  return [...first, ...names.filter((name) => !first.includes(name))].slice(0, 4);
+}
+
 /** The plans as the page shows them. `now` picks the lineup a new signup gets at that moment. */
 export function publicPlans(now: Date = new Date()): PublicPlan[] {
   const v2 = isV2Signup(now);
@@ -70,7 +88,7 @@ export function publicPlans(now: Date = new Date()): PublicPlan[] {
       name: plan.displayName,
       priceCents: plan.priceCents,
       monthlyMushies: v2 ? PLANS_V2[id].monthlyCredits : plan.monthlyCredits,
-      questMushies: v2 ? PLANS_V2[id].questMonthlyCap : 0,
+      questMushies: v2 ? PLANS_V2[id].questMonthlyCap + PLANS_V2[id].forgeCap : 0,
       memoryTokens: plan.memoryCap,
       storageBytes: plan.storageCap,
       packBonusPct: v2 ? PLANS_V2[id].packBonusPct : 0,
@@ -79,7 +97,7 @@ export function publicPlans(now: Date = new Date()): PublicPlan[] {
         .filter((tier) => !below.has(tier))
         .map((tier) => ({
           tier,
-          models: PLAY_MODELS.filter((m) => m.tier === tier && LADDER.indexOf((m.minPlan ?? "free") as PlanId) <= index).slice(0, 4).map((m) => m.name),
+          models: examplesOf(tier, index),
         })),
     };
   });
@@ -153,9 +171,9 @@ export function renderPricing(plans: PublicPlan[] = publicPlans()): string {
   const rows = plans
     .map((plan) => {
       const models = plan.tiers.map((t) => TIER_NAMES[t]).join(", ");
-      const amount = `${count(plan.monthlyMushies)}${plan.questMushies ? `, plus up to ${count(plan.questMushies)} from quests` : ""}`;
+      const amount = `${count(plan.monthlyMushies)} mushies${plan.questMushies ? `, plus up to ${count(plan.questMushies)} more from quests` : ""}`;
       // Free leads with what has no limit; its mushies are only for trying stronger models.
-      const mushies = plan === free ? `Unlimited play on the free model; ${amount} mushies for stronger models` : `${amount} mushies`;
+      const mushies = plan === free ? `Unlimited play on the free model; ${amount} for stronger models` : amount;
       return `<tr><th scope="row">${esc(plan.name)}</th><td>${esc(priceText(plan))}</td><td>${esc(mushies)}</td><td>${esc(models)}</td><td>${esc(memoryText(plan.memoryTokens))}</td><td>${esc(storageText(plan.storageBytes))}</td></tr>`;
     });
   // Your own key is a tier of its own: free on Yumina's side and uncapped. It

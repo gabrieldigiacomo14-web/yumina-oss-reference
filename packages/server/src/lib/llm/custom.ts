@@ -4,7 +4,16 @@ import type { LLMProvider, GenerateParams, StreamChunk, Model, ChatMessage, Tool
 import type { ApiKeyMetadata } from "@yumina/shared";
 import { fetchUserEndpoint, validateCustomEndpointUrl } from "../ssrf.js";
 import { normalizeStopReason } from "./stop-reason.js";
-import { applyPromptPostProcessing } from "./post-process.js";
+import { applyPromptPostProcessing, isChatTemplateError, toTemplateSafeMessages } from "./post-process.js";
+
+/**
+ * Endpoint + model pairs whose chat template rejected our prompt's shape (a
+ * Qwen GGUF in LM Studio behind a tunnel: "System message must be at the
+ * beginning."). Their prompts are sent template-safe from then on, so only the
+ * first turn after a restart pays for the refused request.
+ */
+const templateSafeEndpoints = new Set<string>();
+const MAX_TEMPLATE_SAFE_ENDPOINTS = 5_000;
 import { parseUnsupportedParams, stripParamsFromBody, looksLikeReasoningModel } from "./param-fallback.js";
 import { localGenerationTimeoutMs, readLocalStream } from "./local-timeout.js";
 import { toWireContent } from "./wire-content.js";
@@ -21,6 +30,28 @@ const contextWindows = new Map<string, { expiresAt: number; value: Promise<numbe
  * fallback. Optional ApiKeyMetadata controls per-profile request shaping
  * (extra body fields, header injection, role-alternation post-processing).
  */
+
+/** A reply's `content` as text and thinking. Most endpoints send a string;
+ *  Mistral's reasoning models (and others behind its API) send a list of parts,
+ *  `{type:"text",text}` and `{type:"thinking",thinking:[{type:"text",text}]}`. */
+export function contentParts(content: unknown): { text: string; reasoning: string } {
+  if (typeof content === "string") return { text: content, reasoning: "" };
+  if (content && typeof content === "object" && !Array.isArray(content)) content = [content];
+  if (!Array.isArray(content)) return { text: "", reasoning: "" };
+  let text = "";
+  let reasoning = "";
+  for (const part of content as Array<Record<string, unknown>>) {
+    if (!part || typeof part !== "object") continue;
+    if (part.type === "text" && typeof part.text === "string") text += part.text;
+    else if (part.type === "thinking") {
+      const inner = part.thinking;
+      if (typeof inner === "string") reasoning += inner;
+      else if (Array.isArray(inner)) reasoning += contentParts(inner).text;
+    }
+  }
+  return { text, reasoning };
+}
+
 export class CustomProvider implements LLMProvider {
   private apiKey: string;
   private baseUrl: string;
@@ -74,6 +105,26 @@ export class CustomProvider implements LLMProvider {
    * measured for OpenRouter reasoners. Retries only fire before any visible
    * output, so they can never duplicate streamed text.
    */
+  private templateKey(model: string): string {
+    return `${this.baseUrl}|${model.replace(/^custom\//, "")}`;
+  }
+
+  /** The connection's own post-processing, then the template-safe shape once this model has asked for it. */
+  private shapeMessages(params: GenerateParams): ChatMessage[] {
+    const processed = applyPromptPostProcessing(params.messages, this.metadata.promptPostProcessing);
+    return templateSafeEndpoints.has(this.templateKey(params.model)) ? toTemplateSafeMessages(processed) : processed;
+  }
+
+  /** True the first time this model's template refuses the prompt: the caller resends it template-safe. */
+  private adoptTemplateSafe(model: string, error: string): boolean {
+    const key = this.templateKey(model);
+    if (templateSafeEndpoints.has(key) || !isChatTemplateError(error)) return false;
+    if (templateSafeEndpoints.size >= MAX_TEMPLATE_SAFE_ENDPOINTS) templateSafeEndpoints.clear();
+    templateSafeEndpoints.add(key);
+    console.warn(`[Custom] Chat template refused the prompt for ${model}; resending it template-safe.`);
+    return true;
+  }
+
   async *generateStream(params: GenerateParams): AsyncIterable<StreamChunk> {
     if (params.responseFormat?.type === "json_schema") {
       throw new Error("This provider does not support JSON Schema side completions.");
@@ -90,6 +141,9 @@ export class CustomProvider implements LLMProvider {
       let visibleYielded = false;
       let errorChunk: StreamChunk | null = null;
       let doneChunk: StreamChunk | null = null;
+      // The model's template refused the prompt's shape: resend it reshaped,
+      // without spending one of the retries meant for flaky upstreams.
+      let templateRetry = false;
 
       const deadline = deepSeekDeadline(isOfficialDeepSeekEndpoint(this.baseUrl), params.stream !== false, params.signal);
       try {
@@ -99,6 +153,11 @@ export class CustomProvider implements LLMProvider {
             if (deadline.signal.aborted) {
               yield { type: "error", content: String(deadline.signal.reason?.message ?? "DeepSeek response timeout") };
               return;
+            }
+            if (!visibleYielded && this.adoptTemplateSafe(params.model, chunk.content)) {
+              errorChunk = chunk;
+              templateRetry = true;
+              break;
             }
             const nonRetryable = !/^Custom endpoint error \((500|502|503)\):/.test(chunk.content);
             if (!visibleYielded && attempt < MAX_RETRIES && !nonRetryable) {
@@ -143,6 +202,12 @@ export class CustomProvider implements LLMProvider {
         return;
       }
 
+      if (errorChunk && templateRetry) {
+        lastError = errorChunk;
+        attempt -= 1;
+        continue;
+      }
+
       if (errorChunk) {
         lastError = errorChunk;
         console.warn(
@@ -184,7 +249,7 @@ export class CustomProvider implements LLMProvider {
 
     const model = params.model.replace(/^custom\//, "");
     const echoReasoning = wantsReasoningEcho(params.model, this.baseUrl);
-    const messages = applyPromptPostProcessing(params.messages, this.metadata.promptPostProcessing).map((m) => serializeMessage(m, echoReasoning));
+    const messages = this.shapeMessages(params).map((m) => serializeMessage(m, echoReasoning));
 
     const connAbort = new AbortController();
     const timeoutMs = localGenerationTimeoutMs();
@@ -289,15 +354,16 @@ export class CustomProvider implements LLMProvider {
 
             if (choice?.finish_reason) lastFinishReason = choice.finish_reason;
 
-            if (delta?.content) {
-              yield { type: "text", content: delta.content };
+            const deltaParts = contentParts(delta?.content);
+            if (deltaParts.text) {
+              yield { type: "text", content: deltaParts.text };
             }
 
-            const reasoningContent = typeof delta?.reasoning_content === "string"
+            const reasoningContent = (typeof delta?.reasoning_content === "string"
               ? delta.reasoning_content
               : typeof delta?.reasoning === "string"
                 ? delta.reasoning
-                : "";
+                : "") + deltaParts.reasoning;
             if (reasoningContent) {
               yield { type: "reasoning", content: reasoningContent };
             }
@@ -386,7 +452,7 @@ export class CustomProvider implements LLMProvider {
   private async *generateNonStream(params: GenerateParams): AsyncIterable<StreamChunk> {
     const model = params.model.replace(/^custom\//, "");
     const echoReasoning = wantsReasoningEcho(params.model, this.baseUrl);
-    const messages = applyPromptPostProcessing(params.messages, this.metadata.promptPostProcessing).map((m) => serializeMessage(m, echoReasoning));
+    const messages = this.shapeMessages(params).map((m) => serializeMessage(m, echoReasoning));
 
     const connAbort = new AbortController();
     const timeoutMs = localGenerationTimeoutMs();
@@ -420,7 +486,7 @@ export class CustomProvider implements LLMProvider {
     let parsed: {
       choices?: Array<{
         message?: {
-          content?: string;
+          content?: unknown;
           tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
           reasoning_content?: string;
           reasoning?: string;
@@ -450,17 +516,18 @@ export class CustomProvider implements LLMProvider {
     const message = choice.message ?? {};
     const fr = choice.finish_reason ?? null;
 
-    const reasoningContent = typeof message.reasoning_content === "string"
+    const messageParts = contentParts(message.content);
+    const reasoningContent = (typeof message.reasoning_content === "string"
       ? message.reasoning_content
       : typeof message.reasoning === "string"
         ? message.reasoning
-        : "";
+        : "") + messageParts.reasoning;
     if (reasoningContent) {
       yield { type: "reasoning", content: reasoningContent };
     }
 
-    if (typeof message.content === "string" && message.content.length > 0) {
-      yield { type: "text", content: message.content };
+    if (messageParts.text) {
+      yield { type: "text", content: messageParts.text };
     }
 
     if (message.tool_calls?.length) {
@@ -554,9 +621,10 @@ export class CustomProvider implements LLMProvider {
         return { ok: false, status: response.status, reason: text.slice(0, 500) || `HTTP ${response.status}` };
       }
       try {
-        const parsed = JSON.parse(text) as { choices?: Array<{ message?: { content?: string } }> };
-        const reply = parsed.choices?.[0]?.message?.content;
-        if (typeof reply !== "string" || !reply.trim()) {
+        const parsed = JSON.parse(text) as { choices?: Array<{ message?: { content?: unknown } }> };
+        // Mistral answers with a list of parts ({type:"thinking"}, {type:"text"}), not a string.
+        const reply = contentParts(parsed.choices?.[0]?.message?.content).text;
+        if (!reply.trim()) {
           return { ok: false, status: response.status, reason: "The model returned no text reply. Try again or choose another model." };
         }
         return { ok: true, status: response.status, reply };

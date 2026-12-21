@@ -49,3 +49,18 @@
 }
 :root .app-glass-action:hover { background: rgba(254, 243, 199, 0.14); }
 :root .app-glass-action svg { color: #f0c674; }
+
+/* Firefox draws no blur behind a sheet that sits over the dialog's own blurred overlay, so the
+   see-through top showed the page plainly through the form (Edit Profile, 12/13). There the sheet
+   stands on solid card colour; browsers that draw the blur keep the look above. */
+@supports (-moz-appearance: none) {
+  :root .app-glass-sheet {
+    background:
+      linear-gradient(to bottom, rgba(255, 251, 235, 0.035), rgba(254, 243, 199, 0.02)),
+      var(--color-card);
+  }
+  /* Sheets that build the same see-through gradient from utility classes. */
+  :root .app-glass-ff-solid {
+    background-color: var(--color-card);
+  }
+}

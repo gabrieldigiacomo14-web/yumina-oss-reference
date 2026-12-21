@@ -14,7 +14,9 @@ import { UnsavedChangesDialog } from "@/features/editor/unsaved-changes-dialog";
 import { backupEditorDraft } from "@/features/editor/editor-draft-recovery";
 import { useSaveWhenHidden } from "@/features/editor/save-status";
 import { EditorUnavailable, useEditorOwnership } from "@/features/editor/editor-unavailable";
-import { PendingBundleInstall } from "@/edition/slots";
+import { PendingBundleInstall, PendingPackUpdate } from "@/edition/slots";
+import { noteNewCardEdits, takeUntouchedNewCard } from "@/features/studio/lib/untouched-card";
+import { useWorldsStore } from "@/stores/worlds";
 
 const StudioShell = lazyRouteComponent(
   () => import("@/features/studio/studio-shell"),
@@ -35,7 +37,7 @@ function StudioLoading() {
 
 function StudioPage() {
   const { worldId } = Route.useParams();
-  const { installBundle, focus } = Route.useSearch();
+  const { installBundle, updatePack, focus } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   useSaveWhenHidden(worldId);
   // Saves from other tabs, devices and the assistant land here live.
@@ -75,11 +77,27 @@ function StudioPage() {
     window.addEventListener("beforeunload", flush);
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", onHidden);
+    const unwatch = useEditorStore.subscribe(noteNewCardEdits);
     return () => {
-      flush();
+      unwatch();
       window.removeEventListener("beforeunload", flush);
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", onHidden);
+      // A card made on the create page and left with nothing done to it does
+      // not stay in the library (lib/untouched-card.ts). Only on the way to
+      // another page: the list editor and a reload of this address keep it,
+      // and so does the unmount React stages in development. Text still
+      // waiting in a field is an edit, so it is counted first.
+      if (!window.location.pathname.includes(worldId)) {
+        try { flushPendingEditorFields(); } catch { /* fields are on their own */ }
+        if (takeUntouchedNewCard(worldId, useEditorStore.getState())) {
+          // Forget the copy in memory, its backup and any save still waiting.
+          useEditorStore.getState().createNew();
+          void useWorldsStore.getState().deleteWorld(worldId, { undo: false, quiet: true });
+          return;
+        }
+      }
+      flush();
       const state = useEditorStore.getState();
       if (state.serverWorldId === worldId) state.stopAutosave();
       state.releaseDiscardedWorld(worldId);
@@ -131,6 +149,12 @@ function StudioPage() {
           onDone={() => void navigate({ search: {}, replace: true })}
         />
       )}
+      {updatePack && (
+        <PendingPackUpdate
+          installId={updatePack}
+          onDone={() => void navigate({ search: {}, replace: true })}
+        />
+      )}
       <UnsavedChangesDialog blocker={blocker} />
     </>
   );
@@ -148,9 +172,11 @@ export const Route = createFileRoute("/app/studio/$worldId")({
   },
   // `installBundle`: arrived from the market's "install into my card"; the
   // pack's install question opens over the card once it has loaded.
+  // `updatePack`: an install id, from the pack page's card list; its update opens.
   // `focus`: "<entry|greeting|audio|sceneImage>:<id>", the thing to open (放进我的卡's 去看看).
-  validateSearch: (search: Record<string, unknown>): { installBundle?: string; focus?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { installBundle?: string; updatePack?: string; focus?: string } => ({
     installBundle: typeof search.installBundle === "string" && search.installBundle ? search.installBundle : undefined,
+    updatePack: typeof search.updatePack === "string" && /^[\w-]{1,120}$/.test(search.updatePack) ? search.updatePack : undefined,
     focus: typeof search.focus === "string" && /^[\w]+:[\w-]{1,120}$/.test(search.focus) ? search.focus : undefined,
   }),
   component: StudioPage,

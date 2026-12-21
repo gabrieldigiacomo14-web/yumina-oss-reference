@@ -1,6 +1,19 @@
 import { stationSampling } from "./station-sampling.js";
 import { and, desc, eq, gte, lte, ne, or, sql } from "drizzle-orm";
 import {
+  aiCallRetries,
+  extractJson,
+  GameStateManager,
+  mayChange,
+  ReactionEvaluator,
+  routeFields,
+  runReactionChain,
+  validateFields,
+  workerFieldsText,
+  workerSeenValues,
+  writesOf,
+  type AiOutputField,
+  type GameEvent,
   buildWorkerPrompt,
   computeActiveWorldbookIds,
   MAX_WORKER_TOKENS,
@@ -25,6 +38,9 @@ import { applyModelRedirect } from "./llm/model-redirects.js";
 import { generateStorySummaryText } from "./session-compaction.js";
 import { worldAiModel } from "./role-model.js";
 import { buildSummaryLanguageInstruction, normalizeSessionSummaryLanguage } from "./summary-language.js";
+import { normalizeGameState } from "./game-state.js";
+import { appendPendingContext } from "./pending-context.js";
+import { withSessionRowLock } from "./session-lock.js";
 import {
   buildInputBlocksFor,
   type FoldableRow,
@@ -179,7 +195,7 @@ export async function loadRowsForInputs(
   return rows;
 }
 
-async function runWorkerNow(args: {
+export async function runWorkerNow(args: {
   sessionId: string;
   userId: string;
   worldName: string | null | undefined;
@@ -242,23 +258,50 @@ async function runWorkerNow(args: {
     // pending forever, which reads downstream as "still writing" and gives the
     // creator nothing to act on. Failed is a worse answer than a briefing and a
     // far better one than a spinner.
-    const text = await generateStorySummaryText({
+    const fields = station.output ?? [];
+    const prompt = buildWorkerPrompt({
+      worldName: args.worldName,
+      book: args.book,
+      persona,
+      lore,
+      task,
+      context: material,
+      languageInstruction: buildSummaryLanguageInstruction(language, { keepEnglishHeadings: false }),
+      values: workerSeenValues(args.worldDef, args.state, station.sees?.variables),
+      fields,
+    });
+    const ask = (messages: ChatMessage[]) => generateStorySummaryText({
       userId: args.userId,
       sessionId: args.sessionId,
       model,
-      prompt: buildWorkerPrompt({
-        worldName: args.worldName,
-        book: args.book,
-        persona,
-        lore,
-        task,
-        context: material,
-        languageInstruction: buildSummaryLanguageInstruction(language, { keepEnglishHeadings: false }),
-      }),
+      prompt: messages,
       endpoint: "module-worker",
       ...stationSampling(station, MAX_WORKER_TOKENS),
     });
-    await finishSlot(args.sessionId, slot, text);
+    if (!fields.length) {
+      await finishSlot(args.sessionId, slot, await ask(prompt));
+      return;
+    }
+
+    // An answer with fields: checked, asked once more on a bad one (like a called AI), then each
+    // field goes where the creator routed it. Without this the fields were dropped and the
+    // variables never moved.
+    let values: Record<string, unknown> | null = null;
+    let tryPrompt = prompt;
+    for (let attempt = 0; attempt <= aiCallRetries(station.onError) && !values; attempt++) {
+      const raw = await ask(tryPrompt);
+      if (!raw.trim()) continue;
+      const checked = validateFields(fields, extractJson(raw));
+      if (checked.ok) values = checked.fields;
+      else tryPrompt = [...prompt, { role: "assistant", content: raw.slice(0, 2000) }, { role: "user", content: `That answer was not usable (${checked.reason}). Reply again with ONLY the JSON object, exactly the fields asked.` }];
+    }
+    if (!values) {
+      const lines = (station.onError?.fallback ?? []).map((l) => l.trim()).filter(Boolean);
+      await finishSlot(args.sessionId, slot, lines.length ? lines[Math.floor(Math.random() * lines.length)]! : null);
+      return;
+    }
+    await applyWorkerFields({ ...args, fields, values });
+    await finishSlot(args.sessionId, slot, workerFieldsText(fields, values));
   } catch (err) {
     console.error(
       `[Worker] ${args.sessionId} ${args.book.id}#${slot.index} generation failed:`,
@@ -266,6 +309,45 @@ async function runWorkerNow(args: {
     );
     await finishSlot(args.sessionId, slot, null);
   }
+}
+
+const workerReactions = new ReactionEvaluator();
+
+/**
+ * Writes a worker's routed fields into the session, as a called AI's are (lib/ai-call.ts):
+ * written as routed, narrowed only by the variables it names (`station.writes`), then the
+ * behaviors that react to the change. A session rewound while it thought is left alone.
+ */
+async function applyWorkerFields(args: {
+  sessionId: string;
+  worldDef: WorldDefinition;
+  book: Worldbook;
+  expectedGeneration: string | undefined;
+  fields: AiOutputField[];
+  values: Record<string, unknown>;
+}): Promise<void> {
+  const world = args.worldDef;
+  const named = writesOf(world, args.book.id);
+  const routed = routeFields(args.fields, args.values, (id) => mayChange(world, named, id));
+  if (routed.skipped.length > 0) console.log(`[Worker] ${args.sessionId} ${args.book.id}: ${routed.skipped.length} field(s) not written, outside what it may change: ${routed.skipped.join(", ")}`);
+  if (routed.effects.length === 0) return;
+  const done = await withSessionRowLock(args.sessionId, async (tx, row) => {
+    const memories = await tx.execute(sql`SELECT run_memories FROM play_sessions WHERE id = ${args.sessionId}`);
+    const generation = ((memories.rows[0] as { run_memories: RunMemories | null } | undefined)?.run_memories ?? {}).generation;
+    if (generation !== args.expectedGeneration) return false;
+    const manager = new GameStateManager(world, normalizeGameState(world, row.state));
+    const changes = manager.applyEffects(routed.effects);
+    manager.drainRejectedWrites();
+    const events: GameEvent[] = changes.map((c) => ({ type: "state:changed" as const, variableId: c.variableId, oldValue: c.oldValue, newValue: c.newValue }));
+    const rules = runReactionChain(workerReactions, manager, events, world.reactions ?? [], world.rules ?? [], { worldbooks: world.worldbooks });
+    appendPendingContext(manager, rules.contextMessages);
+    await tx.update(playSessions).set({ state: manager.getSnapshot() as unknown as Record<string, unknown>, updatedAt: new Date() }).where(eq(playSessions.id, args.sessionId));
+    return true;
+  }).catch((err) => {
+    console.error(`[Worker] ${args.sessionId} ${args.book.id} apply failed:`, err instanceof Error ? err.message : err);
+    return false;
+  });
+  if (done === true) console.log(`[Worker] ${args.sessionId} ${args.book.id} wrote ${routed.effects.length} field(s)`);
 }
 
 /** Fire-and-forget entry point — never throws into the caller's turn. */

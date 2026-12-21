@@ -152,6 +152,9 @@ function ReadingSettings({ colorOnly = false }: {colorOnly?: boolean}) {
         {Object.entries(buttonColorLabels).map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}
       </select>
     </label>
+    {!colorOnly && api.worldId && <label className={field}>{t("showClock")}
+      <input type="checkbox" checked={api.showClock} onChange={e => api.setShowClock(e.target.checked)} />
+    </label>}
   </>;
 }
 
@@ -167,7 +170,7 @@ function ComposerShortcuts({ prompts, loreShiftAvailable }: { prompts: boolean; 
   const api = useYumina();
   const t = makeChatT(api.language);
   const choices = [
-    ["image", t("sendImage")],
+    ["image", t("sendImage")], ["image-library", t("imageFromAssets")],
     ...(prompts ? [["prompts", t("prompts")]] : []),
     ...(api.composeAssistAllowed && !api.storyRoom ? [["assist", t("assist")]] : []),
     ...(!api.storyRoom ? [["note", t("note")]] : []),

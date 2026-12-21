@@ -104,6 +104,8 @@ export default function R({ messages, variables }) { const t = String(messages?.
     const sys = messages[0]!.content, user = messages[messages.length - 1]!.content;
     if (sys.startsWith("You build a translation glossary")) return { text: '{"terms":{"Bella":"벨라","Luna":"루나"}}', costUsd: 0, model: "m" };
     if (user.startsWith("File index.tsx")) return { text: "```tsx\n" + code + "\n```", costUsd: 0, model: "m" };
+    // No form for the moods: they stay, pinned (renaming them is card-translate-rename.test.ts).
+    if (sys.startsWith("You name the values")) return { text: '{"terms":{}}', costUsd: 0, model: "m" };
     rules = sys;
     const obj = JSON.parse(user.slice(user.indexOf("{")));
     return { text: JSON.stringify(Object.fromEntries(Object.keys(obj).map((k) => [k, ko[k] ?? obj[k]]))), costUsd: 0, model: "m" };

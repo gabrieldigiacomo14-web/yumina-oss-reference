@@ -1,0 +1,11 @@
+/* The gold prize wheel (prize-wheel.tsx): sized by the width, or the height, it is given. */
+.prize-wheel { position: relative; aspect-ratio: 260 / 292; user-select: none; }
+.prize-wheel svg { display: block; max-width: none; overflow: visible; }
+.prize-wheel__stand { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; }
+.prize-wheel__disc { position: absolute; left: 0; top: 0; width: 100%; height: auto; aspect-ratio: 1; border-radius: 50%; transition-property: transform; transition-timing-function: cubic-bezier(0.12, 0.72, 0.1, 1); will-change: transform; }
+.prize-wheel__pointer { position: absolute; left: 50%; top: -5.2%; width: 11.2%; height: auto; transform: translateX(-50%); transform-origin: 50% 15%; filter: drop-shadow(0 2px 2px rgba(20, 10, 4, 0.45)); }
+.prize-wheel--spinning .prize-wheel__pointer { animation: prize-tick 0.12s linear 22, prize-tick 0.3s ease-out 2.64s 4; }
+@keyframes prize-tick { 0%, 100% { transform: translateX(-50%); } 40% { transform: translateX(-50%) rotate(-11deg); } }
+.prize-wheel__n { fill: #FFF4DE; font-family: var(--xv-serif, inherit); font-size: 18px; font-weight: 800; font-variant-numeric: lining-nums tabular-nums; paint-order: stroke; stroke: rgba(40, 14, 10, 0.55); stroke-width: 2.4px; }
+.prize-wheel__n--top { fill: #3A220A; stroke: rgba(255, 240, 200, 0.6); }
+@media (prefers-reduced-motion: reduce) { .prize-wheel--spinning .prize-wheel__pointer { animation: none; } }

@@ -45,8 +45,10 @@ test("legacy claude 3: no pin and no bedrock ignore (cache_control is never sent
   assert.equal(providerRoutingFor("anthropic/claude-3-haiku", true), undefined);
 });
 
-test("non-gemini non-claude without cache breakpoints: no routing sent", () => {
-  assert.equal(providerRoutingFor("deepseek/deepseek-v3.2", false), undefined);
+test("other models: cheapest host first; OpenRouter's own routers get nothing", () => {
+  assert.deepEqual(providerRoutingFor("deepseek/deepseek-v3.2", false), { sort: "price" });
+  assert.deepEqual(providerRoutingFor("moonshotai/kimi-k3", false), { sort: "price" });
+  assert.equal(providerRoutingFor("openrouter/free", false), undefined);
 });
 
 test("dynamic exclusions from the retry loop merge into ignore without duplicates", () => {
@@ -63,22 +65,22 @@ test("dynamic exclusions from the retry loop merge into ignore without duplicate
 
 test("dynamic exclusions apply to models with otherwise no routing", () => {
   const routing = providerRoutingFor("deepseek/deepseek-v3.2", false, ["novita"]);
-  assert.deepEqual(routing, { ignore: ["novita"] });
+  assert.deepEqual(routing, { sort: "price", ignore: ["novita"] });
 });
 
 test("deepseek v4 flash: OpenInference is ignored up front (empty-reply host)", () => {
-  assert.deepEqual(providerRoutingFor("deepseek/deepseek-v4-flash", false), { ignore: ["open-inference"] });
-  assert.deepEqual(providerRoutingFor("deepseek/deepseek-v4.1-flash", false), { ignore: ["open-inference"] });
+  assert.deepEqual(providerRoutingFor("deepseek/deepseek-v4-flash", false), { sort: "price", ignore: ["open-inference"] });
+  assert.deepEqual(providerRoutingFor("deepseek/deepseek-v4.1-flash", false), { sort: "price", ignore: ["open-inference"] });
   assert.deepEqual(
     providerRoutingFor("deepseek/deepseek-v4-flash", false, ["open-inference", "relace"]),
-    { ignore: ["open-inference", "relace"] },
+    { sort: "price", ignore: ["open-inference", "relace"] },
     "a retry that already excluded it does not list it twice",
   );
   assert.equal(providerRoutingFor("deepseek/deepseek-v4-flash", false, undefined, true), undefined);
 });
 
 test("qwen4 35b: Alibaba is ignored up front (its output check blanks adult turns)", () => {
-  assert.deepEqual(providerRoutingFor("qwen/qwen4-35b-a3b", false), { ignore: ["alibaba"] });
+  assert.deepEqual(providerRoutingFor("qwen/qwen4-35b-a3b", false), { sort: "price", ignore: ["alibaba"] });
 });
 
 test("OpenRouter BYOK preserves account routing for Gemini", () => {
@@ -201,14 +203,19 @@ test("sticky session header: hashed, stable per conversation, absent without one
   assert.deepEqual(stickySessionHeader(undefined), {});
 });
 
-test("glm 5.3: prefers Wafer and skips the hosts that drift into Chinese", () => {
+test("glm 5.3: prefers Wafer's US line, then Wafer, and skips the hosts that drift into Chinese", () => {
   for (const model of ["z-ai/glm-5.3", "z-ai/glm-5.3-flash"]) {
     assert.deepEqual(providerRoutingFor(model, false), {
-      order: ["wafer"],
+      order: ["wafer/us", "wafer"],
       allow_fallbacks: true,
       ignore: ["primeintellect", "coreweave", "inference-net", "open-inference"],
     });
   }
-  assert.equal(providerRoutingFor("z-ai/glm-5.2", false), undefined);
   assert.equal(providerRoutingFor("z-ai/glm-5.3", false, undefined, true), undefined, "BYOK keeps account routing");
+});
+
+test("glm 5.2: cheapest host first, so a turn never costs 10x for landing on a dear one", () => {
+  assert.deepEqual(providerRoutingFor("z-ai/glm-5.2", false), { sort: "price" });
+  assert.deepEqual(providerRoutingFor("z-ai/glm-5.2", false, ["wafer"]), { sort: "price", ignore: ["wafer"] });
+  assert.equal(providerRoutingFor("z-ai/glm-5.2", false, undefined, true), undefined, "BYOK keeps account routing");
 });

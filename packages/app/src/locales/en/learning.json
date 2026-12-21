@@ -258,7 +258,7 @@
     "ais": {
       "title": "AIs",
       "goal": "Every AI is one more call to the model, living on the card or in a scenario.",
-      "body": "The card and every scenario end on an 「AI」 block: one row per AI, its name and its type. A card starts with one, called AI, turn-based: it answers every time the player speaks. Each AI you add is one more call to the model. Turn-based ones run on the player's turn; UI-based ones wait for a button in the Player interface to call them; code-based ones run on their own when a value meets a condition or a scenario ends. What an AI knows is where it lives: on the card it uses the card's settings, in a scenario that scenario's. Beside it, 「Context」 is the conversation kept there, and which AIs read it. A situation's title also names who speaks there; click those names to see every AI the card runs, the platform's background ones included.",
+      "body": "The card's AIs stand in a column to its right, a line each: who it is, when it runs and on which model. Click one to pick it: it opens to what it gets, what it knows and what it does, the board lights what it knows and changes, and its settings open from the block. A card with one AI shows it open. A scenario's own AIs stand in the same column, under the scenario's name. A card starts with one, called AI, turn-based: it answers every time the player speaks. Each AI you add is one more call to the model. Turn-based ones run on the player's turn; UI-based ones wait for a button in the Player interface to call them; code-based ones run on their own when a value meets a condition or a scenario ends. What an AI knows is where it lives: on the card it uses the card's settings, in a scenario that scenario's. Beside it, 「Context」 is the conversation kept there, and which AIs read it. A situation's title also names who speaks there; click those names to see every AI the card runs, the platform's background ones included.",
       "bodyMobile": "On a phone, Studio opens on the canvas. Tap the AI block to add or edit an AI; Back returns to the board.",
       "beats": {
         "add": {
@@ -267,7 +267,7 @@
           "after": {
             "ai": {
               "title": "An AI",
-              "body": "Click it: a new row appears in the 「AI」 block of the scenario you are in (or the card), open to set up — type first. To skip, click an empty spot to close the menu."
+              "body": "Click it: a new AI appears among the card's AIs (or under the scenario's name, for the scenario you are in), open to set up. Pick its type first. To skip, click an empty spot to close the menu."
             }
           }
         }

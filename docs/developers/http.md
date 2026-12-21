@@ -184,6 +184,14 @@ POST /api/ai/v1/worlds/ai
 Calls one AI the card declares, by name or id. `input` is up to 16,000 characters. `answer.fields` holds the fields the card declares for it; `fallback` is true when every try failed and the card's fallback line stands in. `skipped` is `"cooldown"` when the AI is still cooling down.
 
 ```
+POST /api/ai/v1/worlds/memory
+{ "card": { … }, "memory": "table-talk", "line": { "who": "Player", "text": "I call.", "data": { "pot": 40 } }, "session": { … } }
+→ { "line": { "who": "Player", "text": "I call.", "data": { "pot": 40 } }, "session": { … } }
+```
+
+Adds a line to a memory the card lets your game write to (the card declares it: `memories: [{ id, name, kind: "transcript" }]`). An AI that names the memory is handed its last lines when you call it, so your game keeps no transcript of its own. No model is called and nothing is charged. Keep the returned `session`. `text` is up to 8,000 characters and is kept to 2,000; `data` is kept to 600 characters of JSON; the card keeps the last 120 lines. A memory the card does not declare is a 400 `invalid_request`.
+
+```
 POST /api/ai/v1/worlds/quiet
 { "card": { … }, "session": { … } }
 → { "reason": "not-due", "speaker": null, "spoke": false, "events": [], "session": { … } }
@@ -239,7 +247,7 @@ Speech is paid the same way as a voice readout on yumina.io: on the player's own
 
 ## Hearing the player
 
-There are two ways to turn what the player says into text. Both are free for the player. One player gets 20 clips and sessions a minute in total, across yumina.io and every game.
+There are two ways to turn what the player says into text. A recorded clip is free for the player. An open microphone is paid by the player for the speech it carries, at cost: about 5.4 mushies a minute of speech with `gpt`. One player gets 20 clips and sessions a minute in total, across yumina.io and every game.
 
 ### A recorded clip
 
@@ -266,7 +274,7 @@ POST /api/ai/v1/listen
 
 Set the body as the remote description, with `type: "answer"`. The sound goes from the browser straight to the transcription session, and no key reaches the page. Only `sdp` is required.
 
-- `variant`: `mini` (the default) gives each line about half a second after the player stops. `4o` does the same with a larger model. `live` sends words while the player is still talking and no `completed` event: take the text once it has not changed for about half a second. It does not use `hint` or `silenceMs`.
+- `variant`: `mini` (the default) gives each line about half a second after the player stops. `4o` does the same with a larger model. `gpt` does the same with `gpt-transcribe`, the model OpenAI replaces both with (they shut down on 2027-02-26). `live` sends words while the player is still talking and no `completed` event: take the text once it has not changed for about half a second. It does not use `hint` or `silenceMs`, and it is paid for every second the connection is open, silence included.
 - `silenceMs`: how long a silence ends an utterance, in milliseconds, from 200 to 1200. The default is 450.
 
 Events arrive on the data channel as JSON:
@@ -278,14 +286,14 @@ Events arrive on the data channel as JSON:
 | `conversation.item.input_audio_transcription.delta` | `delta` is more words for the utterance `item_id`. Append it. |
 | `conversation.item.input_audio_transcription.completed` | `transcript` is that utterance, finished. |
 
-Mute the microphone track while your game's own voices play, so they are not heard as the player. Close the connection when you stop listening, and after 15 minutes at the latest. Then report how much speech it carried, which is the time between each `speech_started` and its `speech_stopped`, with the model from `X-Voice-Model`:
+Mute the microphone track while your game's own voices play, so they are not heard as the player. Close the connection when you stop listening, and after 15 minutes at the latest. Report how much speech it carried, which is the time between each `speech_started` and its `speech_stopped` (for `live`, the time the connection was open), with the model from `X-Voice-Model`. Report as you go, a minute of speech at a time, and the rest when you close:
 
 ```
 POST /api/ai/v1/listen/usage   { "model": "gpt-4o-mini-transcribe", "speechMs": 8200 }
-→ { "ok": true }
+→ { "ok": true, "yumina": { "cost": 0.8 } }
 ```
 
-The report charges nothing. The JavaScript SDK does all of this in [`yumina.listen`](./javascript#hearing-the-player).
+Each report charges the player for that speech; `cost` is in mushies. A player with no mushies left gets `402 insufficient_balance` from `/listen`: offer a text box or a recorded clip. The JavaScript SDK does all of this in [`yumina.listen`](./javascript#hearing-the-player).
 
 ## Pictures and music
 
@@ -352,6 +360,7 @@ GET  /api/ai/v1/media/{id}
 | Character turns and world calls | 30 a minute per player and game. One at a time per player and game (`request_in_progress`) |
 | Calls in flight across all games | 2 per player |
 | `/worlds/quiet` | Its own 30 a minute, so an idle clock never uses up the player's turns |
+| `/worlds/memory` | Its own 240 a minute per player and game, since no model runs |
 | `/speech` | 30 a minute per player |
 | `/images`, `/music` | 20 an hour each per player and game |
 | Hearing the player | 20 clips and sessions a minute per player, across yumina.io and every game |

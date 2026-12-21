@@ -1,17 +1,23 @@
 import { usageObservation } from "./usage-observation.js";
 import { createHash } from "node:crypto";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
+  bundleReviewReplies,
+  bundleReviews,
+  clubChatLines,
   communityEvents,
   contentTranslations,
   posts,
+  profilePosts,
   reviewReplies,
   reviews,
   threads,
   translationAttempts,
   promptPacks,
+  user,
 } from "../db/schema.js";
+import type { OnReadSource } from "./translate-on-read.js";
 import { recordUsageLog } from "./usage-log.js";
 import { isTextArt, requestFormattedTranslation } from "./translate-format.js";
 import {
@@ -77,7 +83,10 @@ const LANG_NAMES: Record<SupportedLang, string> = {
 
 type TranslationSourceType = "thread" | "post" | "review" | "review_reply" | "event" | "prompt_pack"
   // 广场: a shared work's title, a voice's name and description, a 做法's title and description.
-  | "plaza_work" | "plaza_voice" | "plaza_skill" | "plaza_comment";
+  | "plaza_work" | "plaza_voice" | "plaza_skill" | "plaza_comment"
+  // Translated when someone reads them (lib/translate-on-read.ts): a profile's bio and posts, a club's posts and chat,
+  // a pack's comments and their replies.
+  | OnReadSource;
 
 /**
  * Identity of the exact source text a translation was produced from.
@@ -194,12 +203,43 @@ async function currentSourceHash(
       return row ? "" : null;
     }
     // 广场: others read the last approved name and words, which the list hands in as it shows them; the stored
-    // row is keyed by that text's hash, so an edit simply reads as "not translated yet" and is asked for again.
+    // row carries that text's hash, so after an edit it no longer counts as done and is asked for again
+    // (plazaTranslations compares the two).
     case "plaza_work":
     case "plaza_voice":
     case "plaza_skill":
     case "plaza_comment":
       return "";
+    case "bio": {
+      const [row] = await tx.select({ bio: user.bio }).from(user).where(eq(user.id, sourceId)).for("key share").limit(1);
+      return row ? sourceTextHash(row.bio ?? "") : null;
+    }
+    case "profile_post": {
+      const [row] = await tx.select({ content: profilePosts.content }).from(profilePosts).where(eq(profilePosts.id, sourceId)).for("key share").limit(1);
+      return row ? sourceTextHash(row.content ?? "") : null;
+    }
+    case "bundle_review": {
+      const [row] = await tx.select({ content: bundleReviews.content }).from(bundleReviews).where(eq(bundleReviews.id, sourceId)).for("key share").limit(1);
+      return row ? sourceTextHash(row.content ?? "") : null;
+    }
+    case "bundle_review_reply": {
+      const [row] = await tx.select({ content: bundleReviewReplies.content }).from(bundleReviewReplies).where(eq(bundleReviewReplies.id, sourceId)).for("key share").limit(1);
+      return row ? sourceTextHash(row.content ?? "") : null;
+    }
+    case "club_chat_line": {
+      // A line the creator or an admin took down counts as gone.
+      const [row] = await tx.select({ body: clubChatLines.body }).from(clubChatLines)
+        .where(and(eq(clubChatLines.id, sourceId), isNull(clubChatLines.removedAt))).for("key share").limit(1);
+      return row ? sourceTextHash(row.body) : null;
+    }
+    case "club_post": {
+      // The title is a column the club items install adds (lib/club-items.ts), outside the schema: read through the
+      // row as JSON so a database without it still answers. No title and an empty one hash alike.
+      const result = await tx.execute(sql`SELECT p.body AS body, to_jsonb(p) ->> 'title' AS title FROM club_posts p
+        WHERE p.id = ${sourceId} AND p.removed_at IS NULL FOR KEY SHARE`);
+      const [row] = (result as unknown as { rows?: Array<{ body: string; title: string | null }> }).rows ?? [];
+      return row ? sourceTextHash(row.body ?? "", row.title || undefined) : null;
+    }
   }
 }
 
@@ -223,8 +263,17 @@ const isPlazaSource = (sourceType: TranslationSourceType) => sourceType === "pla
  * `placeholder` and `wrong_language` are the same shape: the model answered
  * with something other than a translation, which says nothing about the
  * source. All three ride the transient backoff.
+ *
+ * `interrupted` is what an attempt is filed under while it runs. A failure
+ * replaces it with the real reason and a success removes the row, so one that
+ * is still there belongs to an attempt that never came back: the process was
+ * restarted under it (a deploy) or something threw. `queued` is a pair the
+ * sweep put on the books without trying it (see queueTranslation). Both are
+ * transient.
  */
 export type TranslationSkipReason =
+  | "interrupted"
+  | "queued"
   | "no_api_key"
   | "api_error"
   | "empty_response"
@@ -267,6 +316,8 @@ export function shouldRetryAttempt(
   if (!ledger) return true;
   // A new revision of the source is a clean slate.
   if (ledger.sourceHash !== requestHash) return true;
+  // Queued and never tried: there is no failure to back off from.
+  if (ledger.attempts <= 0) return true;
   const reason = ledger.lastReason as TranslationSkipReason | null;
   const max = maxAttemptsFor(reason);
   // Past the ceiling a model failure is parked, not abandoned: one more try
@@ -318,6 +369,11 @@ async function readAttemptLedger(
  * Record that this attempt produced nothing, so the sweeper knows the pair is
  * outstanding and how hard we have already tried. Counting restarts whenever
  * the source hash changes.
+ *
+ * `alreadyCounted` is for an attempt that was put on the ledger when it began
+ * (see translateOne): the row is already one higher for it, so only the reason
+ * changes. Returns the count the row now holds, or null when it could not be
+ * written.
  */
 async function recordSkip(
   sourceId: string,
@@ -326,9 +382,10 @@ async function recordSkip(
   requestHash: string,
   reason: TranslationSkipReason,
   attemptsOverride?: number,
-): Promise<void> {
+  alreadyCounted = false,
+): Promise<number | null> {
   try {
-    await db
+    const [row] = await db
       .insert(translationAttempts)
       .values({
         sourceId,
@@ -350,11 +407,15 @@ async function recordSkip(
           attempts:
             attemptsOverride != null
               ? sql`${attemptsOverride}`
-              : sql`CASE WHEN ${translationAttempts.sourceHash} = ${requestHash} THEN ${translationAttempts.attempts} + 1 ELSE 1 END`,
+              : alreadyCounted
+                ? sql`CASE WHEN ${translationAttempts.sourceHash} = ${requestHash} THEN GREATEST(${translationAttempts.attempts}, 1) ELSE 1 END`
+                : sql`CASE WHEN ${translationAttempts.sourceHash} = ${requestHash} THEN ${translationAttempts.attempts} + 1 ELSE 1 END`,
           lastReason: reason,
           lastAttemptAt: new Date(),
         },
-      });
+      })
+      .returning();
+    return row?.attempts ?? null;
   } catch (err) {
     // The ledger is observability, never a gate on translating. A missing
     // table (fresh DB before self-heal) must not break the write path.
@@ -362,7 +423,94 @@ async function recordSkip(
       `[translate] could not record skip for ${sourceType}/${sourceId} → ${targetLang}:`,
       err instanceof Error ? err.message : err,
     );
+    return null;
   }
+}
+
+/**
+ * Put a pair on the books without trying it.
+ *
+ * For the sweep, when it finds a stored translation of an older revision and
+ * nothing on the ledger that would ever replace it (see repairStaleTranslations
+ * in translation-sweeper.ts). The row carries no attempts, so the next pass
+ * tries it at once and counts from there. A row that already describes this
+ * revision is left as it is: its count and its backoff stand.
+ */
+export async function queueTranslation(
+  sourceId: string,
+  sourceType: TranslationSourceType,
+  targetLang: SupportedLang,
+  requestHash: string,
+): Promise<void> {
+  const queued = { sourceHash: requestHash, attempts: 0, lastReason: "queued", lastAttemptAt: new Date() };
+  await db
+    .insert(translationAttempts)
+    .values({ sourceId, sourceType, targetLang, ...queued })
+    .onConflictDoUpdate({
+      target: [
+        translationAttempts.sourceType,
+        translationAttempts.sourceId,
+        translationAttempts.targetLang,
+      ],
+      set: queued,
+      setWhere: ne(translationAttempts.sourceHash, requestHash),
+    });
+}
+
+/**
+ * Stop serving stored translations of text the source no longer holds.
+ *
+ * A translation of the previous revision stays readable while its replacement
+ * is being made (see translateOne). That is only right while a replacement is
+ * coming. This is for the cases where it is not, and the old row would be what
+ * readers see for good:
+ *
+ *  - the pair used up its attempts on the new text and is parked;
+ *  - the row is a "translation" into the language the text is now written in,
+ *    which no pass will ever replace (an edit changed the language);
+ *  - the text has nothing left to translate.
+ *
+ * `targetLang` narrows it to one language. `includeUnhashed` also takes rows
+ * from before hashing existed, for the two cases where the row is wrong
+ * whatever revision it describes; a parked pair leaves those alone, since
+ * nothing says they are not a translation of this very text.
+ *
+ * It runs under the same source lock as the cache write and does nothing
+ * unless the source still holds `requestHash`, so a row is only ever dropped
+ * for describing text other than what is live right now. Returns how many rows
+ * went.
+ */
+export async function dropOutdatedTranslations(
+  sourceId: string,
+  sourceType: TranslationSourceType,
+  requestHash: string,
+  withTitle: boolean,
+  scope: { targetLang?: SupportedLang; includeUnhashed?: boolean } = {},
+): Promise<number> {
+  // Events are rewritten in place by translateEventOne and carry no hash.
+  if (sourceType === "event") return 0;
+  const outdated = and(
+    eq(contentTranslations.sourceId, sourceId),
+    eq(contentTranslations.sourceType, sourceType),
+    scope.targetLang ? eq(contentTranslations.targetLang, scope.targetLang) : undefined,
+    scope.includeUnhashed
+      ? sql`${contentTranslations.sourceHash} IS DISTINCT FROM ${requestHash}`
+      : and(isNotNull(contentTranslations.sourceHash), ne(contentTranslations.sourceHash, requestHash)),
+  );
+  // Every new post passes through here with nothing to drop. Settle that
+  // without taking the lock.
+  const [any] = await db.select({ id: contentTranslations.id }).from(contentTranslations).where(outdated).limit(1);
+  if (!any) return 0;
+  return db.transaction(async (tx) => {
+    // 广场 text is handed in by the list and has no row to read back, so there
+    // the caller's text is the live text.
+    if (!isPlazaSource(sourceType)) {
+      const liveHash = await currentSourceHash(tx as unknown as typeof db, sourceId, sourceType, withTitle);
+      if (liveHash !== requestHash) return 0;
+    }
+    const gone = await tx.delete(contentTranslations).where(outdated).returning();
+    return gone.length;
+  });
 }
 
 /** A cache row landed — the pair is no longer outstanding. */
@@ -386,7 +534,7 @@ async function clearSkip(
   }
 }
 
-async function requestTranslationRaw(
+export async function requestTranslationRaw(
   systemMessage: string,
   userMessage: string,
   triggeredByUserId: string,
@@ -783,7 +931,10 @@ export function looksLikeUntranslated(translated: string, source: string, target
 
   const ratio = (s: string, re: RegExp) => (s.match(re)?.length ?? 0) / s.length;
   const HAN = /[一-鿿㐀-䶿]/g;
-  const KANA = /[぀-ゟ゠-ヿ]/g;
+  // Kana, less the middle dot and the long mark (・ ー): kaomoji such as (｀・ω・´) carry them, and in a short
+  // English title two of them passed the 2% kana bar, so a correct translation was turned away as "wrong
+  // language" six times and the post kept showing Chinese (our Jam announcement, 2026-12-15).
+  const KANA = /[぀-ゟ゠-ヺヽ-ヿ]/g;
   const HANGUL = /\p{Script=Hangul}/gu;
   const CYRILLIC = /\p{Script=Cyrillic}/gu;
   const hanOut = ratio(out, HAN);
@@ -893,17 +1044,6 @@ export async function translateOne(
 ): Promise<void> {
   const requestHash = sourceTextHash(content, title);
 
-  // One attempt, one ledger increment. Several of the bail-outs below sit
-  // downstream of each other (a JSON parse failure also makes the caller see
-  // a null result), and double-counting would exhaust the retry budget at
-  // twice the intended rate.
-  let skipRecorded = false;
-  const noteSkip = async (reason: TranslationSkipReason, attemptsOverride?: number) => {
-    if (skipRecorded) return;
-    skipRecorded = true;
-    await recordSkip(sourceId, sourceType, targetLang, requestHash, reason, attemptsOverride);
-  };
-
   const [existing] = await db
     .select({ id: contentTranslations.id, sourceHash: contentTranslations.sourceHash })
     .from(contentTranslations)
@@ -915,12 +1055,41 @@ export async function translateOne(
       ),
     )
     .limit(1);
+  // A stored translation we can tell belongs to another revision.
+  const hasOutdatedRow = existing != null && existing.sourceHash != null && existing.sourceHash !== requestHash;
+
+  // One attempt, one ledger increment. Several of the bail-outs below sit
+  // downstream of each other (a JSON parse failure also makes the caller see
+  // a null result), and double-counting would exhaust the retry budget at
+  // twice the intended rate. The increment itself is made when the attempt
+  // begins (see `counted` below); a failure only names the reason.
+  let counted = false;
+  let skipRecorded = false;
+  const noteSkip = async (reason: TranslationSkipReason, attemptsOverride?: number) => {
+    if (skipRecorded) return;
+    skipRecorded = true;
+    const attempts = await recordSkip(sourceId, sourceType, targetLang, requestHash, reason, attemptsOverride, counted);
+    // That was the last try for a while: the pair is parked. The translation of
+    // the older revision was kept readable because a replacement was on its
+    // way, and now none is. Left in place it is what readers of this language
+    // see instead of the edit, for a week at best and for good if the text
+    // keeps failing. They get the original until a retry lands.
+    if (hasOutdatedRow && attempts != null && attempts >= maxAttemptsFor(reason)) {
+      await dropOutdatedTranslations(sourceId, sourceType, requestHash, title != null, { targetLang }).catch((err) => {
+        console.warn(
+          `[translate] could not drop the outdated translation of ${sourceType}/${sourceId} → ${targetLang}:`,
+          err instanceof Error ? err.message : err,
+        );
+      });
+    }
+  };
 
   // Only a translation of *this* revision counts as a cache hit. A row with a
   // different hash describes a pre-edit revision; NULL means it predates
   // hashing. Both need regenerating — and both stay readable until the
   // replacement lands, so a failed regeneration degrades to a stale
-  // translation instead of no translation at all.
+  // translation instead of no translation at all. (Until we stop trying, that
+  // is: see noteSkip above.)
   if (existing && isCacheFresh(existing.sourceHash, requestHash)) {
     await clearSkip(sourceId, sourceType, targetLang);
     return;
@@ -949,6 +1118,17 @@ export async function translateOne(
     await noteSkip("no_prose", MAX_ATTEMPTS_TERMINAL);
     return;
   }
+
+  // Put the attempt on the books before the model is called, not after it
+  // fails. The ledger used to hear about an attempt only when it came back
+  // with nothing, so one that never came back at all (a deploy restarting the
+  // process mid-request, an error thrown past every return below) left no
+  // trace. For an edited post that was permanent: its old translations still
+  // fill the row count the sweeper goes by, so with no ledger row nothing ever
+  // offered it again and readers kept the translation of the pre-edit text
+  // (11 of the 15 such rows in prod on 2026-12-16 had no ledger row).
+  // Counting here also means a try that dies still uses up one of its five.
+  counted = (await recordSkip(sourceId, sourceType, targetLang, requestHash, "interrupted")) != null;
 
   const isRefusal = (translated: string) => looksLikeRefusal(translated, title ? `${title}\n${content}` : content);
   const chunks = chunksForTranslation(content);
@@ -1240,6 +1420,50 @@ export function translationTargets(sourceLang: SupportedLang, only?: readonly Su
 }
 
 /**
+ * What an edit leaves behind that the per-language pass in translateContent
+ * will never replace.
+ *
+ * That pass visits each target language and regenerates what is stale there.
+ * Two kinds of row fall outside it:
+ *
+ *  - The row for the language the text is written in now. An edit that turns a
+ *    Chinese post into an English one leaves its old English translation in
+ *    place, and English is no longer a target, so nothing would ever overwrite
+ *    it. It is still served: Korean, Indonesian and Russian readers fall back
+ *    to the English row, and so does everything else that reads by language.
+ *  - Every row, when the text has no words left (a reply edited down to its
+ *    pictures). The pass is not run for it at all.
+ *
+ * The ledger rows for those pairs go too, since nothing is owed for them: one
+ * left behind for the text's own language would keep the source a sweep
+ * candidate forever, for a pair the sweep never offers.
+ */
+async function dropUnreplaceableTranslations(
+  sourceId: string,
+  sourceType: TranslationSourceType,
+  sourceLang: SupportedLang,
+  content: string,
+  title?: string,
+): Promise<void> {
+  const requestHash = sourceTextHash(content, title);
+  const wordless = !content.trim() && !title?.trim();
+  const everyLanguage = wordless || !hasTranslatableProse(content, title);
+  await dropOutdatedTranslations(sourceId, sourceType, requestHash, title != null, {
+    targetLang: everyLanguage ? undefined : sourceLang,
+    includeUnhashed: true,
+  });
+  await db
+    .delete(translationAttempts)
+    .where(
+      and(
+        eq(translationAttempts.sourceId, sourceId),
+        eq(translationAttempts.sourceType, sourceType),
+        wordless ? undefined : eq(translationAttempts.targetLang, sourceLang),
+      ),
+    );
+}
+
+/**
  * Translate content into every supported language other than the source.
  * Fire-and-forget: caller should invoke with `.catch(() => {})`.
  *
@@ -1258,6 +1482,11 @@ export async function translateContent(
   /** Only these targets (minus the source). Default: every supported language. */
   only?: readonly SupportedLang[],
 ): Promise<void> {
+  await dropUnreplaceableTranslations(sourceId, sourceType, sourceLang, content, title).catch((err) => {
+    console.error(`[translate] ${sourceType}/${sourceId}: could not drop outdated translations:`, err);
+  });
+  // No words at all (a reply edited down to its pictures): nothing to ask for.
+  if (!content.trim() && !title?.trim()) return;
   const targets = translationTargets(sourceLang, only);
   await Promise.all(
     targets.map((target) =>

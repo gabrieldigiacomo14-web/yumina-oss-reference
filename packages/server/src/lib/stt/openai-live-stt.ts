@@ -12,11 +12,13 @@ import { createHash } from "node:crypto";
 export const LIVE_STT_MAX_SDP_BYTES = 65_536;
 const CONNECT_TIMEOUT_MS = 12_000;
 
-export type LiveSttVariant = "4o" | "mini" | "live";
+export type LiveSttVariant = "4o" | "mini" | "live" | "gpt";
 export const LIVE_STT_MODELS: Record<LiveSttVariant, string> = {
   "4o": "gpt-4o-transcribe",
   mini: "gpt-4o-mini-transcribe",
   live: "gpt-live-transcribe",
+  // the successor OpenAI names for the two above (shut down 2027-02-26): text per turn, billed on speech only
+  gpt: "gpt-transcribe",
 };
 
 export class LiveSttError extends Error {
@@ -35,6 +37,9 @@ export function liveSttSession(opts: { variant: LiveSttVariant; lang?: string; p
   const transcription: Record<string, unknown> = { model };
   if (opts.variant === "live") {
     if (opts.lang) transcription.languages = [opts.lang];
+  } else if (opts.variant === "gpt") {
+    if (opts.lang) transcription.languages = [opts.lang];
+    if (opts.prompt) transcription.prompt = opts.prompt;
   } else {
     if (opts.lang) transcription.language = opts.lang;
     if (opts.prompt) transcription.prompt = opts.prompt;
@@ -119,9 +124,12 @@ export async function answerLiveSttOffer(apiKey: string, req: {
   }
 }
 
-/** Published price per minute of transcribed audio (USD), for the usage log. */
+/** Published price per minute of transcribed audio (USD), for the usage log
+ *  (developers.openai.com/api/docs/pricing, 2026-12-13). gpt-live-transcribe bills every second the
+ *  session is sent, silence included; the VAD models bill the speech they commit. */
 export const LIVE_STT_USD_PER_MIN: Record<string, number> = {
   "gpt-4o-transcribe": 0.006,
   "gpt-4o-mini-transcribe": 0.003,
-  "gpt-live-transcribe": 0.006,
+  "gpt-live-transcribe": 0.017,
+  "gpt-transcribe": 0.0045,
 };

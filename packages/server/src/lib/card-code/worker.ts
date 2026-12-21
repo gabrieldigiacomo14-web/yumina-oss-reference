@@ -4,7 +4,7 @@
  * would stall every other request on the instance.
  */
 import { parentPort } from "node:worker_threads";
-import { adaptGalleryFiles, compileRootComponent, hashRootFiles, type CompiledRoot } from "@yumina/shared/card-code";
+import { adaptGalleryFiles, compileRootComponent, hashRootFiles, MINIFIER_VERSION, type CompiledRoot } from "@yumina/shared/card-code";
 import { minifyCardCode } from "./minify.js";
 
 /** The server's own test for an embedded file (asset-validation.ts), without
@@ -55,7 +55,7 @@ parentPort?.on("message", async (job: CompileJob) => {
     }
     if (compiled && job.kept) {
       try {
-        compiled = { ...compiled, code: await minifyCardCode(compiled.code), minified: true };
+        compiled = { ...compiled, code: await minifyCardCode(compiled.code), minified: true, minifier: MINIFIER_VERSION };
       } catch (err) {
         compiled = null;
         minifyError = err instanceof Error ? err.message : String(err);

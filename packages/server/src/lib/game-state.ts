@@ -53,6 +53,13 @@ export function mergeGameStatePatch(
     ruleState: normalizedCurrentState.ruleState,
   };
 
+  // Held values (variables kept for a club above the player's rank, lib/client-state.ts) belong to the server: a
+  // patch never sets or clears them.
+  if (normalizedCurrentState.metadata && "heldValues" in normalizedCurrentState.metadata) mergedState.metadata.heldValues = normalizedCurrentState.metadata.heldValues;
+  else delete mergedState.metadata.heldValues;
+  // Nor through variables: normalizing would file a patched value of a held variable into heldValues.
+  for (const id of worldDef.heldVariables ?? []) delete mergedState.variables[id];
+
   if (worldDef.systems?.includes("kochuu-survival-v1")) {
     // A legacy full-state UI patch may carry pre-settlement metadata. It must
     // never rewind the authoritative death ledger or award a victim twice.

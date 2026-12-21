@@ -25,6 +25,7 @@ import {
   EconomyLevelRing,
   HalloweenTopBarEntry,
   ThanksgivingTopBarEntry,
+  ChristmasTopBarEntry,
   NotificationBell,
   PartnerDashboardLink,
   useHubSearch,
@@ -120,6 +121,7 @@ export function TopBarAccountControls({ showBalance = true }: { showBalance?: bo
       {/* Halloween 2026: guests see it too, so they know what signing in gets them. */}
       {features.billing && <HalloweenTopBarEntry />}
       {features.billing && <ThanksgivingTopBarEntry />}
+      {features.billing && <ChristmasTopBarEntry />}
 
       {showBalance && showAuthenticatedControls && features.billing && <CreditIndicator />}
 
@@ -259,6 +261,8 @@ export function TopBar() {
   // on top of it read as two headers, so there it shows only on a phone, where
   // its menu is the way to the rest of the site.
   const isGeneratePage = location.pathname === "/app/generate";
+  // The Christmas Village: the bar floats over its painting (village.css), so the night reaches the top of the screen.
+  const isVillagePage = location.pathname.replace(/\/$/, "") === "/app/christmas";
   const isPlayPage =
     location.pathname.startsWith("/app/chat/") || location.pathname.startsWith("/app/preview/");
   const isAdminWorldInspect = location.pathname.startsWith("/app/admin/world-inspect/");
@@ -306,7 +310,7 @@ export function TopBar() {
         isProfilePage ? "topbar-shell--profile" : ""
       } ${
         isCreatePicker ? "topbar-shell--create-picker" : ""
-      } ${isGeneratePage ? "topbar-shell--generate" : ""}`}
+      } ${isGeneratePage ? "topbar-shell--generate" : ""} ${isVillagePage ? "topbar-shell--village" : ""}`}
     >
       <div className="topbar-inner hub-container">
         <div className="topbar-row">

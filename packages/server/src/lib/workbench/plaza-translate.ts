@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { contentTranslations } from "../../db/schema.js";
 import { detectLang } from "../detect-lang.js";
-import { BACKFILLED_LANGS, isSupportedLang, translateContent, type SupportedLang } from "../translate.js";
+import { BACKFILLED_LANGS, isSupportedLang, sourceTextHash, translateContent, type SupportedLang } from "../translate.js";
 
 /**
  * 广场 in the reader's language: what people share there (a work's title, a voice's name and description, a 做法's
@@ -54,26 +54,48 @@ const asked = new Set<string>();
 
 export interface PlazaText { id: string; title: string; content: string; userId: string }
 
-export async function plazaTranslations(type: PlazaSource, items: PlazaText[], uiLang: SupportedLang | null): Promise<Map<string, { title: string | null; content: string | null }>> {
+/**
+ * The kinds whose name and words can be changed after they are shared, each change waiting for review. Works and
+ * comments are never edited.
+ */
+const RENAMABLE: ReadonlySet<PlazaSource> = new Set<PlazaSource>(["plaza_voice", "plaza_skill"]);
+
+/**
+ * `viewerId` is who is reading. Their own things are handed in as they wrote them, which for a voice or a 做法 can be
+ * a new name still waiting for review, while everyone else is handed the last approved one.
+ */
+export async function plazaTranslations(type: PlazaSource, items: PlazaText[], uiLang: SupportedLang | null, viewerId?: string | null): Promise<Map<string, { title: string | null; content: string | null }>> {
   const out = new Map<string, { title: string | null; content: string | null }>();
   if (!uiLang || items.length === 0) return out;
   const foreign = items.filter((it) => (it.title || it.content).trim() && guessLang(`${it.title} ${it.content}`) !== uiLang);
   if (foreign.length === 0) return out;
-  const rows = await db.select({ id: contentTranslations.sourceId, lang: contentTranslations.targetLang, title: contentTranslations.translatedTitle, content: contentTranslations.translatedContent })
+  const rows = await db.select({ id: contentTranslations.sourceId, lang: contentTranslations.targetLang, title: contentTranslations.translatedTitle, content: contentTranslations.translatedContent, hash: contentTranslations.sourceHash })
     .from(contentTranslations)
     .where(and(eq(contentTranslations.sourceType, type), inArray(contentTranslations.targetLang, plazaReadLangs(uiLang)), inArray(contentTranslations.sourceId, foreign.map((it) => it.id))))
     .catch(() => []);
-  // The reader's own language wins over the English stand-in, whichever row comes back first.
-  const own = new Set<string>();
+  // What each item is now: the language it is written in, and the hash its translations are stored under.
+  const now = new Map(foreign.map((it) => [it.id, { lang: guessLang(`${it.title} ${it.content}`), hash: sourceTextHash(it.content, it.title || undefined) }]));
+  // A voice or a 做法 can be renamed. The translation made for the old name is still shown (better than nothing while
+  // the new one is made), but only one made for the name as it is now counts as done. Counting any stored row, as
+  // this used to, meant a renamed item was never asked for again and kept its old translation for good.
+  const current = new Set<string>();
   for (const row of rows) {
-    if (row.lang === uiLang) own.add(row.id);
-    else if (out.has(row.id)) continue;
+    // A "translation" into the language the item is written in now: it was renamed into another language.
+    if (row.lang === now.get(row.id)?.lang) continue;
+    // The reader's own language wins over the English stand-in, whichever row comes back first.
+    if (row.lang === uiLang) {
+      if (row.hash === now.get(row.id)?.hash) current.add(row.id);
+    } else if (out.has(row.id)) continue;
     out.set(row.id, { title: row.title || null, content: row.content || null });
   }
   const targets = plazaTargets(uiLang);
   for (const it of foreign) {
-    const key = `${type}:${it.id}:${uiLang}`;
-    if (own.has(it.id) || asked.has(key)) continue;
+    // For a voice or a 做法 the maker's own visit starts nothing: what they are shown may not be approved yet, and
+    // the stored translation is what everyone else reads. Now that a changed name is translated again, theirs would
+    // replace it.
+    if (RENAMABLE.has(type) && viewerId != null && it.userId === viewerId) continue;
+    const key = `${type}:${it.id}:${uiLang}:${now.get(it.id)!.hash}`;
+    if (current.has(it.id) || asked.has(key)) continue;
     asked.add(key);
     if (asked.size > 5000) asked.clear();
     void translateContent(it.id, type, guessLang(`${it.title} ${it.content}`), it.content, it.userId, it.title || undefined, targets).catch(() => {});

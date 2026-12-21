@@ -18,10 +18,10 @@ import { WORLD_AIS_VERSION, aisToStations } from "../world/ais.js";
  *          from multiple books are split deterministically so the books no
  *          longer share the same mutable folder object.
  *
- * v21→v22: (not saved yet) a card lists its AIs in `ais` instead of on its
- *          modules; see world/ais.ts. Every reader here still looks at the
- *          modules, so a card that arrives with `ais` is read back into that
- *          shape. A card's `version` is not a reliable sign of which shape it
+ * v21→v22: a card is saved with its AIs in `ais` instead of on its modules
+ *          (`worldForStorage` in world/ais.ts). Every reader here still looks
+ *          at the modules, so a card that arrives with `ais` is read back into
+ *          that shape, exactly as it was before it was saved. A card's `version` is not a reliable sign of which shape it
  *          has (exported cards carry numbers of their authors' own), so the
  *          list itself is what is checked.
  *

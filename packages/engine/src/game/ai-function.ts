@@ -37,8 +37,9 @@ export { STORY_AI };
 import { normalizeLiveScene } from "../room/live-scene.js";
 import { stripStageNotes } from "../room/voices.js";
 import {
-  buildAiCallPrompt, extractJson, findCalledAi, randomFields, routeFields, validateFields, type AiCallAnswer,
+  aiCallRetries, buildAiCallPrompt, extractJson, findCalledAi, randomFields, routeFields, validateFields, type AiCallAnswer,
 } from "../room/ai-call.js";
+import { GAME_MEMORIES_KEY, addAiWords, addMemoryLine, memoriesForAi, storedMemories, type MemoryLine } from "../room/game-memory.js";
 import { startSession } from "../runtime/start-session.js";
 import { GameTurnError, gameCard } from "./turn.js";
 import { WORLD_CARD_MAX_BYTES, WORLD_SESSION_MAX_LINES, type WorldEvent, type WorldSession } from "./world-turn.js";
@@ -120,7 +121,6 @@ export function worldAis(card: Record<string, unknown>): AiFunction[] {
 
 const reactionEvaluator = new ReactionEvaluator();
 const THREAD_KEEP = 20;
-const DEFAULT_RETRIES = 1;
 const DEFAULT_MAX_TOKENS = 800;
 
 export interface AiCallInput {
@@ -197,7 +197,8 @@ export function startAiCall(input: AiCallInput): AiCallStep {
   const threads = (state.metadata?.aiThreads as Record<string, Array<{ in: string; out: string }>> | undefined) ?? {};
   const thread = station.sees?.ownThread ? (threads[book.id] ?? []).slice(-THREAD_KEEP) : [];
   const fields = station.output ?? [];
-  const base = buildAiCallPrompt({ world, state, book, station, input: text, history, thread, scene: normalizeLiveScene(input.scene) });
+  const memories = memoriesForAi(world, station, storedMemories(state));
+  const base = buildAiCallPrompt({ world, state, book, station, input: text, history, thread, scene: normalizeLiveScene(input.scene), ...(memories.length ? { memories } : {}) });
   return {
     done: false,
     call: {
@@ -205,12 +206,16 @@ export function startAiCall(input: AiCallInput): AiCallStep {
       model: station.model?.trim() || null, json: fields.length > 0 || station.answer === "json", timeoutSec: station.onError?.timeoutSec ?? 25,
     },
     answer: null, skipped: null, say: station.say?.trim() || "story", events: [], session,
-    pending: { ...pending, triesLeft: station.onError?.retries ?? DEFAULT_RETRIES, base },
+    pending: { ...pending, triesLeft: aiCallRetries(station.onError), base },
   };
 }
 
-/** The model's answer in (an empty one when the call failed or timed out); the checked answer or the next try out. */
-export function continueAiCall(step: AiCallStep, rawText: string): AiCallStep {
+/**
+ * The model's answer in (an empty one when the call failed or timed out); the checked answer or the
+ * next try out. `why.timedOut` says the empty answer was the card's clock running out, so the answer
+ * that stands in says so (`answer.timedOut`).
+ */
+export function continueAiCall(step: AiCallStep, rawText: string, why: { timedOut?: boolean } = {}): AiCallStep {
   if (step.done || !step.call) return step;
   const world = gameCard(step.pending.card, WORLD_CARD_MAX_BYTES);
   const book = (world.worldbooks ?? []).find((b) => b.id === step.pending.ai);
@@ -249,7 +254,7 @@ export function continueAiCall(step: AiCallStep, rawText: string): AiCallStep {
   if (!answer) {
     const lines = (station.onError?.fallback ?? []).map((l) => l.trim()).filter(Boolean);
     const line = lines.length ? lines[Math.floor(Math.random() * lines.length)]! : "";
-    answer = { text: line, fields: station.onError?.randomChoice ? randomFields(fields, line) : {}, fallback: true };
+    answer = { text: line, fields: station.onError?.randomChoice ? randomFields(fields, line) : {}, fallback: true, ...(why.timedOut ? { timedOut: true } : {}) };
     if (station.onError?.randomChoice) {
       const spoken = fields.find((f) => f.to?.kind === "say");
       if (spoken) answer.text = String(answer.fields[spoken.name] ?? line);
@@ -273,6 +278,12 @@ export function continueAiCall(step: AiCallStep, rawText: string): AiCallStep {
     const all = (manager.getSnapshot().metadata?.aiThreads as Record<string, Array<{ in: string; out: string }>> | undefined) ?? {};
     const out = fields.length && !answer.fallback ? JSON.stringify(answer.fields) : answer.text;
     manager.setMetadata("aiThreads", { ...all, [book.id]: [...(all[book.id] ?? []), { in: step.pending.input, out }].slice(-THREAD_KEEP) });
+  }
+  // Its words go into the memories it adds to (station.addsTo), whoever else is shown them.
+  if (station.addsTo?.length && answer.text.trim()) {
+    const before = storedMemories(manager.getSnapshot());
+    const after = addAiWords(world, before, station, name, answer.text);
+    if (after !== before) manager.setMetadata(GAME_MEMORIES_KEY, after);
   }
   const gameEvents: GameEvent[] = [
     ...(toStory ? [buildMessageAIEvent(answer.text)] : []),
@@ -302,6 +313,11 @@ export function continueAiCall(step: AiCallStep, rawText: string): AiCallStep {
   };
 }
 
+/** A host says a call ran out of time by throwing an error named TimeoutError (what AbortSignal.timeout gives) or one that says "timeout". */
+function isTimeout(error: unknown): boolean {
+  return error instanceof Error && (error.name === "TimeoutError" || /^timeout$/i.test(error.message.trim()));
+}
+
 /** The whole call, for a host that can wait. A model call that throws counts as a failed try. */
 export async function runAiCall(
   input: AiCallInput & { llm: (call: AiModelCall) => Promise<string> },
@@ -309,8 +325,28 @@ export async function runAiCall(
   let step = startAiCall(input);
   while (!step.done && step.call) {
     let raw = "";
-    try { raw = await input.llm(step.call); } catch { raw = ""; }
-    step = continueAiCall(step, raw);
+    let timedOut = false;
+    try { raw = await input.llm(step.call); } catch (error) { raw = ""; timedOut = isTimeout(error); }
+    step = continueAiCall(step, raw, { timedOut });
   }
   return step;
+}
+
+/**
+ * One more line in a memory the game writes to, for a game that keeps the
+ * session with its save: the session comes back with the line in it. No model
+ * is called. Throws when the card declares no such memory or the line has no words.
+ */
+export function addToWorldMemory(input: { card: Record<string, unknown>; session?: WorldSession | null; memory: string; line: { who?: unknown; text?: unknown; data?: unknown } }): { session: WorldSession; line: MemoryLine } {
+  const world = gameCard(input.card, WORLD_CARD_MAX_BYTES);
+  const session = readSession(input.card, input.session);
+  const added = addMemoryLine(world, storedMemories(session.state), input.memory, input.line ?? {});
+  if (!added.ok) {
+    throw new GameTurnError("invalid_request", added.reason === "empty"
+      ? "The line has no words."
+      : `This card declares no memory ${JSON.stringify(String(input.memory ?? ""))} for the game to write to (memories: [{ id, name, kind: "transcript" }]).`);
+  }
+  const manager = new GameStateManager(world, session.state as GameState);
+  manager.setMetadata(GAME_MEMORIES_KEY, added.memories);
+  return { session: { ...session, state: manager.getSnapshot() }, line: added.line };
 }

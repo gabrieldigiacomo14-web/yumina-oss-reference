@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { peerColor, useCollabStore } from "./collab-store";
-import { canvasIdForTarget } from "./live-cursors";
+// The store graph reads Vite's import.meta.env while it loads; this stands in for it under Node, so what
+// depends on it is imported after it (the same helper stores/library-refresh.test.ts and stores/models.test.ts use).
+import "@/lib/vite-env.test-helpers";
+const { peerColor, useCollabStore } = await import("./collab-store");
+const { canvasIdForTarget } = await import("./live-cursors");
 
 const peer = (clientId: string, userId = "u1") => ({ userId, clientId, name: "Mina", image: null, focus: null, gone: false });
 

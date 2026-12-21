@@ -5,112 +5,81 @@ description: Create and manage world entries (characters, lore, system prompts, 
 
 # Skill: Entries
 
+The editor calls entries the **Lorebook**.
+
 ## Sections
 
-Every entry belongs to one of 4 sections. The section determines WHEN and WHERE it's sent to the AI:
+The section decides when and where an entry reaches the AI. Always set it.
 
-| Section | Behavior | Use for |
-|---------|----------|---------|
-| `system-presets` | Always sent every turn | Character descriptions, system prompts, scenarios, style guides |
-| `examples` | Always sent, formatted as dialogue turns | Example dialogue (few-shot prompting) |
-| `chat-history` | Keyword-triggered, injected at a depth in chat history | Discoverable lore, pacing reminders, mid-conversation nudges |
-| `post-history` | Always sent, placed after all chat (strongest AI attention) | Format enforcement, critical reminders |
+| Section | Sent | Use for |
+|---------|------|---------|
+| `system-presets` | every turn | characters, system prompt, scenario, style guide |
+| `examples` | every turn, as dialogue turns | example dialogue |
+| `chat-history` | when its keywords match, `depth` messages from the end (default 4) | discoverable lore, nudges near the conversation |
+| `post-history` | every turn, after all chat (strongest attention) | format rules, critical reminders only; general lore belongs elsewhere |
 
-Always set `section` when creating entries. The engine auto-derives `alwaysSend` and `depth`:
-- system-presets / examples / post-history → always sent
-- chat-history → only sent when keywords match, depth defaults to 4
+Fields to leave out:
+- `alwaysSend`: derived from the section (true for all but `chat-history`). An entry with `conditions` is never always-send: its conditions decide.
+- `position`: assigned automatically. Set it only to reorder (floats allowed) or to order openings. Positions 0–3 in system-presets belong to the official presets (fiction-mode, task, instructions, style).
+- `role`: tags do not set it. Set `"character"` for a cast member's main entry (only then do portrait, voice and `imageLora` apply) and `"greeting"` for an opening; the `examples` section makes an entry an example itself.
 
-**Positions 0–3 in system-presets are reserved** by official presets (fiction-mode, task, instructions, style). Omit `position` — see "Fields to NOT set" below.
+`apiRole`: `"system"` (default, instructions), `"user"` (the AI reads it as the player's message), `"assistant"` (the AI reads it as its own words: prefill).
 
-## Send As (apiRole)
+| Creator says | Section | Extra |
+|-----------|---------|-------|
+| character, NPC | system-presets | `role: "character"`, tag "Characters" |
+| scenario, setting | system-presets | tag "Plot" |
+| style guide | system-presets | tag "Style" |
+| lore, world info | chat-history | keywords |
+| example dialogue | examples | |
+| format rule | post-history | |
 
-| Value | Effect |
-|-------|--------|
-| `"system"` (default) | AI treats it as instructions |
-| `"user"` | AI sees it as a human message (for few-shot examples) |
-| `"assistant"` | AI thinks it said this (for prefill, CoT bypass) |
+Tags and folders (`folderId`) only organise the editor; they change nothing the AI receives.
 
-## Entry Creation by Intent
+## Keywords (chat-history)
 
-| User says | Section | Tags | Extra fields |
-|-----------|---------|------|-------------|
-| "character", "NPC" | system-presets | ["Characters"] | role: "character" |
-| "system prompt" | system-presets | | |
-| "scenario", "setting" | system-presets | ["Plot"] | |
-| "lore", "world info" | chat-history | | Add keywords |
-| "style guide" | system-presets | ["Style"] | |
-| "example dialogue" | examples | | role: "example" |
-| "format enforcement" | post-history | | |
-| "pacing reminder" | chat-history | | depth: 4 |
+The engine scans the last 2 messages for keywords (`update_settings lorebookScanDepth`, 1–20). A keyword matches as a case-insensitive substring.
 
-## Fields to NOT set
+| Field | Use |
+|---------|-------------|
+| `keywords` | any one match sends the entry |
+| `matchWholeWords` | "cat" should not match "category" |
+| `secondaryKeywords` + `secondaryKeywordLogic` | also require (AND_ANY, AND_ALL) or forbid (NOT_ANY, NOT_ALL) other words |
+| `conditions` + `conditionLogic` | also require game state |
+| `preventRecursion` | this entry's text triggers no other entries |
+| `excludeRecursion` | this entry is not triggered by other entries' text |
 
-- **position** — auto-assigned. Only set explicitly to reorder or insert between entries (floats allowed).
-- **alwaysSend** — auto-derived from section. Never set.
-- **role** — tags do not set it. Set it for "character" (only then do portrait, voice and imageLora apply), "example" (dialogue parsing) and "greeting" (first message); leave it out otherwise.
+A regex keyword is wrapped in slashes: `/dragon|wyrm/i`.
 
-## Illustration LoRA (character entries)
+An entry with both keywords and conditions needs both. With conditions and no keywords, the conditions alone send it. With neither, a chat-history entry is sent only once a behavior switches it on (`@prompt.entry.<id>: true`, then every turn) or while an interface lore slot it is bound to is open. Conditions must reference existing variables with operators that fit their type (`gt`/`gte`/`lt`/`lte` on numbers, `contains` on strings and arrays).
 
-A character can carry `imageLora: { modelId, weight?, trigger? }`: story illustrations draw that character with the LoRA (an anima- or sdxl-family LoRA the creator imported; it loads only on a base of its own family, `update_settings.illustrationBase`). Get ids from `list_loras`; only `ready` ones take effect. The card's art style is `update_settings.illustrationLora` (same shape). Defaults: weight 0.9 for a character, 0.8 for a style; trigger = the LoRA's first trained word. `modelId: ""` removes it. Bind only when the creator asks; a LoRA also pulls in its own outfit, so lower the weight (0.6–0.8) when the card's clothes matter.
+Keywords must be specific: "the", "it" or genre words ("设定", "阶段", "技能", "神") match nearly every message and send the whole entry every turn. Use names and multi-word phrases, and gate a broad word with `secondaryKeywords`.
 
-## Tags
+## Situation, audience, links
 
-Tags are organizational labels for the editor UI. They do NOT affect prompt behavior.
-- Default tags: **"Characters"**, **"Plot"**, **"Style"**
+- `worldbookId`: the situation (worldbook) the entry belongs to; omit or `""` for the always-on Core. The situation's activation is checked first, so `alwaysSend` means "always while its situation is active". The lore skill covers activation modes and routes.
+- `audience`: `"ai"` (prompt only: hidden director notes), `"player"` (interface only; the AI is not told it), `"both"` (default).
+- `links: [{ to, kind }]`: the creator's wires between entries (shown under 关联). `depends`: sent only when `to` is sent this turn (even if always-send). `loads-with`: sent whenever `to` is sent. `before`: placed ahead of `to` when both are sent. Writing `links` replaces the list; `[]` clears it. `get_world` lists each entry's links and `read_entities` adds `linkedFrom`. Link only when one entry needs another to make sense; folders and situations do grouping. Leave links the creator drew unless asked.
 
-## Keywords & Matching (chat-history entries)
+## Lorebook Cost & Recursion
 
-Chat-history entries use keywords to decide when to inject. The engine scans the last N messages (default 2; `update_settings lorebookScanDepth`, 1–20).
+Keyword lore is the usual hidden cause of high per-turn cost on lore-heavy cards.
 
-| Feature | Field | When to use |
-|---------|-------|-------------|
-| Primary keywords | `keywords` | Always — any match triggers the entry |
-| Whole word matching | `matchWholeWords` | When "cat" shouldn't match "category" |
-| Fuzzy matching | `useFuzzyMatch` | When players might misspell keywords |
-| Secondary keywords | `secondaryKeywords` | Require additional context beyond primary match |
-| Secondary logic | `secondaryKeywordLogic` | AND_ANY (≥1), AND_ALL (all), NOT_ANY (none match), NOT_ALL (not all match) |
-| State conditions | `conditions` | When lore depends on game state, not just text |
-| Recursion control | `preventRecursion` | Stop this entry's content from triggering more entries |
-| Recursion exclusion | `excludeRecursion` | Don't trigger this entry during recursive scans |
+- The editor's per-turn figure counts only always-sent lore, not keyword matches. A card showing ~10k per turn can send 100k+ once its keyword entries fire. When a creator trimmed always-sent text and the cost stayed high, this is why.
+- One keyword match sends the whole entry: a 4,000-token entry with 20 keywords is 20 chances to send 4,000 tokens.
+- `lorebookRecursionDepth` > 0 rescans the text of entries already sent. Lore names its own factions, people and places, so recursion often fires most of the lorebook every turn on words the player never wrote. Default 0; raise it only for chained reveals, with `preventRecursion` on hub entries.
+- `lorebookBudgetCap` defaults to 0 (no cap) and `lorebookBudgetPercent` to 100% of `maxContext`; the ceiling is the smaller of the two. Over the ceiling, matches are kept in position order and the rest are dropped, which can silently leave out relevant lore.
 
-Regex keywords: wrap in slashes like `/dragon|wyrm/i`.
+`analyze_token_cost()` reports the keyword pool's worst case per turn and flags flood risk (a large pool with no cap, recursion on). Run it after a batch of lore-heavy writes and when the creator asks about cost, and act on what it returns.
 
-## Depth (chat-history entries)
+Fix high cost in this order:
+1. Recursion to 0 (`update_settings lorebookRecursionDepth: 0`): the biggest lever, no loss for well-scoped entries.
+2. Tighter keywords: fewer and more specific, `matchWholeWords` for names that collide with common words, `secondaryKeywords` with `AND_ANY` so a broad word fires only with a second one.
+3. A budget cap (`update_settings lorebookBudgetCap: 20000`–`30000`) as a ceiling, not a substitute for tight keywords.
 
-`depth: N` = inject this entry N messages from the end of chat.
-- depth 4 = placed 4 messages before the latest (default)
-- The AI sees depth entries near the conversation that triggered them, not at the top of the prompt
-- Good for contextual lore ("remember this NPC's secret") and nudges ("maintain tension")
+## Example dialogue
 
-## Worldbook membership, audience & gating
-
-- `worldbookId` — which situation (worldbook) this entry belongs to. Omit (or `""`) = the always-on **Core**. The worldbook's activation is checked first; the entry's own trigger runs only while it is active, so `alwaysSend` means "always while its worldbook is active". Define the book with `write_worldbook`; the lore skill has activation modes, two-layer gating and routes.
-- `audience` — who receives this entry's content: `"ai"` (prompt only — hidden director notes), `"player"` (UI-facing only; the model is NOT told it verbatim), `"both"` (default).
-
-## Links between entries
-
-- `links: [{ to, kind }]` on `write_entry` — the creator's wires between two entries on the canvas (they also show under 关联 in the editor). `depends`: this entry is sent only when `to` is sent this turn (even an alwaysSend one). `loads-with`: whenever `to` is sent, this one is sent too, whatever its own trigger. `before`: when both are sent, this one is placed ahead of `to`. Writing `links` replaces the entry's list; `[]` clears it. `get_world` lists each entry's links and `read_entities` adds `linkedFrom` (links other entries drew to it).
-- Use a link only when one entry needs another to make sense (a secret that only matters with its setting, a style note that must sit before the scene). Don't link to group entries; folders and worldbooks do that. Don't remove links the creator drew unless asked.
-
-## Lorebook Cost & Recursion (diagnosing high per-turn token use)
-
-Keyword-triggered (chat-history) lore is the #1 hidden driver of per-turn token cost on lore-heavy cards. Understand the mechanics before "optimizing":
-
-- **The editor's "per-turn" estimate is misleading.** It counts only always-send entries + variable rules. It does NOT include keyword-matched lore. So a card showing "~10k per turn" can actually send 100k+ once its keyword entries fire. If a user reports "I trimmed the prompt but cost is still high," this blind spot is almost always why — they trimmed always-send content that was never the driver.
-- **One keyword match injects the WHOLE entry.** An entry triggers if ANY one of its keywords appears as a substring of the recent messages. A 4,000-token entry with 20 keywords is 20 chances to inject all 4,000 tokens.
-- **Recursion makes lore entries trigger each other.** `lorebookRecursionDepth` > 0 re-scans the *content of already-triggered entries* for more keywords. Because world lore cross-references itself (faction names, character names, place names), turning recursion on often cascades into firing most of the lorebook every turn — entries fire on words that appear only in *other entries*, not in the player's message. **Default and recommended: 0.** Only raise it when chained reveals are genuinely needed, and pair it with `preventRecursion` on hub entries.
-- **No budget cap = no ceiling.** `lorebookBudgetCap` defaults to 0 (unlimited): every matched entry injects. `lorebookBudgetPercent` defaults to 100% of `maxContext`. Effective ceiling = min(cap, percent% of maxContext).
-
-`analyze_token_cost()` reports the keyword-lore pool's worst-case per-turn injection and flags flood risk when the pool is large with no cap and/or recursion on. Run it after a batch of lore-heavy writes and when the creator asks about cost, not after every small edit, and act on what it returns.
-
-**Fix priority** when per-turn cost is too high (do in this order, not just the last one):
-1. **Recursion → 0** (`update_settings lorebookRecursionDepth: 0`) — biggest single lever, no quality loss for well-scoped entries.
-2. **Tighten keywords** — fewer and more specific; `matchWholeWords: true` for names that collide with common language; `secondaryKeywords` + `secondaryKeywordLogic: AND_ANY` so a broad word only fires alongside a co-occurring term. This fixes the root cause.
-3. **Budget cap** (`update_settings lorebookBudgetCap: 20000`–`30000`) — a safety ceiling so one turn can never inject the whole pool. It's a backstop, not a substitute for tight keywords: when the cap is hit the engine drops the lowest-priority matches arbitrarily, which can silently omit relevant lore.
-
-## Example Dialogue
-
-Use `section: "examples"` and `role: "example"` (set both) with this format:
+`section: "examples"`, content in this format:
 
 ```
 <START>
@@ -118,66 +87,41 @@ Use `section: "examples"` and `role: "example"` (set both) with this format:
 {{char}}: *nods slowly* The dungeon beneath the tower has been sealed for centuries...
 ```
 
-- `<START>` separates dialogue blocks
-- `{{user}}:` and `{{char}}:` mark speaker turns
-- Gets converted to alternating user/assistant messages
+`<START>` separates blocks; `{{user}}:` and `{{char}}:` lines become alternating user/assistant messages.
 
 ## Macros
 
-Use in entry content — resolved at runtime:
+Resolved in entry content at runtime. An unknown macro, or a variable id that does not exist, stays as literal text: `{{character}}`, `{{player}}` and `{{char-health}}` (when the variable is `hp`) all print as written.
 
 | Macro | Result |
 |-------|--------|
-| `{{char}}` | Character name |
-| `{{user}}` | **Persona-aware player name.** Resolution: active persona name → Yumina account nickname → world's `playerName` → `"Player"`. No `{{user_avatar}}` macro — for avatars in TSX use `useYumina().user.avatar`. |
-| `{{persona_name}}` / `{{persona_appearance}}` / `{{persona_personality}}` / `{{persona_backstory}}` | Individual persona fields. Empty strings when no persona is active. |
-| `{{persona}}` | Full persona block assembled as `Name: X\nAppearance: ...\nPersonality: ...\nBackstory: ...` (only non-empty fields included). Useful in system prompts to brief the AI on who the player is role-playing as. |
-| `{{variableId}}` | Variable's current value (exact id; kebab-case ids work) |
-| `{{turnCount}}` | Current turn number |
-| `{{random::a::b::c}}` | Random pick (changes each eval) |
-| `{{pick::a::b::c}}` | Stable pick (same result for same turn) |
-| `{{roll::2d6+3}}` | Dice roll sum |
-| `{{time}}`, `{{date}}`, `{{weekday}}` | Current time/date |
-| `{{isodate}}`, `{{isotime}}` | ISO format (YYYY-MM-DD, HH:MM:SS) |
-| `{{idle}}` | Time since last user message ("2 hours") |
-| `{{lastMessage}}` | Last message content (any role) |
-| `{{lastUserMessage}}`, `{{lastCharMessage}}` | Last user/assistant message |
-| `{{model}}` | Current LLM model ID |
-| `{{trim}}` | Collapse surrounding whitespace |
-| `{{// comment}}` | Removed from output |
+| `{{char}}` | the card's main character's name |
+| `{{user}}` | the player's name: active persona, else account nickname, else the card's `playerName`, else "Player". There is no avatar macro; TSX uses `useYumina().user.avatar` |
+| `{{persona_name}}` / `{{persona_appearance}}` / `{{persona_personality}}` / `{{persona_backstory}}` | persona fields, empty without a persona |
+| `{{persona}}` | the whole persona as `Name: …\nAppearance: …` lines (non-empty fields and custom entries) |
+| `{{variableId}}` | the variable's current value (exact id; an array prints comma-separated) |
+| `{{turnCount}}` | current turn |
+| `{{random::a::b::c}}` | a new random pick each time |
+| `{{pick::a::b::c}}` | a pick that stays the same within a turn |
+| `{{roll::2d6+3}}` | a dice roll |
+| `{{time}}`, `{{date}}`, `{{weekday}}`, `{{isodate}}`, `{{isotime}}` | current time and date |
+| `{{idle}}` | time since the last player message ("2 hours") |
+| `{{lastMessage}}`, `{{lastUserMessage}}`, `{{lastCharMessage}}` | the last message (any, player's, AI's) |
+| `{{model}}` | current model id |
+| `{{trim}}` | removes surrounding whitespace |
+| `{{// comment}}` | removed |
 
-## Folders
+## Greetings (openings)
 
-Set `folderId` on an entry to group it in the editor. Folders are UI-only — no prompt effect.
+`role: "greeting"` entries are the openings, shown in the **First Message** panel, not the lorebook. Several greetings become swipeable openings, ordered by `position` (lower first). Greeting text never goes in a system-presets entry.
 
-## Greetings (First Messages)
+An opening can seed starting values with `initialVariables` (`{ "route": "mayu" }`), making it a route preset that condition-mode situations, conditional entries and the interface key off; a situation can also bind to an opening directly (activation mode `greeting`). The chosen opening is tracked as `activeGreetingId`. The editor edits these under **Variables → Per-opening values**; see the lore skill. Interface code switches openings with `api.switchGreeting(index)`.
 
-Greetings use `role: "greeting"` and appear in the **First Message** panel, not the lorebook.
+## Illustration LoRA (character entries)
 
-Multiple greetings: create several entries with `role: "greeting"` — each becomes a swipeable first message (the platform adds swipe nav automatically). Set different `position` values to order them (lower = first); greetings are the ONE exception to the "omit position" rule above — ordinary entries still omit it.
+`imageLora: { modelId, weight?, trigger? }` draws the character in story illustrations with that LoRA (an anima- or sdxl-family LoRA the creator imported; it loads only on a base of its own family, `update_settings.illustrationBase`). Ids come from `list_loras`; only `ready` ones work. The card's art style is `update_settings.illustrationLora` (same shape). Defaults: weight 0.9 for a character, 0.8 for a style; trigger = the LoRA's first trained word. `modelId: ""` removes it. Bind one only when the creator asks; a LoRA also brings its own outfit, so lower the weight (0.6–0.8) when the card's clothes matter.
 
-**Per-opening routes:** a greeting can carry `initialVariables` — a map of `variableId` → starting value seeded into session state when a player picks that opening (e.g. `{ "route": "mayu" }`). This is how an opening becomes a route/scenario preset: the seeded variable drives condition-mode worldbooks, conditional entries, and the frontend. A worldbook can also bind directly to an opening (activation mode `greeting`). The chosen opening is tracked as engine `activeGreetingId` (revert/branch safe) — don't reinvent it. Edited in the editor under **Variables → Per-opening values**; see the **lore** skill.
+## Anti-patterns
 
-For custom app components, use `api.switchGreeting(index)` from the `useYumina()` SDK to switch greetings.
-
-## UI Naming
-
-The editor labels entries **"Lorebook"** — when users say "lorebook" they mean entries.
-
-## Anti-Patterns (avoid these)
-
-- **chat-history entry with no keywords** — never triggers unless there are `conditions` that match state. Add keywords, or move it to system-presets if it must appear regardless.
-- **Overly broad keywords** — keywords like "the", "a", "it", or generic genre words ("设定", "阶段", "技能", "神") match nearly every message and inject the whole entry every turn. Use specific nouns and names; multi-word keywords beat single words; add `secondaryKeywords` to gate broad words. Broad keywords + recursion are the usual cause of runaway per-turn cost (see "Lorebook Cost & Recursion").
-- **Conflicting entries in system-presets** — two entries that describe the same character differently (one says "friendly", another says "hostile") confuse the gameplay AI. Merge or disable one.
-- **Macros that reference non-existent variables** — `{{char-health}}` when the variable is `hp` renders as the literal string. Check variable IDs before using macros.
-- **Misspelled core macros** — `{{character}}` is NOT a macro; `{{char}}` is. `{{player}}` is NOT; `{{user}}` is. These typos render literally.
-- **post-history for general lore** — post-history is the AI's strongest attention. Reserve it for format enforcement and critical last-turn reminders. Generic lore belongs in system-presets or chat-history.
-- **Greeting entry in system-presets** — greeting text belongs in a `role: "greeting"` entry (see Greetings above), not a system-presets entry.
-- **Duplicate IDs** — creating an entry with an existing ID is UPSERT (overwrites). If unintended, pick a different ID.
-
-## Validation Checklist
-
-- [ ] Section is set (not default-guessed). For character/lore/scenario: system-presets. For discoverable lore: chat-history with keywords.
-- [ ] If `role: "greeting"`, content is a first message (not a lore dump)
-- [ ] Example dialogue is `section: "examples"` + `role: "example"`, content in `<START>` blocks with `{{user}}:` / `{{char}}:` turns
-- [ ] `conditions` reference variables that exist, with operators valid for their types (`gt`/`gte`/`lt`/`lte` on numbers; `contains` on strings and arrays)
+- **Two system-presets entries that contradict** (one says friendly, one hostile): merge them or disable one.
+- **Writing to an existing id by accident**: `write_entry` with an existing id updates that entry.

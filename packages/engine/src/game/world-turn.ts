@@ -56,7 +56,9 @@ import { advanceRunMemories, attachRunSummary, buildContextInputBlocks, buildInp
 import { MAX_RUN_SUMMARY_TOKENS, buildRunSummaryPrompt, runSummaryTranscript } from "../room/run-summary.js";
 import { isArchivingModule } from "../lorebook/station.js";
 import type { StoryMessageRow } from "../memory/session-compaction-core.js";
-import { MAX_WORKER_TOKENS, buildWorkerPrompt, dueWorkers, workerCauseText, workerLore, workerPersona, type WorkerCause } from "../room/workers.js";
+import { MAX_WORKER_TOKENS, buildWorkerPrompt, dueWorkers, workerCauseText, workerFieldsText, workerLore, workerPersona, workerSeenValues, type WorkerCause } from "../room/workers.js";
+import { extractJson, routeFields, validateFields } from "../room/ai-call.js";
+import { mayChange, writesOf } from "../state/variable-activation.js";
 import { applyVariables, startSession } from "../runtime/start-session.js";
 import { buildTurnPrompt, finishTurn, type RuntimeMessage } from "../runtime/run-turn.js";
 import { liveSceneMessage, normalizeLiveScene, takeStoryEvents, type LiveScene } from "../room/live-scene.js";
@@ -251,6 +253,7 @@ function workerCall(step: { world: WorldDefinition; language: string | null; tem
     messages: buildWorkerPrompt({
       worldName: world.name, book, persona: workerPersona(world, book.id), lore: workerLore(world, session.state, book.id), task, context,
       languageInstruction: step.language ? `Write in this language: ${step.language}.` : "",
+      values: workerSeenValues(world, session.state, station.sees?.variables), fields: station.output ?? [],
     }),
     maxTokens: Math.min(station.maxTokens ?? MAX_WORKER_TOKENS, MAX_WORKER_TOKENS),
     temperature: station.temperature ?? step.temperature,
@@ -262,10 +265,30 @@ function workerCall(step: { world: WorldDefinition; language: string | null; tem
 function keepWritten(world: WorldDefinition, session: WorldSession, due: { bookId: string; cause: WorkerCause }, rawText: string, at: string, events: WorldEvent[]): WorldSession {
   const runs = session.runs ?? {};
   const all = runs.workers ?? [];
-  const text = rawText.trim();
+  let text = rawText.trim();
   const index = all.filter((o) => o.bookId === due.bookId).length + 1;
   const name = (world.worldbooks ?? []).find((b) => b.id === due.bookId)?.name ?? due.bookId;
   const book = (world.worldbooks ?? []).find((b) => b.id === due.bookId);
+  // An answer with fields: each goes where it is routed, as the site does (server lib/worker-station.ts).
+  const fields = book?.station?.output ?? [];
+  if (fields.length && text) {
+    const checked = validateFields(fields, extractJson(text));
+    if (checked.ok) {
+      const routed = routeFields(fields, checked.fields, (id) => mayChange(world, writesOf(world, due.bookId), id));
+      if (routed.effects.length) {
+        const manager = new GameStateManager(world, session.state);
+        const changes = manager.applyEffects(routed.effects);
+        manager.drainRejectedWrites();
+        const gameEvents: GameEvent[] = changes.map((c) => ({ type: "state:changed" as const, variableId: c.variableId, oldValue: c.oldValue, newValue: c.newValue }));
+        runReactionChain(reactionEvaluator, manager, gameEvents, world.reactions ?? [], world.rules ?? []);
+        session = { ...session, state: manager.getSnapshot() };
+      }
+      text = workerFieldsText(fields, checked.fields);
+    } else {
+      const lines = (book?.station?.onError?.fallback ?? []).map((l) => l.trim()).filter(Boolean);
+      text = lines[0] ?? "";
+    }
+  }
   // A painter's or a voice's words are not for the other AIs to read as a note: they are what is to be made.
   const make = makeEventFor(resolveStation(book ?? null), due.bookId, name, text);
   if (make) events.push(make);

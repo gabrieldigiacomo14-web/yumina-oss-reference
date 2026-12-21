@@ -267,6 +267,44 @@ async function preloadAudioAsset(url: string): Promise<void> {
   } catch { /* best-effort; playTrack will still fetch on demand */ }
 }
 
+// A card's next line, fetched ahead (tts-playback's prefetchSpeech). The element is already
+// buffered when playVoice asks for the same address, so the line starts at once instead of
+// after a download. A few at most: a browser allows only so many media elements.
+const VOICE_PRELOAD_MAX = 4;
+const _voicePreloads = new Map<string, HTMLAudioElement>();
+
+function dropVoicePreload(url: string): void {
+  const audio = _voicePreloads.get(url);
+  if (!audio) return;
+  _voicePreloads.delete(url);
+  audio.src = "";
+  releaseMediaElement(audio);
+}
+
+/** Start loading a voice clip that playVoice will be asked for shortly. Best-effort. */
+export function preloadVoiceClip(url: string): void {
+  if (!url || typeof Audio === "undefined" || _voicePreloads.has(url)) return;
+  try {
+    const audio = new Audio(url);
+    audio.preload = "auto";
+    audio.addEventListener("error", () => { if (_voicePreloads.get(url) === audio) dropVoicePreload(url); }, { once: true });
+    _voicePreloads.set(url, audio);
+    while (_voicePreloads.size > VOICE_PRELOAD_MAX) dropVoicePreload(_voicePreloads.keys().next().value!);
+  } catch { /* playVoice loads it on demand */ }
+}
+
+function takeVoicePreload(url: string): HTMLAudioElement | null {
+  const audio = _voicePreloads.get(url);
+  if (!audio) return null;
+  _voicePreloads.delete(url);
+  if (audio.error) {
+    audio.src = "";
+    releaseMediaElement(audio);
+    return null;
+  }
+  return audio;
+}
+
 function shuffleArray<T>(arr: T[]): T[] {
   const shuffled = [...arr];
   for (let i = shuffled.length - 1; i > 0; i--) {
@@ -872,6 +910,7 @@ export const useAudioStore = create<AudioState>((set, get) => ({
     // duck-restore fade (the BGM it would fade back is stopping right below).
     teardownVoiceElement();
     if (state.voicePlayback) set({ voicePlayback: null });
+    for (const url of [..._voicePreloads.keys()]) dropVoicePreload(url);
     // Invalidate every in-flight playTrack, including requests that have not
     // created an Audio element or active slot yet.
     _latestPlayIntents.clear();
@@ -968,7 +1007,7 @@ export const useAudioStore = create<AudioState>((set, get) => ({
     // Retire the current voice element (keep duck state — we still need it).
     retireVoiceElement();
 
-    const audio = new Audio(url);
+    const audio = takeVoicePreload(url) ?? new Audio(url);
     audio.preload = "auto";
     setElVolume(audio, computeVoiceVolume(get()));
 

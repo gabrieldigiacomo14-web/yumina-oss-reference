@@ -47,6 +47,9 @@ interface UiState {
    *  Absent = follow `fontSize`. Browser-local. */
   worldFontSizes: Record<string, FontSize>;
   setWorldFontSize: (worldId: string, size: FontSize | null) => void;
+  /** The local time in the play header and over fullscreen play ("+" menu or Settings). Browser-local. */
+  showClock: boolean;
+  setShowClock: (on: boolean) => void;
   composerSendKey: ComposerSendKey;
   mobileNavOpen: boolean;
   theaterMode: boolean;
@@ -176,6 +179,8 @@ export const useUiStore = create<UiState>()(
         else delete sizes[worldId];
         return { worldFontSizes: sizes };
       }),
+      showClock: false,
+      setShowClock: (on) => set({ showClock: on === true }),
       composerSendKey: "enter" as ComposerSendKey,
       mobileNavOpen: false,
       theaterMode: false,
@@ -270,6 +275,7 @@ export const useUiStore = create<UiState>()(
           guestContentLevel: normalizeStoredContentLevel(persisted.guestContentLevel),
           playColorMode: persisted.playColorMode === "light" ? "light" : "dark",
           composerPins: normalizeComposerPins(persisted.composerPins),
+          showClock: persisted.showClock === true,
         };
       },
     },

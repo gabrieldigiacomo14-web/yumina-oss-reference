@@ -77,7 +77,6 @@ export async function collectFinishedQuests(
     if (!progress.verified || !progress.done) continue;
     const outcome = await claimQuest(ctx, quest, { trigger: options.trigger });
     if (outcome.kind === "claimed") awards.push({ questKey: quest.key, period: quest.period as "day" | "week", reward: outcome.reward });
-    // cap_reached only stops capped quests; fixed ones (invites) still pay, so keep going.
   }
   return awards;
 }

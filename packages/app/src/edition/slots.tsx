@@ -20,6 +20,7 @@ import type {
   LoadWorldFromBundle,
   PackFrameChromeFn,
   PendingBundleInstallProps,
+  PendingPackUpdateProps,
   DmMessageIconProps,
   ExtensionReviewsBagBase,
   FriendPickerProps,
@@ -46,6 +47,11 @@ export function NotificationBell(_props: NotificationBellProps = {}) { return nu
 export function ContentLevelSwitcher() { return null; }
 export function HalloweenTopBarEntry() { return null; }
 export function ThanksgivingTopBarEntry() { return null; }
+export function ChristmasTopBarEntry() { return null; }
+export function ChristmasPageDecor() { return null; }
+export function ChristmasNavItem() { return null; }
+export function ChristmasKeepsakes() { return null; }
+export function ChristmasKeepsakeNotice(_props: { progress: string }) { return null; }
 export function EconomyLevelRing({ children }: { children: import("react").ReactNode }) { return children; }
 export function EconomyLevelLine(_props: { name: string }) { return null; }
 export function ThanksgivingExtra(_props: { spot: string; size?: number; className?: string }) { return null; }
@@ -70,6 +76,7 @@ export function BundlesSection() { return null; }
 export function BundleCreator(_props: BundleCreatorProps) { return null; }
 export function BundleImporter(_props: BundleImporterProps) { return null; }
 export function PendingBundleInstall(_props: PendingBundleInstallProps) { return null; }
+export function PendingPackUpdate(_props: PendingPackUpdateProps) { return null; }
 export function CanvasPackLayer(_props: CanvasPackLayerProps) { return null; }
 export function openPackMarketDrawer(_kind?: "all" | "interface" | "module" | "template"): boolean { return false; }
 export function closePackMarketDrawer(): void {}
@@ -151,6 +158,8 @@ export function StyleLoraPickerHost() { return null; }
 export function openStyleLoraPicker(_args: { worldId: string }): Promise<boolean> { return Promise.resolve(false); }
 export function CardStyleField() { return null; }
 export function DefaultStyleSetting(_props: { base: string; setBase: (key: string) => Promise<void>; onChange: () => void }) { return null; }
+export function EmailDigestSettings(_props: import("./slots.types").EmailDigestSettingsProps) { return null; }
+export function EmailDigestSignupChoice(_props: import("./slots.types").EmailDigestSignupChoiceProps) { return null; }
 export function useIllustrationLorasOffered(): boolean { return false; }
 
 // ── Games that run Yumina characters ────────────────────────────────────────
@@ -184,3 +193,7 @@ export function ClubCardMark(_props: { worldId: string }) { return null; }
 /** No voice is a club's here either: its usual button is drawn, and nothing is refused. */
 export function ClubItemJoinButton(props: { kind: import("@yumina/shared").ClubItemKind; id: string; className?: string; ready?: () => boolean; children: import("react").ReactNode }) { return <>{props.children}</>; }
 export function ClubRefusal(_props: { answer: unknown }) { return null; }
+export function ClubLockButton(_props: { worldId: string | null | undefined; kind: import("@yumina/shared").ClubLockKind; id: string; className?: string; place?: "editor" | "row" | "frame" | "head" | "airow" | "writing" | "folder" }) { return null; }
+export function ClubLockMark(props: { worldId: string | null | undefined; kind: import("@yumina/shared").ClubLockKind; id: string; folderId?: string; children?: import("react").ReactNode }) { return <>{props.children}</>; }
+export function ClubPlayAsPicker(_props: { worldId: string | null | undefined; value: string | null; onChange: (next: string | null) => void; disabled?: boolean; compact?: boolean }) { return null; }
+export function ClubSessionNotices(_props: { sessionId: string; worldId: string; locks: import("@yumina/shared").SessionClubLocks | null | undefined; started: boolean }) { return null; }

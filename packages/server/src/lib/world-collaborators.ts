@@ -186,6 +186,8 @@ export const OWNER_ONLY_WORLD_FIELDS = [
   "language", "visibility", "targetAudience", "ageRating", "isNsfw", "blurCover", "languageGroupId",
   "allowEdit", "allowCustomApi", "allowReviews", "allowSessionSharing", "allowCommunityCitations",
   "allowLiveCanon", "allowLiveCanonAdditions", "allowLiveCanonAllState",
+  // the creator's club and its money: only they choose what it keeps for members
+  "clubLocked",
 ] as const;
 
 /**

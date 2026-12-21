@@ -34,7 +34,7 @@ export interface LanguageVariants {
 
 /** Tools that take `variant`: reads that look at one card, and every write. */
 export const VARIANT_TOOL_NAMES = new Set([
-  "read_entities", "grep_world", "read_ui_doc", "validate_world", "analyze_token_cost",
+  "read_entities", "grep_world", "read_ui_doc", "read_map", "validate_world", "analyze_token_cost",
   "write_entry", "write_variable", "write_behavior", "write_custom_ui", "edit_custom_ui", "set_ui_knobs",
   "write_ui_knob_groups", "edit_ui_doc", "write_audio", "write_scene_image", "update_settings",
   "write_worldbook", "write_lore_binding", "write_note", "sketch_concept", "delete_entities",
@@ -171,6 +171,6 @@ export function describeLanguageVariants(variants: LanguageVariants): string {
     "## Language variants of this card",
     `This card${variants.language ? ` (${variants.language})` : ""} has other language versions: separate cards with the same design and translated text.`,
     ...lines,
-    "Work on this card only, unless the creator's request needs the others (\"do this in every language\", \"what does the English version say\"). Then pass variant (language code or id) to read_entities, grep_world, read_ui_doc, validate_world or any write tool to read or change that version. Keep ids and structure aligned across versions, and write each version's text in its own language.",
+    "Work on this card only, unless the creator's request needs the others (\"do this in every language\", \"what does the English version say\"). Then pass variant (language code or id) to read_entities, grep_world, read_ui_doc, validate_world, analyze_token_cost or any write tool to read or change that version. Keep ids and structure aligned across versions, and write each version's text in its own language.",
   ].join("\n");
 }

@@ -202,7 +202,7 @@ test("session side completions share narrative context without changing gameplay
     assert.match(text(locked.params), /Persona B/); assert.match(text(locked.params), /B_EDITED/); assert.doesNotMatch(text(locked.params), /A_STORY|PRIVATE_|CORE/);
     await db.update(playSessions).set({ sessionPersona: captureSessionPersona(null) }).where(eq(playSessions.id, session!.id));
     const none = await request({ context: "session" });
-    assert.match(text(none.params), /CORE player_handle 7/); assert.doesNotMatch(text(none.params), /\[User Persona\]|STORY|PRIVATE_/);
+    assert.match(text(none.params), /CORE Account 7/); assert.doesNotMatch(text(none.params), /\[User Persona\]|STORY|PRIVATE_/);
     await db.update(playSessions).set({ personaLocked: false }).where(eq(playSessions.id, session!.id));
     await db.update(userPersonas).set({ isActive: false }).where(eq(userPersonas.id, personaA!.id));
     assert.doesNotMatch(text((await request({ context: "session" })).params), /\[User Persona\]|STORY/);
@@ -228,7 +228,7 @@ test("session side completions share narrative context without changing gameplay
     const result = await request({ context: "session" });
     assert.equal(result.status, 200);
     assert.match(text(result.params), /DRAFT_REVISION_TWO/);
-    assert.doesNotMatch(text(result.params), /CORE player_handle/);
+    assert.doesNotMatch(text(result.params), /CORE Account/);
   });
   await t.test("creator working lore stays current and never leaks through cache to another player", async () => {
     const approved = { ...schema, entries: [entry("APPROVED_LIVE")] };

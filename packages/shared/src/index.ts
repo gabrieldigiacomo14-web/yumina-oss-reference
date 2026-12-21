@@ -41,6 +41,8 @@ export {
   normalizeProfileWorldSort,
   normalizeProfileWorldOrder,
   PROFILE_WORLD_ORDER_MAX,
+  PERSONA_CHAT_FACE_PREF_KEY,
+  normalizePersonaChatFace,
 } from "./types/user.js";
 export type {
   World,
@@ -274,6 +276,8 @@ export {
   MAX_VERSION_NAME,
   MAX_VERSION_NOTE,
   MAX_GALLERY_IMAGES,
+  MAX_GALLERY_VIDEOS,
+  MAX_GALLERY_VIDEO_BYTES,
   MAX_THREAD_TITLE,
   MAX_THREAD_CONTENT,
   MAX_POST_CONTENT,
@@ -406,6 +410,7 @@ export {
   VIDEO_MODELS,
   VIDEO_MODEL_IDS,
   REMOVED_VIDEO_MODELS,
+  RETIRED_VIDEO_STAND_INS,
   videoServedModelId,
   fitVideoRequest,
   VIDEO_FAMILY_INFO,
@@ -475,6 +480,7 @@ export {
   DEFAULT_MIX_MODE,
   STUDIO_RECOMMENDED_MODEL,
   STUDIO_FREE_DEFAULT_MODEL,
+  STUDIO_RECOMMENDED_MODELS,
   WORKBENCH_FREE_CHAT_MODEL,
   WORKBENCH_PAID_CHAT_MODELS,
   studioDefaultModel,
@@ -519,6 +525,13 @@ export {
   TTS_MODEL,
   TTS_PRICE_USD_PER_UTF8_BYTE,
   STUDIO_TTS_MODEL,
+  DRAMA_TTS_MODEL,
+  STUDIO_TTS_MODELS,
+  STUDIO_TTS_MODEL_NAMES,
+  studioTtsModel,
+  normalizeStudioLine,
+  studioLineMushies,
+  type StudioTtsModel,
   TTS_MODEL_PRICES,
   TTS_PROMO_PRICES,
   ttsPricePerByte,
@@ -552,9 +565,10 @@ export type { MusicLength, MusicModel } from "./constants/music.js";
 export {
   MEDIA_TOOLS, MEDIA_TOOL_IDS, MEDIA_TOOL_MARKUP, MEDIA_TOOL_USD_PER_MUSHIE, MEDIA_TOOL_VOICES, MAX_ACTIVE_TOOL_JOBS,
   MAX_ACTIVE_LONG_TOOL_JOBS, LONG_TOOL_SECONDS, mediaTool, mediaToolAmount, mediaToolEndpoint, mediaToolPriceUsd, mediaToolMushies,
-  MODEL_3D_CHOICES, MODEL_3D_ENDPOINTS, MODEL_3D_USD, MODEL_3D_DETAILS, MODEL_3D_BUDGET,
+  MODEL_3D_CHOICES, MODEL_3D_DEFAULT, MODEL_3D_ENDPOINTS, MODEL_3D_USD, MODEL_3D_DETAILS, MODEL_3D_BUDGET,
   fitVideoSides, estimateSpeechSeconds, sayPrice, DUBBING_LANGUAGES, OPENROUTER_TOOL_ENDPOINT, openRouterToolModel,
   ANGLES_TURN, ANGLES_HEIGHT, ANGLES_DISTANCE, ANGLES_MAX_PIXELS, ANGLES_MAX_PIXELS_HIGH,
+  EXPAND_OUTPAINT_ENDPOINT, EXPAND_FILL_ENDPOINT, EXPAND_OUTPAINT_MAX_SIDE, EXPAND_FILL_MAX_PIXELS, EXPAND_FILL_MAX_SIDE, expandHasWords, expandLayout, expandPlan,
 } from "./constants/media-tools.js";
 export type {
   MediaTool, MediaToolId, MediaToolGroup, MediaToolInput, MediaToolOutput, MediaToolPrice, MediaToolAmount,
@@ -634,8 +648,8 @@ export { DEPRECATED_MODEL_REDIRECTS, SCHEDULED_MODEL_REDIRECTS, applyModelRedire
 
 // Card code: the stored-compile contract and code diagnostics (no compiler;
 // that is @yumina/shared/card-code).
-export { COMPILED_FORMAT_VERSION, CARD_CODE_REQUEST_HEADERS, hashRootFiles, isCompiledUsable, isCompiledValid } from "./card-code/format.js";
-export type { CompiledRoot } from "./card-code/format.js";
+export { COMPILED_FORMAT_VERSION, MINIFIER_VERSION, CARD_CODE_REQUEST_HEADERS, CARD_CODE_REF_HEADER_NAME, cardCodeKey, cardCodePath, hashRootFiles, isCardCodeRef, isCompiledUsable, isCompiledValid, needsCardCodeFetch } from "./card-code/format.js";
+export type { CardCodeRef, CompiledRoot } from "./card-code/format.js";
 export { codeRevision, sourceExcerpt, createCodeDiagnostic, formatCodeDiagnostic } from "./card-code/diagnostics.js";
 export type { DiagnosticPhase, CodeDiagnostic } from "./card-code/diagnostics.js";
 export { maskNonCode, matchInCode, replaceInCode } from "./card-code/code-mask.js";
@@ -656,7 +670,12 @@ export * from "./economy.js";
 
 export * from "./club.js";
 export * from "./club-items.js";
+export * from "./club-parts.js";
 export * from "./yume.js";
 
 export * from "./cosmetics.js";
 export * from "./rig-motions.js";
+export { WAN_3_ROUTER_SPECS } from "./constants/video-router-models/alibaba.js";
+export * from "./world-size.js";
+export { storyPlayerName } from "./story-player-name.js";
+export type { StoryAccountNames } from "./story-player-name.js";

@@ -1,0 +1,82 @@
+/* Christmas Village: the presents under the tree (christmas-page.tsx, gifts-card.tsx). Their marks in the shop are
+   the shop's own (features/quests/economy/christmas-pack-gifts.css).
+   Kept light on purpose: the presents light up like any other place, their mushies rise off them in the village,
+   and the Yume packs get one picture that leads to the shop, with nothing listed on it.
+   (Jason, Dec 20: a card of red tiles, coin piles and gold price buttons was heavy, cheap, and looked like selling;
+   a list of the seven packs was not wanted either: one good-looking thing that leads to the shop. A small dark
+   card with a line of text was not good-looking enough: it is a picture with a name now, "圣诞好礼".) */
+
+/* While the present that is everyone's is still wrapped the gift boxes themselves say so, with no name over them
+   (Jason, Dec 21: "不要还有这个礼物这个字，这个礼物，就是那些小礼盒啊"): they stand a third larger and bright with
+   a gold edge, rising a little as they breathe, a warm light on the snow round them, three glints on their ribbons,
+   and the red dot at their top right. The first night half of those who spun the wheel never took it. */
+.xv-gifts-halo { position: absolute; pointer-events: none; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 232, 160, 0.95), rgba(255, 204, 104, 0.5) 46%, rgba(255, 190, 90, 0)); animation: xg-halo 2.4s ease-in-out infinite; }
+@keyframes xg-halo { 0%, 100% { opacity: 0.6; scale: 0.92; } 50% { opacity: 1; scale: 1.06; } }
+.xv-cut.xv-cut--gifts.is-wrapped { opacity: 1; transform-origin: 50% 96%; filter: brightness(1.22) saturate(1.12) drop-shadow(0 0 3px rgba(255, 236, 170, 0.95)) drop-shadow(0 0 10px rgba(255, 196, 96, 0.75)); animation: xg-call 2.4s ease-in-out infinite; }
+.xv-cut.xv-cut--gifts.is-wrapped.is-hot { animation: none; transform: scale(1.42) translateY(-3%); }
+@keyframes xg-call { 0%, 100% { transform: scale(1.3); } 50% { transform: scale(1.4) translateY(-3%); } }
+.xv-gifts-glints { position: absolute; pointer-events: none; }
+.xv-gifts-glints .xv-star { position: absolute; width: max(11px, 13%); height: auto; aspect-ratio: 1; fill: #FFF8E0; filter: drop-shadow(0 0 3px #FFD070) drop-shadow(0 0 9px rgba(255, 190, 80, 0.85)); opacity: 0; animation: xg-glint 2.7s ease-in-out infinite; }
+.xv-gifts-glints .xv-star:nth-child(1) { left: 0%; top: -22%; }
+.xv-gifts-glints .xv-star:nth-child(2) { left: 30%; top: -34%; width: max(9px, 10%); animation-delay: 0.9s; }
+.xv-gifts-glints .xv-star:nth-child(3) { left: 84%; top: -30%; animation-delay: 1.8s; }
+@keyframes xg-glint { 0%, 60%, 100% { opacity: 0; scale: 0.2; rotate: 0deg; } 28% { opacity: 1; scale: 1; rotate: 45deg; } }
+/* (their place for a keyboard; a pointer goes through it to the painting. The dot sits at the larger pile's top right and rises with it) */
+.xv-gifts-key { position: absolute; z-index: 2100; pointer-events: none; border-radius: 10px; transition: opacity 0.3s ease; }
+.xv-village--visiting .xv-gifts-key { opacity: 0; }
+.xv-gifts-key:focus-visible { outline: 2px solid #FFE9B0; outline-offset: 8px; }
+.xv-gifts-key .xmas-dot { left: 103%; top: 7%; width: max(7px, 0.85cqh); animation: xg-dot-rise 2.4s ease-in-out infinite; }
+@keyframes xg-dot-rise { 0%, 100% { translate: 0 0; } 50% { translate: 2px -4px; } }
+@media (prefers-reduced-motion: reduce) {
+  .xv-gifts-halo { animation: none; opacity: 1; }
+  .xv-cut.xv-cut--gifts.is-wrapped { animation: none; transform: scale(1.3); }
+  .xv-gifts-glints .xv-star { animation: none; opacity: 0.9; }
+  .xv-gifts-key .xmas-dot { animation: none; }
+}
+
+/* the present is taken: the presents flash once, and the number rises off them */
+.xv-cut.xv-cut--gifts.is-got { transform-origin: 50% 96%; transform: scale(1.3); animation: xg-flash 1.2s ease-out both; }
+@keyframes xg-flash { 0% { opacity: 1; filter: brightness(1.85) saturate(1.1); } 100% { opacity: 0; filter: brightness(1.28) saturate(1.12) sepia(0.12); } }
+.xg-plus { position: absolute; z-index: 2200; translate: -50% 0; display: flex; align-items: center; gap: 0.28em; margin: 0; pointer-events: none; font-family: var(--xv-serif); font-size: clamp(20px, 3.3cqh, 34px); font-weight: 800; line-height: 1; white-space: nowrap; color: #FFE9B8; text-shadow: 0 1px 2px rgba(20, 10, 4, 0.9), 0 0 14px rgba(255, 190, 90, 0.5); font-variant-numeric: lining-nums; animation: xg-rise 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+/* (a little night behind it, as the places' names have: it rises in front of the lit tree) */
+.xg-plus::before { content: ""; position: absolute; z-index: -1; inset: -0.5em -1em; border-radius: 50%; background: radial-gradient(closest-side, rgba(6, 12, 36, 0.6), rgba(6, 12, 36, 0.28) 60%, transparent); }
+.xg-plus svg { width: 0.86em; height: 0.86em; color: #FFE9B8; filter: drop-shadow(0 1px 2px rgba(20, 10, 4, 0.7)); }
+@keyframes xg-rise { 0% { opacity: 0; transform: translateY(0.6em) scale(0.8); } 14% { opacity: 1; transform: translateY(0) scale(1); } 72% { opacity: 1; } 100% { opacity: 0; transform: translateY(-1.4em); } }
+
+/* the Christmas bonus: one picture beside the presents, the whole of it a way to the shop. The picture is the
+   event's own painting of the room with the tree and its presents: warm, in a cold blue village, so it draws the
+   eye without anything added to it. Its name is in the places' gold lettering. */
+/* (while it is up the places' names step back: it stands over some of them) */
+.xv-art.is-noting .xv-tag { visibility: hidden; }
+.xg-card { position: absolute; z-index: 2300; isolation: isolate; display: grid; align-content: center; aspect-ratio: 1226 / 520; padding: 16px 0 16px 22px; border: 0; border-radius: 16px; background: #2A140E url("/christmas/presents-banner.webp") right center / cover; text-align: left; color: #FBEFD6; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(246, 219, 160, 0.5), 0 0 0 1px rgba(20, 8, 6, 0.5), 0 18px 40px rgba(2, 6, 20, 0.6), 0 0 46px rgba(255, 184, 104, 0.22); animation: xg-card 0.3s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+@keyframes xg-card { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+/* (the wall behind the words is darkened, so they read; the tree and the presents keep their light) */
+.xg-card::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: linear-gradient(90deg, rgba(34, 14, 9, 0.9), rgba(34, 14, 9, 0.62) 38%, rgba(34, 14, 9, 0) 68%); }
+/* (one pass of light across it as it appears) */
+.xg-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(105deg, rgba(255, 240, 205, 0) 42%, rgba(255, 240, 205, 0.26) 50%, rgba(255, 240, 205, 0) 58%) no-repeat; background-size: 260% 100%; background-position: 130% 0; animation: xg-sweep 1.1s 0.3s ease-out both; }
+@keyframes xg-sweep { from { background-position: 130% 0; } to { background-position: -40% 0; } }
+/* (the words keep to the wall: the tree, the presents and the Mushie have the rest) */
+.xg-card__say { display: grid; justify-items: start; min-width: 0; max-width: 62%; }
+.xg-card__say b { font-family: var(--xv-serif); font-size: 22px; font-weight: 800; line-height: 1.16; letter-spacing: var(--xv-gap); text-wrap: balance; background: linear-gradient(180deg, #FFF8E2 8%, #F6D996 46%, #DFAE5A 92%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 2px rgba(24, 8, 4, 0.7)); }
+.xv-type[data-script="zh"] .xg-card__say b, .xv-type[data-script="hant"] .xg-card__say b { font-size: 30px; }
+.xv-type[data-script="ja"] .xg-card__say b { font-size: 22px; }
+.xv-type[data-script="ko"] .xg-card__say b { font-size: 24px; }
+.xg-card__say b svg { display: inline-block; width: 0.62em; height: 0.62em; margin-left: 0.2em; vertical-align: -0.02em; stroke-width: 3; color: #F1CD85; transition: transform 0.16s ease; }
+/* (a small star and a line under the name, as under a title) */
+.xg-card__say i { display: flex; align-items: center; gap: 6px; height: 8px; margin: 7px 0 8px; }
+.xg-card__say i::before { content: ""; width: 8px; height: 8px; background: #E9C27A; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+.xg-card__say i::after { content: ""; width: 54px; height: 1px; background: linear-gradient(90deg, rgba(233, 194, 122, 0.9), rgba(233, 194, 122, 0)); }
+.xg-card__say span { font-size: 14px; font-weight: 700; line-height: 1.35; color: #FBEFD6; text-shadow: 0 1px 2px rgba(24, 8, 4, 0.8); }
+.xg-card__say small { margin-top: 2px; font-size: 12px; line-height: 1.4; color: rgba(251, 239, 214, 0.64); text-shadow: 0 1px 2px rgba(24, 8, 4, 0.8); }
+/* (the Mushie who holds a present stands in front of the others, out over the frame's corner) */
+.xg-card > img { position: absolute; right: -12px; bottom: -9px; width: 86px; height: auto; filter: drop-shadow(0 4px 5px rgba(20, 8, 4, 0.55)); pointer-events: none; user-select: none; }
+.xg-card:hover, .xg-card:focus-visible { outline: none; box-shadow: inset 0 0 0 1px rgba(250, 229, 180, 0.85), 0 0 0 1px rgba(20, 8, 6, 0.5), 0 18px 40px rgba(2, 6, 20, 0.6), 0 0 56px rgba(255, 190, 112, 0.34); }
+.xg-card:hover .xg-card__say b svg, .xg-card:focus-visible .xg-card__say b svg { transform: translateX(3px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .xv-cut.xv-cut--gifts.is-got { animation: none; }
+  .xg-plus { animation-name: xg-rise-still; }
+  .xg-card, .xg-card svg { animation: none; transition: none; }
+  .xg-card::after { display: none; }
+}
+@keyframes xg-rise-still { 0%, 100% { opacity: 0; } 14%, 72% { opacity: 1; } }

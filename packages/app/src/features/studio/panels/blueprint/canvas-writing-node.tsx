@@ -6,6 +6,7 @@ import { BookOpen, ChevronDown, ChevronUp, FolderMinus, FolderOpen, GripVertical
 import { useTranslation } from "react-i18next";
 import { isPlaceholderCharacterName, portHandleId, rowHandleId, type WorldEntry } from "@yumina/engine";
 import { cn } from "@/lib/utils";
+import { BoxUsers, type BoxUsersData } from "./box-users";
 import { useEditorStore } from "@/stores/editor";
 import { getAssetCdnUrl } from "@/lib/asset-url";
 import { DebouncedInput } from "@/features/editor/components/debounced-field";
@@ -15,6 +16,7 @@ import type { BlockRowView } from "./block-node";
 import { getEntryDeliverySummary } from "./entry-delivery";
 import { entryReadBy } from "./place-ais";
 import { previewText } from "./preview-text";
+import { BoardClubLock } from "./board-club-lock";
 
 export const CANVAS_WRITING_NODE_WIDTH = 420;
 export const CANVAS_WRITING_NODE_HEADER_HEIGHT = 40;
@@ -115,6 +117,10 @@ export type CanvasWritingNodeData = Record<string, unknown> & {
   flush?: boolean;
   /** The height of the row it shares, so a pair has one bottom edge. */
   fillHeight?: number;
+  /** Inside a tile, yet a sheet of its own with air round it (tile-board's boxes). */
+  boxed?: boolean;
+  /** The AIs that use this box, as pills on its head (box-users.tsx). */
+  users?: BoxUsersData;
   ownerId?: string;
   /** Openings and lore are pieces too: the header is their grab handle. */
   onPieceDrag?: (kind: "opening" | "lore" | null) => void;
@@ -554,6 +560,7 @@ function CanvasWritingFolder({ data, folder, entries }: { data: CanvasWritingNod
         {gate.on.map((on, i) => on && <i key={i} className={cn("absolute inset-y-0 rounded-full", gate.state === "lit" ? "bg-emerald-300" : "bg-violet-300/70")} style={{ left: `${(i / size) * 100}%`, width: `${100 / size}%` }} />)}
       </span>}
     </button>}
+    {own && !editing && !folder.sealed && <BoardClubLock objectId={`folder:${folder.id}`} place="folder" />}
     {own && !editing && <span className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 [@media(hover:none)]:opacity-100">
       <button type="button" data-canvas-writing-folder-rename={folder.id} onKeyDown={stopEditorKeys}
         onClick={event => { event.stopPropagation(); setRenaming(true); }}
@@ -838,6 +845,7 @@ function CanvasWritingRow({ data, entry }: { data: CanvasWritingNodeData; entry?
             >{entry?.name || title}</button>
           )}
           {row?.shared && <WritingSharedMark />}
+          {objectId && !data.readOnly && <BoardClubLock objectId={objectId} place="writing" />}
           {entry && (data.linkCounts?.get(entry.id) ?? 0) > 0 && (
             <button
               type="button"
@@ -1023,8 +1031,10 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
       "border bg-white/[0.035] text-zinc-100",
       // Outside every frame it is in play nowhere: faded until placed.
       data.loose && "border-dashed opacity-55 saturate-[.35] transition-opacity hover:opacity-90",
-      data.flush ? "rounded-none" : "rounded-xl",
-      data.flush
+      data.flush && !data.boxed ? "rounded-none" : "rounded-xl",
+      data.flush && data.boxed
+        ? "studio-glass-box"
+        : data.flush
         ? "border-white/[0.05]"
         : opening
         ? "border-emerald-400/25 shadow-[0_2px_22px_rgba(52,211,153,0.10)]"
@@ -1038,7 +1048,7 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
       {...piece}
       data-block-head
       data-canvas-writing-empty={emptySection || undefined}
-      className={cn("flex cursor-grab items-center gap-2 px-3 active:cursor-grabbing", !data.flush && "rounded-t-xl",
+      className={cn("flex cursor-grab items-center gap-2 px-3 active:cursor-grabbing", (!data.flush || data.boxed) && "rounded-t-xl",
         // Neutral head, the kind as a line down the left edge — the same
         // rule as every other block's head.
         opening ? "bg-white/[0.025]" : "bg-white/[0.025]",
@@ -1055,6 +1065,7 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
       : <span className="min-w-0 flex-1"><span className={cn("block truncate text-sm font-semibold", emptySection && "text-zinc-400")} title={title}>{title}</span>{data.loose && <span data-loose-banner className="block truncate text-[10px] leading-4 text-zinc-400" title={`${t("blueprint.loose.badge")} · ${t("blueprint.loose.hint")}`}>{t("blueprint.loose.badge")}</span>}</span>}
       {headRow?.hasIn && <Handle id={rowHandleId(headRow.g.id, "in")} type="target" position={Position.Left} isConnectable={false} className={cn(HANDLE_CLASS, "!bg-zinc-400")} />}
       {headRow?.hasOut && <Handle id={rowHandleId(headRow.g.id, "out")} type="source" position={Position.Right} isConnectable={false} className={cn(HANDLE_CLASS, "!bg-emerald-400")} />}
+      {data.users && !opening && <BoxUsers data={data.users} />}
       {(data.openings?.length ?? 0) > 1 && (
         // Many openings no longer spill over the title (16 on a phone ran past
         // the block): the numbers take at most half the head and scroll sideways,

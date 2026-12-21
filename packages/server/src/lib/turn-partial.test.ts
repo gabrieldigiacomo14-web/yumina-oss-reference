@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readTurnPartial, TurnPartialMirror } from "./turn-partial.js";
+import { clearTurnRunning, readTurnPartial, readTurnRunning, turnStillRunning, TurnPartialMirror } from "./turn-partial.js";
 
 function memoryStore() {
   const data = new Map<string, string>();
@@ -38,4 +38,34 @@ test("once the page is gone, the text so far is readable, and gone again when th
   assert.equal(partial?.reasoning, "thinking");
   await mirror.end();
   assert.equal(await readTurnPartial("s2", store), null);
+});
+
+test("a running turn is marked from its first moment until it ends", async () => {
+  const store = memoryStore();
+  const mirror = new TurnPartialMirror("r1", () => false, store);
+  await wait(10);
+  assert.notEqual(await readTurnRunning("r1", store), null);
+  // The reply text itself is still not kept for a young turn on a connected page.
+  assert.equal(await readTurnPartial("r1", store), null);
+  assert.equal(await turnStillRunning("r1", { store, graceMs: 0 }), true);
+  await mirror.end();
+  assert.equal(await readTurnRunning("r1", store), null);
+  assert.equal(await turnStillRunning("r1", { store, graceMs: 0 }), false);
+});
+
+test("a turn that ends during the grace period does not block the next one", async () => {
+  const store = memoryStore();
+  const mirror = new TurnPartialMirror("r2", () => false, store);
+  await wait(10);
+  setTimeout(() => void mirror.end(), 600);
+  assert.equal(await turnStillRunning("r2", { store, graceMs: 3_000 }), false);
+});
+
+test("a stop clears the mark at once", async () => {
+  const store = memoryStore();
+  const mirror = new TurnPartialMirror("r3", () => false, store);
+  await wait(10);
+  await clearTurnRunning("r3", store);
+  assert.equal(await turnStillRunning("r3", { store, graceMs: 0 }), false);
+  await mirror.end();
 });

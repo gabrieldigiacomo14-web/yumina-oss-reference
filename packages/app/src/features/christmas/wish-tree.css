@@ -1,0 +1,191 @@
+/* The Christmas tree: you come out at its star and go down a tree that gets wider than the page (wish-tree.tsx).
+   Every wish is an ornament; its words show when it is pressed. --w is how wide the tree is painted; everything on
+   it is measured in that. */
+/* (clip, not hidden: the tree is wider than a phone, and a hidden box can still be scrolled sideways when a field takes focus) */
+.wt { position: absolute; inset: 0; overflow: hidden; overflow: clip; background: #182D4D; color: #F6EEDC; container-type: inline-size; }
+.wt-scroll { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; container-type: inline-size; scrollbar-width: thin; scrollbar-color: rgba(255, 236, 190, 0.28) transparent; }
+.wt-land { --slip-w: 172px; position: relative; min-height: 100%; overflow-x: clip; --w: clamp(760px, 92cqw, 1320px); --head: 0px; }
+/* the night above, darker towards the top: the colours down the painting's own edge (sky.webp), and a few stars */
+.wt-sky { position: absolute; inset: 0 0 auto; height: calc(var(--w) * 1.7778 + var(--head)); background:
+  radial-gradient(1.5px 1.5px at 8% 5%, #FFF6DC, transparent), radial-gradient(1px 1px at 17% 17%, #DCE6FF, transparent), radial-gradient(1.5px 1.5px at 27% 9%, #fff, transparent),
+  radial-gradient(1px 1px at 73% 7%, #DCE6FF, transparent), radial-gradient(1.5px 1.5px at 84% 15%, #FFF6DC, transparent), radial-gradient(1px 1px at 93% 4%, #fff, transparent),
+  radial-gradient(1px 1px at 12% 28%, #fff, transparent), radial-gradient(1.5px 1.5px at 89% 25%, #DCE6FF, transparent), radial-gradient(1px 1px at 4% 37%, #FFF6DC, transparent), radial-gradient(1px 1px at 96% 34%, #fff, transparent),
+  url("/christmas/wishes/sky.webp") 0 var(--head) / 100% calc(var(--w) * 1.7778) no-repeat, #0D182D; }
+.wt-tree { position: relative; width: var(--w); margin-left: calc((100% - var(--w)) / 2); }
+.wt-top, .wt-foot { position: relative; z-index: 1; display: block; width: 100%; height: auto; user-select: none; pointer-events: none; }
+.wt-top { aspect-ratio: 1530 / 2720; -webkit-mask-image: linear-gradient(#000 88%, transparent); mask-image: linear-gradient(#000 88%, transparent); }
+.wt-glow { position: absolute; z-index: 1; left: 50%; top: calc(var(--w) * 0.153); width: calc(var(--w) * 0.4); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 226, 150, 0.5), rgba(255, 206, 110, 0.16) 45%, transparent); mix-blend-mode: screen; pointer-events: none; animation: wt-glow 4.2s ease-in-out infinite; }
+@keyframes wt-glow { 50% { opacity: 0.55; scale: 0.9; } }
+/* the body starts under the top's last boughs and repeats for as long as there are wishes */
+.wt-body { position: relative; display: flow-root; min-height: calc(var(--w) * 0.3); margin-top: calc(var(--w) * -0.2); }
+.wt-body::before { content: ""; position: absolute; inset: 0; background: url("/christmas/wishes/body-1000.webp") top / 100% auto repeat-y; background-image: image-set(url("/christmas/wishes/body-1000.webp") 1x, url("/christmas/wishes/body-1530.webp") 2x); }
+/* (the painting is 1530 x 2335; its last seventh is bare snow, so the page ends just under the presents) */
+.wt-foot { aspect-ratio: 1530 / 2008; object-fit: cover; object-position: 50% 0; margin-top: calc(var(--w) * -0.3); -webkit-mask-image: linear-gradient(transparent, #000 15%); mask-image: linear-gradient(transparent, #000 15%); }
+/* the snow at the foot of the tree, to the edges of a wide page: the colours down the painting's own edge (ground.webp) */
+.wt-ground { position: absolute; inset: auto 0 0; height: calc(var(--w) * 1.3124); background: url("/christmas/wishes/ground.webp") 0 0 / 100% calc(var(--w) * 1.5261) no-repeat; }
+
+/* everything that hangs: from the foot of the star down, never wider than the page */
+.wt-hang { position: relative; z-index: 2; width: min(100%, 100cqw); margin: calc(var(--w) * -1.378) auto 0; padding: calc(var(--w) * 0.02) 12px calc(var(--w) * 0.24); }
+.wt-mine { display: flex; justify-content: center; min-height: 60px; padding-top: 30px; }
+.wt-row { display: flex; justify-content: center; align-items: flex-start; gap: clamp(26px, 6cqw, 96px); margin-top: 26px; }
+/* (every other row a little to one side, so the tags fall between the ones above, as tied by hand) */
+.wt-row:nth-child(even) { translate: clamp(18px, 3cqw, 52px) 0; }
+/* far from the screen (wish-tree.tsx marks them): kept in place, not painted, not swaying */
+.wt-row[data-far] { visibility: hidden; }
+.wt-row[data-far] .wt-orn { animation: none; }
+/* (back near the screen: it sways again, without fading in a second time) */
+.wt-row[data-seen]:not([data-far]) .wt-orn { animation: wt-sway var(--beat, 6s) ease-in-out var(--late, 0s) infinite; }
+.wt-end { height: 1px; }
+
+/* ── a wish: a gift tag tied to the tree by a red thread (wish-tree.tsx, Slip) ── */
+.wt-orn { position: relative; flex: none; display: block; width: var(--slip-w); margin-top: var(--drop, 0px); padding-top: 24px; translate: var(--dx, 0px) 0; transform-origin: 50% 0; filter: drop-shadow(0 7px 9px rgba(2, 8, 24, 0.42)); animation: wt-sway var(--beat, 6s) ease-in-out var(--late, 0s) infinite, wt-in 0.6s ease-out backwards; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+@keyframes wt-sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+@keyframes wt-in { from { opacity: 0; translate: var(--dx, 0px) -10px; } }
+/* (the thread, from the bough down to the tag's hole) */
+.wt-orn::before { content: ""; position: absolute; z-index: 1; left: 50%; top: 0; width: 1.5px; height: 33px; translate: -50% 0; border-radius: 1px; background: linear-gradient(rgba(184, 50, 47, 0), #B8322F 30%); }
+@media (hover: hover) { .wt-orn:hover { z-index: 3; } .wt-orn:hover .wt-slip { translate: 0 -3px; } }
+.wt-orn.is-open { z-index: 4; animation-play-state: paused; }
+.wt-orn:focus-visible { outline: 2px solid #FFE9B0; outline-offset: 4px; }
+/* yours: under the star, larger, edged in gold, in a soft light of its own */
+.wt-orn--mine { --slip-w: 228px; animation: wt-sway 7s ease-in-out infinite; }
+.wt-orn--mine::after { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 360px; height: 260px; translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 224, 150, 0.36), rgba(255, 206, 110, 0.1) 55%, transparent); pointer-events: none; animation: wt-glow 4.2s ease-in-out infinite; }
+.wt-orn--mine.is-fresh { animation: wt-hung 1.5s cubic-bezier(0.3, 0.9, 0.4, 1) backwards, wt-sway 7s ease-in-out 1.5s infinite; }
+@keyframes wt-hung { 0% { opacity: 0; translate: 0 46px; scale: 1.3; } 40% { opacity: 1; translate: 0 0; scale: 1; transform: rotate(10deg); } 60% { transform: rotate(-7deg); } 78% { transform: rotate(3deg); } 100% { transform: rotate(-2deg); } }
+
+/* ── paper: the slips are cream paper with brown ink, as the Thanksgiving notes were ── */
+.wt { --paper: #F6EAD3; --paper-edge: #E5D2AE; --ink: #3B2A16; --ink-soft: #8A6430; --thread: #B8322F; }
+
+/* the words of the ornament that was pressed: its slip, hanging from it on a red thread */
+.wt-note { position: absolute; z-index: 6; translate: -50% 18px; rotate: -1.2deg; padding: 16px 18px 8px; border-radius: 4px 4px 10px 10px; background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1px var(--paper-edge), 0 2px 0 rgba(120, 86, 40, 0.25), 0 16px 34px rgba(2, 8, 24, 0.55); animation: wt-note 0.26s cubic-bezier(0.3, 1.3, 0.5, 1); transform-origin: 50% -18px; }
+.wt-note::before { content: ""; position: absolute; left: 50%; top: -19px; width: 1.5px; height: 24px; background: var(--thread); }
+.wt-note--up { translate: -50% calc(-100% - 18px); rotate: 1deg; transform-origin: 50% calc(100% + 18px); }
+.wt-note--up::before { top: auto; bottom: -19px; }
+@keyframes wt-note { from { opacity: 0; transform: scale(0.9) rotate(-4deg); } }
+.wt-note__text { margin: 0; font-family: var(--xv-hand, serif); font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; text-wrap: pretty; }
+.wt-note__by { display: flex; align-items: center; gap: 2px; min-height: 32px; margin-top: 8px; padding-top: 6px; border-top: 1px dashed rgba(138, 100, 48, 0.35); font-size: 13px; color: var(--ink-soft); }
+.wt-note__who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 700; }
+.wt-note__who > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-note__who.is-anon { color: var(--ink-soft); font-weight: 600; }
+.wt-note__who.is-anon > span::before { content: "— "; }
+.wt-note__face { flex: 0 0 auto; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 9999px; overflow: hidden; background: #EAD7B4; color: #7A5526; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 1px rgba(138, 100, 48, 0.3); }
+.wt-note__face img { width: 100%; height: 100%; object-fit: cover; }
+.wt-act { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; color: rgba(59, 42, 22, 0.5); transition: background 0.15s, color 0.15s; }
+.wt-act:last-child { margin-right: -8px; }
+.wt-act--text { display: flex; align-items: center; gap: 5px; width: auto; padding: 0 11px; border-radius: 999px; background: rgba(120, 86, 40, 0.1); color: var(--ink-soft); font-size: 12.5px; font-weight: 700; }
+.wt-act--text:last-child { margin-right: -4px; }
+.wt-act:hover { background: rgba(120, 86, 40, 0.12); color: var(--ink); }
+.wt-act:focus-visible { outline: 2px solid var(--ink-soft); }
+
+/* the tag: notched corners, a hole for the thread, its ornament stuck in the corner, words and a name, read without pressing */
+.wt-slip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; min-height: 88px; padding: 24px 16px 11px; background: var(--paper, #F6EAD3); color: var(--ink); text-align: center; rotate: var(--tilt, 0deg); clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%, 0 18px); box-shadow: inset 0 -3px 0 rgba(120, 86, 40, 0.12), inset 0 0 0 1px rgba(120, 86, 40, 0.16); transition: translate 0.18s ease; }
+.wt-slip::before { content: ""; position: absolute; left: 50%; top: 8px; width: 9px; height: 9px; translate: -50% 0; border-radius: 50%; background: #3A3020; opacity: 0.55; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55); }
+.wt-slip__charm { position: absolute; top: 5px; right: 9px; width: 24px; height: 24px; rotate: 14deg; pointer-events: none; user-select: none; }
+.wt-slip__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-family: var(--xv-hand, serif); font-size: 14.5px; line-height: 1.55; overflow-wrap: anywhere; text-wrap: pretty; }
+.wt-slip__by { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 700; color: var(--ink-soft); }
+.wt-slip__by::before { content: "— "; }
+.wt-orn.is-open .wt-slip { visibility: hidden; }
+.wt-orn--mine .wt-slip { min-height: 110px; padding: 28px 20px 13px; background: #FBF1DC; box-shadow: inset 0 0 0 2px #E2B865, inset 0 -3px 0 rgba(120, 86, 40, 0.12); }
+.wt-orn--mine .wt-slip__text { font-size: 16.5px; }
+.wt-orn--mine .wt-slip__charm { width: 30px; height: 30px; }
+
+/* ── writing one: a button at the foot of the screen, then a slip of paper ── */
+.wt-write { position: absolute; z-index: 7; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: 9px; height: 52px; padding: 0 22px 0 18px; border-radius: 6px 6px 12px 12px; background: var(--paper); color: var(--ink); font-family: var(--xv-serif, serif); font-size: 17px; font-weight: 800; letter-spacing: 0.04em; rotate: -1deg; box-shadow: inset 0 0 0 1px var(--paper-edge), 0 3px 0 rgba(120, 86, 40, 0.35), 0 14px 30px rgba(2, 8, 24, 0.55); transition: rotate 0.2s ease, translate 0.2s ease; animation: wt-bar 0.5s ease-out 0.25s backwards; }
+.wt-write b { padding: 2px 8px; border-radius: 999px; background: var(--thread); color: #FFF4E2; font-family: inherit; font-size: 13px; letter-spacing: 0; }
+.wt-write:hover { rotate: 0deg; translate: -50% -2px; }
+.wt-write:focus-visible { outline: 2px solid #FFE9B0; outline-offset: 3px; }
+/* (once your wish hangs, the same place offers to change it, a size smaller) */
+.wt-write--change { gap: 7px; height: 44px; padding: 0 18px 0 15px; font-size: 15px; }
+@keyframes wt-bar { from { opacity: 0; translate: -50% 14px; } }
+
+.wt-desk { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px 16px 8vh; overflow: hidden; background: radial-gradient(ellipse 70% 45% at 50% 18%, rgba(255, 214, 140, 0.2), transparent 70%), linear-gradient(#0A1430, #12234A 60%, #1A2F58); animation: wt-desk 0.3s ease-out; }
+@keyframes wt-desk { from { opacity: 0; } }
+.wt-desk .christmas-snow { z-index: 0; }
+/* the star it is wished on: warm, slowly breathing */
+.wt-desk__star { position: relative; z-index: 1; flex: none; width: 58px; height: 58px; }
+.wt-desk__star::before { content: ""; position: absolute; left: 50%; top: 50%; width: 280px; height: 280px; translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 226, 150, 0.5), rgba(255, 206, 110, 0.14) 50%, transparent); mix-blend-mode: screen; pointer-events: none; animation: wt-glow 3.6s ease-in-out infinite; }
+.wt-desk__star i { position: absolute; inset: 0; background: linear-gradient(#FFF6D6, #F5C866); clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); animation: wt-star 3.6s ease-in-out infinite; }
+@keyframes wt-star { 50% { scale: 0.9; rotate: 8deg; } }
+.wt-desk__title { position: relative; z-index: 1; margin: 0; font-family: var(--xv-serif, serif); font-size: clamp(22px, 3cqw, 30px); font-weight: 800; letter-spacing: 0.08em; color: #FFF1D2; text-align: center; text-shadow: 0 2px 10px rgba(4, 10, 30, 0.8); }
+.wt-desk.is-flying { animation: wt-desk-out 0.72s ease-in forwards; }
+.wt-desk.is-flying .wt-desk__title, .wt-desk.is-flying .wt-desk__star { opacity: 0; transition: opacity 0.3s; }
+@keyframes wt-desk-out { 70% { opacity: 1; } to { opacity: 0; } }
+.wt-paper { position: relative; z-index: 1; width: min(440px, 100%); padding: 34px 26px 18px; border-radius: 6px 6px 14px 14px; background: linear-gradient(transparent 0 33px, rgba(138, 100, 48, 0.14) 33px 34px) 0 32px / 100% 34px, var(--paper); color: var(--ink); rotate: -1.4deg; box-shadow: inset 0 0 0 1px var(--paper-edge), 0 3px 0 rgba(120, 86, 40, 0.3), 0 30px 60px rgba(2, 8, 24, 0.6); animation: wt-paper 0.32s cubic-bezier(0.3, 1.2, 0.5, 1); }
+@keyframes wt-paper { from { opacity: 0; transform: translateY(30px) rotate(4deg) scale(0.96); } }
+/* (a hole near the top, with the red thread it will hang by) */
+.wt-paper__hole { position: absolute; left: 50%; top: 12px; width: 11px; height: 11px; translate: -50% 0; border-radius: 50%; background: rgba(4, 10, 28, 0.55); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), 0 0 0 2px #EAD7B4; }
+.wt-paper__hole::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 2px; height: 46px; translate: -50% 0; border-radius: 2px; background: var(--thread); }
+.wt-paper textarea { display: block; width: 100%; min-height: calc(34px * 4); padding: 0 2px; border: 0; outline: 0; resize: none; background: none; color: var(--ink); font-family: var(--xv-hand, serif); font-size: 18px; line-height: 34px; overflow-wrap: anywhere; }
+.wt-paper textarea::placeholder { color: rgba(122, 85, 38, 0.5); }
+.wt-paper__sign { display: flex; align-items: baseline; justify-content: flex-end; gap: 12px; margin-top: 6px; min-height: 26px; }
+.wt-paper__name { max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--xv-hand, serif); font-size: 16px; font-weight: 700; color: var(--ink-soft); }
+.wt-paper__left { order: -1; margin-right: auto; font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(122, 85, 38, 0.6); }
+.wt-paper__foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.wt-paper__anon { display: flex; align-items: center; gap: 7px; margin-right: auto; font-size: 14px; color: var(--ink-soft); cursor: pointer; }
+.wt-paper__anon input { width: 16px; height: 16px; accent-color: #8A6430; }
+.wt-paper__cancel { height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; color: var(--ink-soft); }
+.wt-paper__cancel:hover { background: rgba(120, 86, 40, 0.1); color: var(--ink); }
+.wt .wt-paper .christmas-button { flex: none; margin: 0; min-width: 0; padding: 0 20px; }
+/* hung: it rolls up small and flies off to the top of the tree */
+.wt-paper.is-flying { animation: wt-fly 0.72s cubic-bezier(0.5, 0, 0.75, 0.2) forwards; pointer-events: none; }
+@keyframes wt-fly { 0% { transform: none; } 30% { transform: scale(0.42, 0.18) rotate(-8deg); opacity: 1; } 100% { transform: translateY(-75vh) scale(0.08) rotate(24deg); opacity: 0; } }
+/* the line at the foot of the screen, when there is only something to say */
+.wt-bar { position: absolute; z-index: 7; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); translate: -50% 0; margin: 0; border-radius: 10px; background: rgba(11, 19, 40, 0.94); box-shadow: inset 0 0 0 1px rgba(233, 194, 122, 0.36), 0 12px 30px rgba(2, 8, 24, 0.55); animation: wt-bar 0.5s ease-out 0.25s backwards; }
+.wt-bar--line { display: block; width: max-content; max-width: calc(100% - 24px); padding: 12px 20px; font-size: 14px; line-height: 1.55; text-align: center; color: rgba(255, 243, 214, 0.88); text-wrap: balance; }
+.wt-bar--line a, .wt-bar--line button { color: #FFE3A6; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ── the way back up ── */
+.wt .wt-up { left: auto; right: 18px; top: auto; bottom: 22px; animation: none; transition: opacity 0.3s ease, translate 0.3s ease; }
+.wt .wt-up[inert] { opacity: 0; translate: 0 8px; }
+/* The tree read in your own language, or as it was written: a small paper tag tied to the star's arm by the same red
+   thread as the wishes, so the switch is a thing of the tree (it was a dark pill: far from the tree at first, and
+   never of it). It goes up with the star; its rail lies over the tree and takes no presses itself. Once it is out
+   of sight the same switch waits, a round of the same paper, above the way back up. Switched on, the paper is gold. */
+.wt-rail { position: absolute; z-index: 5; inset: 0; pointer-events: none; }
+.wt-say { --drop: calc(var(--w) * 0.06); position: relative; display: block; width: max-content; margin: calc(var(--w) * 0.145) 0 0 calc(50% + var(--w) * 0.058 - 9.5px); padding: var(--drop) 0 0; pointer-events: auto; cursor: pointer; filter: drop-shadow(0 4px 6px rgba(2, 8, 24, 0.45)); -webkit-tap-highlight-color: transparent; }
+.wt-say::before { content: ""; position: absolute; left: 8.75px; top: 0; width: 1.5px; height: calc(var(--drop) + 9px); border-radius: 1px; background: linear-gradient(rgba(184, 50, 47, 0), var(--thread) 35%); }
+.wt-say__tag { position: relative; display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px 0 19px; background: var(--paper); color: var(--ink); font-family: var(--xv-hand, serif); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; clip-path: polygon(9px 0, 100% 0, 100% 100%, 9px 100%, 0 50%); box-shadow: inset 0 -2px 0 rgba(120, 86, 40, 0.16); transform-origin: 9.5px 50%; rotate: 5deg; animation: wt-say-sway 6.5s ease-in-out infinite; transition: background 0.2s; }
+.wt-say__tag::before { content: ""; position: absolute; left: 7px; top: 50%; width: 5px; height: 5px; translate: 0 -50%; border-radius: 50%; background: #3A3020; opacity: 0.55; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.6); }
+.wt-say__tag svg { flex: none; width: 12px; height: 12px; color: var(--ink-soft); }
+@keyframes wt-say-sway { 0%, 100% { rotate: 3deg; } 50% { rotate: 8deg; } }
+@media (hover: hover) { .wt-say:hover .wt-say__tag { animation-play-state: paused; } }
+.wt-say:focus-visible { outline: 2px solid #FFE9B0; outline-offset: 4px; }
+.wt-say-dock { position: absolute; z-index: 7; right: 22px; bottom: 74px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1px var(--paper-edge), 0 2px 0 rgba(120, 86, 40, 0.35), 0 8px 18px rgba(2, 8, 24, 0.5); transition: opacity 0.3s ease, translate 0.3s ease, background 0.2s; }
+.wt-say-dock[inert] { opacity: 0; translate: 0 8px; }
+.wt-say-dock:focus-visible { outline: 2px solid #FFE9B0; outline-offset: 3px; }
+.wt-say.is-on .wt-say__tag, .wt-say-dock.is-on { background: #F0CF86; }
+@media (prefers-reduced-motion: reduce) { .wt-say__tag { animation: none; } }
+/* (a tag whose words are a translation says so, quietly, in the corner across from its ornament) */
+.wt-slip__said { position: absolute; top: 12px; left: 14px; width: 12px; height: 12px; color: var(--ink-soft); opacity: 0.6; pointer-events: none; }
+.wt-note__tr { display: flex; gap: 7px; margin: 9px 0 0; font-family: var(--xv-hand, serif); font-size: 14px; line-height: 1.6; color: var(--ink-soft); overflow-wrap: anywhere; }
+.wt-note__tr svg { flex: none; width: 13px; height: 13px; margin-top: 5px; opacity: 0.75; }
+.wt .christmas-snow { z-index: 3; pointer-events: none; }
+
+@container (max-width: 700px) {
+  .wt-land { --w: 135cqw; }
+  .wt-land { --slip-w: min(150px, 40cqw); }
+  .wt-orn--mine { --slip-w: min(210px, 62cqw); }
+  .wt-row { margin-top: 18px; gap: clamp(16px, 7cqw, 34px); }
+  .wt-row:nth-child(even) { translate: 14px 0; }
+  .wt-slip { min-height: 80px; padding: 22px 12px 9px; }
+  .wt-slip__text { font-size: 13.5px; }
+  .wt-bar--line { padding: 12px 16px; }
+  .wt .wt-up { bottom: 90px; right: 12px; }
+  .wt-say-dock { bottom: 142px; right: 16px; }
+  .wt-say__tag { height: 22px; padding-right: 9px; font-size: 11px; }
+  .wt-say__tag svg { width: 11px; height: 11px; }
+  .wt-paper { padding: 32px 18px 14px; }
+  .wt-paper__foot { flex-wrap: wrap; }
+
+}
+@media (prefers-reduced-motion: reduce) { .wt-orn, .wt-orn--mine, .wt-orn--mine.is-fresh, .wt-orn--mine::after, .wt-glow, .wt-note, .wt-bar, .wt-write, .wt-paper, .wt-desk { animation: none; } .wt-desk__star i, .wt-desk__star::before { animation: none; } }
+/* (while the writing screen is open, the tree's way back steps aside: Cancel is the way out of it) */
+.xv-place--wishes:has(.wt-desk) > .xv-back { opacity: 0; pointer-events: none; }
+
+/* the writing screen's Mushie, with its star wand, sitting on the slip's top edge; and what hanging one brings */
+.wt-paper__mushie { position: absolute; z-index: 2; right: -38px; top: -80px; width: 96px; height: auto; rotate: 4deg; pointer-events: none; user-select: none; filter: drop-shadow(0 6px 10px rgba(2, 8, 24, 0.45)); animation: wt-mushie 3.2s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes wt-mushie { 50% { transform: translateY(-5px) rotate(-3deg); } }
+.wt-paper.is-flying .wt-paper__mushie { opacity: 0; transition: opacity 0.15s; }
+.wt-desk__gift { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; margin: -8px 0 0; padding: 4px 12px; border-radius: 999px; background: rgba(255, 226, 160, 0.14); color: #FFE3A6; font-size: 14px; font-weight: 700; }
+.wt-desk.is-flying .wt-desk__gift { opacity: 0; transition: opacity 0.3s; }
+@container (max-width: 700px) { .wt-paper__mushie { right: -10px; top: -64px; width: 70px; } }
+@media (prefers-reduced-motion: reduce) { .wt-paper__mushie { animation: none; } }

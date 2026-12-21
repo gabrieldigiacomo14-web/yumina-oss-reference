@@ -297,6 +297,13 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
     [api.entries, api.worldbooks, aiFrames, isUser, isSystem, speakerSource],
   );
   const portraitViewer = usePortraitViewer();
+  // The player's own face beside 「你」: only the picture of this chat's persona, and only when the player switched
+  // "show in chat" on for it (the host resolves that into `user.chatFace`; never the account picture). Left out
+  // where the line may not be theirs (a story room draws each player's face itself; a read-only view is someone
+  // else's chat) and where the card draws its own messages, whose look is the creator's.
+  const ownFace = isUser && !RendererComp && !api.storyRoom && !api.__readOnly ? (api.user?.chatFace || null) : null;
+  const [ownFaceFailed, setOwnFaceFailed] = useState<string | null>(null);
+  const showOwnFace = !!ownFace && ownFaceFailed !== ownFace;
 
   // Auto-resize edit textarea
   useLayoutEffect(() => {
@@ -457,12 +464,23 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
           showRoleLabel && !holdingSpeakerTag && (
             <p
               className={cn(
-                "play-message-role mb-1 flex items-center text-xs font-medium",
+                "play-message-role flex items-center text-xs font-medium",
+                showOwnFace ? "mb-1.5" : "mb-1",
                 isUser ? "text-emerald-300/60" : "text-primary/70",
               )}
             >
               {isUser ? userLabel : t("narrator")}
               {speakingBars}
+              {showOwnFace && (
+                <img
+                  src={ownFace!}
+                  alt=""
+                  draggable={false}
+                  data-own-face=""
+                  onError={() => setOwnFaceFailed(ownFace)}
+                  className="ml-2 h-8 w-8 shrink-0 rounded-full border border-border object-cover"
+                />
+              )}
             </p>
           )
         )}

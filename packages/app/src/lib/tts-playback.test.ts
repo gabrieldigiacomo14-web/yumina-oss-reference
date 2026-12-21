@@ -10,6 +10,7 @@ function harness() {
   let finish: ((result: Result) => void) | undefined;
   let state: unknown = null;
   const played: Array<{ key: string; url: string; opts: unknown }> = [];
+  const preloaded: string[] = [];
   const store = { getState: () => ({
     get voicePlayback() { return state; },
     setVoicePlayback(value: unknown) { state = value; },
@@ -22,7 +23,7 @@ function harness() {
   const deps: Record<string, unknown> = {
     sonner: { toast: { error() {}, info() {} } },
     "@/lib/i18n": { default: { language: "en", t: (_key: string, fallback: string) => fallback } },
-    "@/stores/audio": { useAudioStore: store },
+    "@/stores/audio": { useAudioStore: store, preloadVoiceClip: (url: string) => { preloaded.push(url); } },
     "@/stores/user-profile": { useUserProfileStore: { getState: () => ({ profile: { preferences: { ttsEnabled: true } } }) } },
     "@/stores/chat": { useChatStore: { getState: () => ({ messages: [] }) } },
     "@/lib/tts-stop-signal": { registerTtsHalt() {}, consumeTtsUserStop: () => false },
@@ -31,7 +32,7 @@ function harness() {
   const module = { exports: {} as typeof import("./tts-playback") };
   const source = readFileSync(new URL("./tts-playback.ts", import.meta.url), "utf8").replaceAll("import.meta.env.VITE_API_URL", '""');
   new Function("require", "module", "exports", transform(source, { transforms: ["typescript", "imports"] }).code)((id: string) => deps[id] ?? require(id), module, module.exports);
-  return { ...module.exports, played, finish(result: Result) { finish?.(result); }, state: () => state };
+  return { ...module.exports, played, preloaded, finish(result: Result) { finish?.(result); }, state: () => state };
 }
 async function flush() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
 
@@ -118,28 +119,106 @@ test("a cancelled response body cannot clear the replacement line's loading stat
   } finally { h.stopSpeaking(); globalThis.fetch = original; }
 });
 
-test("prefetch synthesizes a card line without playing it, then speak of the same line plays", async () => {
+test("prefetch synthesizes a card line without playing it; speaking the same line then plays its clip without asking again", async () => {
   const original = globalThis.fetch;
   const bodies: Array<Record<string, unknown>> = [];
   globalThis.fetch = async (_url: unknown, init?: RequestInit) => {
     bodies.push(JSON.parse(String(init?.body ?? "{}")));
-    return new Response(JSON.stringify({ url: "/clip.mp3", cached: bodies.length > 1 }));
+    return new Response(JSON.stringify({ url: `/clip${bodies.length}.mp3`, cached: false }));
   };
   const h = harness();
+  const voice = "b450b19370434173b121446057622e9b";
   try {
-    assert.deepEqual(await h.prefetchSpeech("session", { text: " 次の文。 ", voice: "b450b19370434173b121446057622e9b" }), { ok: true });
+    assert.deepEqual(await h.prefetchSpeech("session", { text: " 次の文。 ", voice }), { ok: true });
     assert.equal(h.played.length, 0);
     assert.equal(h.state(), null);
     assert.equal(bodies[0]!.text, "次の文。");
-    assert.equal(bodies[0]!.voice, "b450b19370434173b121446057622e9b");
+    assert.equal(bodies[0]!.voice, voice);
     assert.equal(bodies[0]!.casting, undefined);
-    const receipt = h.speakMessage("session", { text: "次の文。", voice: "b450b19370434173b121446057622e9b", waitForEnd: true });
+    assert.deepEqual(h.preloaded, ["/clip1.mp3"]);
+    const receipt = h.speakMessage("session", { text: "次の文。", voice, waitForEnd: true });
     await flush();
+    assert.equal(bodies.length, 1, "the line made ahead is not asked for a second time");
     assert.equal(h.played.length, 1);
-    assert.equal(bodies[1]!.text, bodies[0]!.text);
+    assert.equal(h.played[0]!.url, "/clip1.mp3");
     h.finish({ ok: true });
     assert.deepEqual(await receipt, { ok: true });
+    // Another line, the same line in another voice, and the same line in another session were not made ahead.
+    const others: Array<{ session: string; text: string; voice: string }> = [
+      { session: "session", text: "別の文。", voice },
+      { session: "session", text: "次の文。", voice: "802e3bc2b27e49c2995d23ef70e6ac89" },
+      { session: "other", text: "次の文。", voice },
+    ];
+    for (const other of others) {
+      const asked: number = bodies.length;
+      const again = h.speakMessage(other.session, { text: other.text, voice: other.voice, waitForEnd: true });
+      await flush();
+      assert.equal(bodies.length, asked + 1);
+      h.finish({ ok: true });
+      assert.deepEqual(await again, { ok: true });
+    }
     assert.deepEqual(await h.prefetchSpeech("session", { text: "   " }), { ok: false, reason: "empty" });
+  } finally { h.stopSpeaking(); globalThis.fetch = original; }
+});
+
+test("a line spoken while its prefetch is still on the way waits for it instead of making the line twice", async () => {
+  const original = globalThis.fetch;
+  let release!: (res: Response) => void;
+  let calls = 0;
+  globalThis.fetch = () => { calls++; return new Promise<Response>((resolve) => { release = resolve; }); };
+  const h = harness();
+  const voice = "b450b19370434173b121446057622e9b";
+  try {
+    const ahead = h.prefetchSpeech("session", { text: "Second half.", voice });
+    const receipt = h.speakMessage("session", { text: "Second half.", voice, waitForEnd: true });
+    await flush();
+    assert.equal(calls, 1);
+    assert.equal(h.played.length, 0);
+    release(new Response(JSON.stringify({ url: "/half.mp3" })));
+    assert.deepEqual(await ahead, { ok: true });
+    await flush();
+    assert.equal(calls, 1);
+    assert.equal(h.played[0]!.url, "/half.mp3");
+    h.finish({ ok: true });
+    assert.deepEqual(await receipt, { ok: true });
+  } finally { h.stopSpeaking(); globalThis.fetch = original; }
+});
+
+test("a clip made ahead that will not play is made again the usual way", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => new Response(JSON.stringify({ url: `/take${++calls}.mp3` }));
+  const h = harness();
+  const voice = "b450b19370434173b121446057622e9b";
+  try {
+    assert.deepEqual(await h.prefetchSpeech("session", { text: "Gone.", voice }), { ok: true });
+    const receipt = h.speakMessage("session", { text: "Gone.", voice, waitForEnd: true });
+    await flush();
+    assert.equal(h.played[0]!.url, "/take1.mp3");
+    h.finish({ ok: false, reason: "playback-error" });
+    await flush();
+    assert.equal(calls, 2);
+    assert.equal(h.played[1]!.url, "/take2.mp3");
+    h.finish({ ok: true });
+    assert.deepEqual(await receipt, { ok: true });
+  } finally { h.stopSpeaking(); globalThis.fetch = original; }
+});
+
+test("a failed prefetch leaves nothing behind: the line is asked for when it is spoken", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => (++calls === 1 ? new Response("{}", { status: 429 }) : new Response(JSON.stringify({ url: "/late.mp3" })));
+  const h = harness();
+  const voice = "b450b19370434173b121446057622e9b";
+  try {
+    assert.deepEqual(await h.prefetchSpeech("session", { text: "Busy.", voice }), { ok: false, reason: "rate-limited" });
+    assert.deepEqual(h.preloaded, []);
+    const receipt = h.speakMessage("session", { text: "Busy.", voice, waitForEnd: true });
+    await flush();
+    assert.equal(calls, 2);
+    assert.equal(h.played[0]!.url, "/late.mp3");
+    h.finish({ ok: true });
+    assert.deepEqual(await receipt, { ok: true });
   } finally { h.stopSpeaking(); globalThis.fetch = original; }
 });
 

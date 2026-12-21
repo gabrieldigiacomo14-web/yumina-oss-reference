@@ -351,7 +351,7 @@ export async function runWorldAiReview(
     if (worldIds.length === 0) return toHuman(failedReview("The card was deleted."));
     if (worldIds.length > MAX_EDITIONS) return toHuman(failedReview(`${worldIds.length} editions at once.`, ["many_editions"]));
 
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const { editions, revisions } = await loadEditions(groupKey, worldIds);
       if (editions.length === 0) return toHuman(failedReview("The card was deleted."));
       const precedent = await loadPrecedent(groupKey, editions);
@@ -428,8 +428,9 @@ export async function runWorldAiReview(
         if (error instanceof SiblingArrivedError) return release();
         if (error instanceof StaleReviewError && attempt === 0) continue;
         // The group's rows were busy past the 2s lock wait (the author saving or
-        // submitting the other edition): wait a moment and look again.
-        if (isLockTimeout(error) && attempt === 0) {
+        // submitting the other edition): wait a moment and look again, twice
+        // (12/13: Alagaësia, passed by both models, went to a person after one).
+        if (isLockTimeout(error) && attempt < 2) {
           await new Promise((r) => setTimeout(r, LOCK_RETRY_MS));
           continue;
         }

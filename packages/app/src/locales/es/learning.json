@@ -258,7 +258,7 @@
     "ais": {
       "title": "IA",
       "goal": "Cada IA es una llamada más al modelo, en la tarjeta o en un escenario.",
-      "body": "La tarjeta y cada escenario terminan en un bloque 「IA」: una fila por IA, con su nombre y su tipo. La tarjeta empieza con una, llamada IA, por turnos: responde cada vez que el jugador habla. Cada IA que añades es una llamada más al modelo. Las de turnos corren en el turno del jugador; las de interfaz esperan a que un botón de la interfaz del jugador las llame; las de código corren solas cuando un valor cumple una condición o termina un escenario. Lo que una IA sabe depende de dónde vive: en la tarjeta usa los ajustes de la tarjeta; en un escenario, los de ese escenario. Al lado, 「Context」 es la conversación que se guarda ahí y qué IA la leen. El título de cada situación también dice quién habla allí; pulsa esos nombres para ver todas las IA de la carta, incluidas las que la plataforma ejecuta en segundo plano.",
+      "body": "Las IA de la tarjeta están en una columna a su derecha, una línea cada una: quién es, cuándo corre y con qué modelo. Haz clic en una para elegirla: se abre y muestra qué recibe, qué sabe y qué hace, el tablero ilumina lo que sabe y lo que cambia, y sus ajustes se abren desde el bloque. En una tarjeta con una sola IA, ya está abierta. Las IA propias de un escenario están en la misma columna, bajo el nombre del escenario. La tarjeta empieza con una, llamada IA, por turnos: responde cada vez que el jugador habla. Cada IA que añades es una llamada más al modelo. Las de turnos corren en el turno del jugador; las de interfaz esperan a que un botón de la interfaz del jugador las llame; las de código corren solas cuando un valor cumple una condición o termina un escenario. Lo que una IA sabe depende de dónde vive: en la tarjeta usa los ajustes de la tarjeta; en un escenario, los de ese escenario. Al lado, 「Context」 es la conversación que se guarda ahí y qué IA la leen. El título de cada situación también dice quién habla allí; pulsa esos nombres para ver todas las IA de la carta, incluidas las que la plataforma ejecuta en segundo plano.",
       "bodyMobile": "En el móvil, Studio abre el lienzo. Toca el bloque de IA para añadir o editar una IA; Atrás vuelve al lienzo.",
       "beats": {
         "add": {
@@ -267,7 +267,7 @@
           "after": {
             "ai": {
               "title": "Una IA",
-              "body": "Haz clic: aparece una fila nueva en el bloque 「IA」 del escenario en el que estás (o de la tarjeta), abierta para configurarla; primero el tipo. Para saltártelo, haz clic en un espacio vacío y se cierra el menú."
+              "body": "Haz clic: aparece una IA nueva entre las de la tarjeta (o bajo el nombre del escenario en el que estás), abierta para configurarla; primero el tipo. Para saltártelo, haz clic en un espacio vacío y se cierra el menú."
             }
           }
         }

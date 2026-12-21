@@ -6,11 +6,10 @@ import { getCheckInWindow, type CheckInWindow } from "./check-ins.js";
 import { ensureWallet, type CreditWallet } from "./credit-service.js";
 import { resolveEffectivePlanWithEventEntitlements } from "./event-plan-entitlements.js";
 import { attachBonus, bonusCompatibilityEnabled } from "./free-credit-policy.js";
-import { PLANS_V2 } from "./plan-config-v2.js";
 import type { PlanId } from "./plan-config.js";
 import { posthog } from "./posthog.js";
 import {
-  countsAgainstCap, isLockedFor, isOnBoard, questBonusUsedThisCycle, questProgress, questRewardCapped, walletUsesQuests,
+  countsAgainstCap, isLockedFor, isOnBoard, questProgress, questReward, walletUsesQuests,
   type QuestDef, type QuestProgress,
 } from "./quests.js";
 import { insertHashedTransaction } from "./transaction-hash.js";
@@ -58,7 +57,6 @@ export type QuestClaimOutcome =
   | { kind: "locked" }
   | { kind: "unverified"; quest: QuestProgress }
   | { kind: "incomplete"; quest: QuestProgress }
-  | { kind: "cap_reached"; cap: number; used: number }
   | { kind: "already" };
 
 /** Everything that can refuse a claim before any reading of progress. Null means "go ahead". */
@@ -91,11 +89,10 @@ export async function claimQuest(
     if (!progress.verified) return { kind: "unverified", quest: progress };
     if (!progress.done) return { kind: "incomplete", quest: progress };
 
-    const used = countsAgainstCap(quest) ? await questBonusUsedThisCycle(ctx.userId, current.periodStart, tx) : 0;
-    const reward = questRewardCapped(ctx.effectivePlan, quest, used);
-    // Budget spent: refuse before writing anything. Letting a claim through to a
-    // zero payout burns the quest, writes a "+0" ledger row and reads as a bug.
-    if (reward <= 0) return { kind: "cap_reached", cap: PLANS_V2[ctx.effectivePlan]?.questMonthlyCap ?? 0, used };
+    // No cycle cap (2026-12-19): each quest pays once per period, which bounds the board.
+    const reward = questReward(ctx.effectivePlan, quest);
+    // A zero payout (the dial turned to 0) would burn the quest on a "+0" ledger row.
+    if (reward <= 0) return { kind: "not_on_board" };
 
     const inserted = await tx.insert(questClaims).values({
       userId: ctx.userId,

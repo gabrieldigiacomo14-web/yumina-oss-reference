@@ -29,6 +29,10 @@ export const MAX_WORLD_UPDATE_CONTENT = 10_000;
 export const MAX_VERSION_NAME = 100;
 export const MAX_VERSION_NOTE = 500;
 export const MAX_GALLERY_IMAGES = 20;
+/** Trailer videos a card's preview gallery may carry (MP4, kept apart from the pictures). */
+export const MAX_GALLERY_VIDEOS = 1;
+/** The largest trailer video file a card's gallery accepts. */
+export const MAX_GALLERY_VIDEO_BYTES = 60 * 1024 * 1024;
 
 // ── Community ────────────────────────────────────────────
 export const MAX_THREAD_TITLE = 200;

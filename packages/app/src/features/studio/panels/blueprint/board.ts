@@ -141,6 +141,8 @@ export interface BlockChrome {
   contextRows?: number;
   /** 「这里的 AI」: how many AIs answer in this frame, the narrator counted. */
   aiRows?: number;
+  /** The AIs as a column of blocks beside the card's tile (ai-blocks-layout.ts): its whole height. */
+  aiColumnH?: number;
   /** Band headings the AI block draws above its rows (place-ais.ts aiBandHeads). */
   aiBands?: number;
   /** Scene block: previewed at desktop width, two columns wide. */
@@ -238,6 +240,7 @@ export function blockHeight(block: Block, chrome: BlockChrome): number {
     const editor = chrome.expandedIds?.has(block.id) ? Math.max(openRowEditorHeight(block.id), chrome.editorHeights?.get(block.id) ?? 0) : 0;
     return body + editor;
   }
+  if (block.kind === "ais" && chrome.aiColumnH !== undefined) return chrome.aiColumnH;
   if (block.kind === "ais") return BLOCK_BODY_PAD * 2 + Math.max(1, chrome.aiRows ?? 1) * AI_ROW_H + (chrome.aiBands ?? 0) * AI_BAND_H;
   if (chrome.collapsed) return h;
 

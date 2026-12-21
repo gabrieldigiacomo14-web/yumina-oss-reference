@@ -84,12 +84,14 @@ export const MAX_GENERATION_PROMPT_LENGTH = 5000;
 export const MAX_VIDEO_PROMPT_LENGTH = 2000;
 
 /** The model a creator gets without choosing one, and what the Studio assistant
- *  falls back to. Seedream Lite is the cheapest by a wide margin and holds up
- *  across ordinary illustration work, so it stays the default; the sizes it
- *  cannot render are shown in the picker as unavailable rather than hidden, so
- *  a creator who wants a 512px icon is told which way to go instead of never
- *  learning the option exists. */
-export const SMART_IMAGE_MODEL = "bytedance-seed/seedream-5-0-lite";
+ *  falls back to. Seedream 5.5 since 2026-12-13: in the 12/12 model audit it drew
+ *  clearly better than Seedream 5.0 Lite (the default before) at the same $0.035
+ *  a 2K picture, and it was already the edit default. A model the creator picked
+ *  stays theirs; nothing stores the default, so everyone who never picked one moves
+ *  with this line. The sizes it cannot render are shown in the picker as unavailable
+ *  rather than hidden, so a creator who wants a 512px icon is told which way to go
+ *  instead of never learning the option exists. */
+export const SMART_IMAGE_MODEL = "bytedance-seed/seedream-5-5";
 
 /** The model a picture edited from a reference (立绘差分: her outfit, face, what she holds, where she
  *  stands) opens on, where the creator has not picked one. In a four-step chained edit of our own portraits
@@ -139,13 +141,13 @@ export const SMART_IMAGE_MODELS = [
   { id: "bytedance-seed/seedream-5-0-flash", key: "seedreamFlash", family: "seedream", name: "Seedream 5.0 Flash", estimatedCostUsd: 0.018, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
     resolutions: ["1K", "2K"],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "9:21", "2:1", "1:2"] },
-  { id: SMART_IMAGE_MODEL, key: "seedreamLite", family: "seedream", name: "Seedream 5.0 Lite", estimatedCostUsd: 0.035, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
+  { id: "bytedance-seed/seedream-5-0-lite", key: "seedreamLite", family: "seedream", name: "Seedream 5.0 Lite", estimatedCostUsd: 0.035, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
     resolutions: ["2K", "4K"],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "9:21", "2:1", "1:2"] },
-  // 5.5 (2026-10-28) goes to OpenRouter first ($0.035 at 2K plus $0.008 an input picture, 2026-11-20), with
-  // Comfy Router as the fallback ($0.05-0.06 there). It draws a real alpha channel when the prompt asks for a
-  // transparent background (PNG out).
-  { id: "bytedance-seed/seedream-5-5", key: "seedream55", family: "seedream", name: "Seedream 5.5", estimatedCostUsd: 0.05, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
+  // 5.5 (2026-10-28) goes to OpenRouter first ($0.035 at 2K, $0.02 at 1K, plus $0.008 an input picture: its
+  // /api/v1/images endpoint pricing, rechecked 2026-12-13), with Comfy Router as the fallback ($0.05-0.06 there).
+  // It draws a real alpha channel when the prompt asks for a transparent background (PNG out).
+  { id: "bytedance-seed/seedream-5-5", key: "seedream55", family: "seedream", name: "Seedream 5.5", estimatedCostUsd: 0.035, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
     resolutions: ["1K", "2K"],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "9:21", "2:1", "1:2"] },
   { id: "bytedance-seed/seedream-5-0-pro", key: "seedreamPro", family: "seedream", name: "Seedream 5.0 Pro", estimatedCostUsd: 0.093, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
@@ -178,16 +180,18 @@ export const SMART_IMAGE_MODELS = [
   { id: "openai/gpt-image-2", key: "gptImage2", family: "gptImage", name: "GPT Image 2", estimatedCostUsd: 0.45, resolution: undefined, quality: "high", supportsSeed: false, supportsReference: true,
     resolutions: [],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"] },
-  // ── FLUX (Black Forest Labs). FLUX 3 at 4K is $0.61 an image, so it stops at 2K. ──
+  // ── FLUX (Black Forest Labs). FLUX 3.1 (2026-12-03) replaced FLUX 3 on 2026-12-13: OpenRouter's
+  //    black-forest-labs/flux-3-1-image, $0.03 a 2K picture at quality "high" ($0.015 at 1K) where FLUX 3 was
+  //    $0.10. It stops at 2K like FLUX 3 did ($0.14 at 4K). ──
+  { id: "black-forest-labs/flux-3-1-image", key: "flux31", family: "flux", name: "FLUX 3.1", estimatedCostUsd: 0.03, resolution: "2K", quality: "high", supportsSeed: false, supportsReference: true,
+    resolutions: ["1K", "2K"],
+    aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "9:21", "2:1", "1:2"] },
   { id: "black-forest-labs/flux.2-pro", key: "flux2Pro", family: "flux", name: "FLUX.2 Pro", estimatedCostUsd: 0.045, resolution: undefined, quality: undefined, supportsSeed: true, supportsReference: true,
     resolutions: [],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"] },
   { id: "black-forest-labs/flux.2-max", key: "flux2Max", family: "flux", name: "FLUX.2 Max", estimatedCostUsd: 0.1, resolution: undefined, quality: undefined, supportsSeed: true, supportsReference: true,
     resolutions: [],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"] },
-  { id: "black-forest-labs/flux-3-image", key: "flux3", family: "flux", name: "FLUX 3", estimatedCostUsd: 0.1, resolution: "2K", quality: undefined, supportsSeed: false, supportsReference: true,
-    resolutions: ["1K", "2K"],
-    aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "9:21", "2:1", "1:2"] },
   // ── Qwen Image (Alibaba) ──
   { id: "qwen/qwen-image-3", key: "qwenImage3", family: "qwenImage", name: "Qwen Image 3", estimatedCostUsd: 0.03, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
     resolutions: ["1K", "2K"],
@@ -270,6 +274,7 @@ export const SMART_IMAGE_MODEL_IDS = SMART_IMAGE_MODELS.map(model => model.id) a
  *  outside AI may still name them, and each is read as its replacement. */
 export const SMART_IMAGE_MODEL_ALIASES: Readonly<Record<string, SmartImageModelId>> = {
   "ideogram/ideogram-4-5": "ideogram/ideogram-4-6",
+  "black-forest-labs/flux-3-image": "black-forest-labs/flux-3-1-image",
   "openai/gpt-image-2.5-flare": "openai/gpt-image-2.6-flare",
   "openai/gpt-image-2.5-sunburst": "openai/gpt-image-2.6-sunburst",
 };
@@ -278,7 +283,7 @@ export const SMART_IMAGE_MODEL_ALIASES: Readonly<Record<string, SmartImageModelI
  *  that still names one is drawn with `replacedBy` (priced as that model). Prod numbers are all-time runs to
  *  2026-11-27, cancelled runs left out. */
 export const RETIRED_SMART_IMAGE_MODELS: Readonly<Partial<Record<SmartImageModelId, { why: string; replacedBy: SmartImageModelId }>>> = {
-  "black-forest-labs/flux.2-pro": { why: "2026-11-27: 35 of 43 runs refused by Black Forest Labs' content filter (81%)", replacedBy: "black-forest-labs/flux-3-image" },
+  "black-forest-labs/flux.2-pro": { why: "2026-11-27: 35 of 43 runs refused by Black Forest Labs' content filter (81%)", replacedBy: "black-forest-labs/flux-3-1-image" },
   "microsoft/mai-image-2.6": { why: "2026-11-27: 22 of 26 runs refused by Azure's content filter (85%)", replacedBy: "tencent/hy-image-v3.5-preview" },
   "xai/grok-imagine-image": { why: "2026-11-27: 20 of 27 runs refused by the content filter (74%); Grok Imagine 2.0 stays", replacedBy: "x-ai/grok-imagine-image-2.0" },
   "wan/wan2.5-t2i-preview": { why: "2026-11-27: 11 of 16 runs failed (69%), mostly the content filter; 7 runs in 30 days", replacedBy: "tencent/hy-image-v3.5-preview" },

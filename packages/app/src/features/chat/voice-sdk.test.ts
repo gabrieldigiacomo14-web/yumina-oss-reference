@@ -257,7 +257,7 @@ test("assembled SDK keeps transcription/TTS independent and awaits only confirme
   const calls: { method: string; args: unknown[]; callId?: string }[] = [];
   let actionResponse: unknown = { error: "Action failed" };
   const modules: Record<string, unknown> = {
-    "./protocol": { wrapMessage: (message: unknown) => message, postToParentWindow: (message: { method: string; args: unknown[]; callId: string }) => { calls.push(message); if (["executeActionAndWait", "ai.context", "realtimeVoice.prepare", "realtimeVoice.start", 'realtimeVoice.getConfig', 'realtimeVoice.finish'].includes(message.method)) module.exports.resolveApiCall(message.callId, actionResponse); } },
+    "./protocol": { wrapMessage: (message: unknown) => message, setBeforeParentPost: () => {}, postToParentWindow: (message: { method: string; args: unknown[]; callId: string }) => { calls.push(message); if (["executeActionAndWait", "ai.context", "realtimeVoice.prepare", "realtimeVoice.start", 'realtimeVoice.getConfig', 'realtimeVoice.finish'].includes(message.method)) module.exports.resolveApiCall(message.callId, actionResponse); } },
     "./voice-api": { createVoiceAPI, VOICE_EVENT },
     "./chat/markdown": { renderMarkdown: (text: string) => text },
     "./chat/compose-assist": composeAssist,

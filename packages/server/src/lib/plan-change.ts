@@ -292,6 +292,7 @@ export type PlanChangeErrorCode =
   | "same_plan"
   | "no_subscription"
   | "wallet_stale"
+  | "cancel_pending"
   | EligibilityFailure;
 
 export interface PlanChangeError {
@@ -343,12 +344,18 @@ const ERROR_MESSAGES: Record<PlanChangeErrorCode, string> = {
   same_plan: "You are already on this plan.",
   no_subscription: "No active card subscription was found.",
   wallet_stale: "Your last renewal is still settling. Try again in a moment.",
+  cancel_pending: "Your plan is set to end at the end of this period, so there is nothing to switch to. Resume your plan first, or subscribe again after it ends.",
   not_active: "Your subscription has an unpaid invoice. Update your payment method first.",
   send_invoice: "This subscription is billed manually and cannot be changed here.",
   no_item: "The subscription has no price to change.",
   plan_drift: "Your subscription does not match your plan. Contact support.",
   comp: "Sponsored memberships are managed by the team.",
 };
+
+/** The subscription is set to end (our cancel or a portal cancel). */
+export function cancelPendingOn(sub: Pick<Stripe.Subscription, "cancel_at" | "cancel_at_period_end">): boolean {
+  return !!(sub.cancel_at || sub.cancel_at_period_end);
+}
 
 function fail(code: PlanChangeErrorCode, httpStatus: 400 | 409 = 409): PlanChangeError {
   return { status: "error", code, httpStatus, message: ERROR_MESSAGES[code] };
@@ -396,6 +403,9 @@ export async function previewPlanChange(deps: PlanChangeDeps, userId: string, ta
   if (!eligibility.ok) return fail(eligibility.reason);
   const { item } = eligibility;
 
+  // A plan set to end never reaches its next period: a downgrade scheduled for
+  // it would never start (2026-12-13, a player read it as a plan they had bought).
+  if (direction === "downgrade" && cancelPendingOn(sub)) return fail("cancel_pending");
   if (direction === "downgrade") {
     return {
       status: "ok",
@@ -427,7 +437,7 @@ export async function previewPlanChange(deps: PlanChangeDeps, userId: string, ta
     amountDueCents: preview.amount_due,
     currency: preview.currency,
     renewsAt: fullLine ? new Date(fullLine.period.end * 1000).toISOString() : null,
-    cancelPending: !!(sub.cancel_at || sub.cancel_at_period_end),
+    cancelPending: cancelPendingOn(sub),
     mushies: upgradeMushiePreview(wallet, cycle?.released ?? 0, targetPlan, now, cycle?.schedule),
   };
 }
@@ -485,6 +495,7 @@ export async function executePlanChange(deps: PlanChangeDeps, userId: string, ta
   }
 
   if (direction === "downgrade") {
+    if (cancelPendingOn(sub)) return fail("cancel_pending");
     await deps.stripe.subscriptions.update(sub.id, {
       items: [{ id: item.id, price: STRIPE_PLAN_TO_PRICE[targetPlan]! }],
       proration_behavior: "none",

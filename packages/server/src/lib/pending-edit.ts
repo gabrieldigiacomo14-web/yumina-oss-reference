@@ -1,10 +1,12 @@
 import { syncSearchDocNormalized } from "./normalize-search.js";
+import { stampCompiledLater } from "./card-code/stamp.js";
 import { readVersionState } from "./world-version-store.js";
 import { versionMetadata, worldVersionHash, type VersionMetadata } from "./world-version-content.js";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { captureAutomaticVersion, capturePublishVersion, findMaterialVersion, lockVersionWorld } from "./world-version-history.js";
 import { db } from "../db/index.js";
 import { viewerSeesWorkingCopy } from "./working-copy.js";
+import { estimateWorldTurnTokens } from "./world-turn-tokens.js";
 import {
   adminActions,
   user,
@@ -736,6 +738,8 @@ export async function writeStudioWorldSchema(args: {
   const proposedDescription = typeof schema.description === "string" ? schema.description : null;
   const descriptionSet = proposedDescription !== null && proposedDescription !== (live.description ?? "") ? { description: proposedDescription } : {};
   const updatedAt = nextWorldSaveTime(live.updatedAt);
+  // Discover's size filter reads these; a manual save (PATCH) keeps them the same way.
+  const sizes = { totalTokens: recomputeTokens(schema), turnTokens: estimateWorldTurnTokens(schema) };
 
   const written = { schema: forCaller, updatedAt, ...(rebased ? { rebased } : {}) };
   // Open editors pull the new copy once it is committed (this runs inside
@@ -755,7 +759,7 @@ export async function writeStudioWorldSchema(args: {
   });
 
   if (live.status !== "published") {
-    await tx.update(worlds).set({ schema, ...nameSet, ...descriptionSet, updatedAt }).where(eq(worlds.id, worldId));
+    await tx.update(worlds).set({ schema, ...nameSet, ...descriptionSet, ...sizes, updatedAt }).where(eq(worlds.id, worldId));
     announce(live.schema);
     return { held: false, reasons: [], ...written };
   }
@@ -797,7 +801,7 @@ export async function writeStudioWorldSchema(args: {
   await applyHoldPlan(plan, tx);
   if (!plan.upsert) {
     // No content difference remains; clear the hold and advance the save token.
-    await tx.update(worlds).set({ schema, ...nameSet, ...descriptionSet, updatedAt }).where(eq(worlds.id, worldId));
+    await tx.update(worlds).set({ schema, ...nameSet, ...descriptionSet, ...sizes, updatedAt }).where(eq(worlds.id, worldId));
   } else {
     // Renames are non-material, matching manual PATCH. Advance the save token
     // for EVERY held write too, so a stale tab cannot silently undo a restore.
@@ -818,7 +822,16 @@ export async function submitPendingEdit(args: {
   creatorId: string;
   /** Who pressed submit when it isn't the creator: an editor allowed to publish. */
   actorId?: string;
-}): Promise<{ ok: true; autoApproved: boolean } | { ok: false; error: string; code: string }> {
+  /**
+   * Leave the AI review to the caller. Submitting several languages of one
+   * card together queues the review once, after the last one, so the group is
+   * checked whole instead of the first language alone.
+   */
+  deferReview?: boolean;
+}): Promise<
+  | { ok: true; autoApproved: boolean; review?: EditReviewRequest }
+  | { ok: false; error: string; code: string }
+> {
   const { worldId, creatorId } = args;
   const actorId = args.actorId ?? creatorId;
 
@@ -954,24 +967,48 @@ export async function submitPendingEdit(args: {
       : { ok: false, code: "PUBLISH_SUPERSEDED", error: "Publication did not complete. Reload your draft and try again." };
   }
 
-  // The AI looks first; admins are pinged (same notification type the
-  // first-publish flow uses) only if it hands the change to a person.
+  const review: EditReviewRequest = {
+    groupKey,
+    worldId,
+    worldName: w.name,
+    thumbnailUrl: w.thumbnailUrl,
+    creatorId,
+    creatorName: creator?.name ?? "Someone",
+  };
+  if (args.deferReview) return { ok: true, autoApproved: false, review };
+  await queueEditReview(review);
+  return { ok: true, autoApproved: false };
+}
+
+/** What the review queue needs to know about a submitted edit. */
+export interface EditReviewRequest {
+  groupKey: string;
+  worldId: string;
+  worldName: string;
+  thumbnailUrl: string | null;
+  creatorId: string;
+  creatorName: string;
+}
+
+/**
+ * The AI looks first; admins are pinged (same notification type the
+ * first-publish flow uses) only if it hands the change to a person.
+ */
+export async function queueEditReview(review: EditReviewRequest): Promise<void> {
   // Dynamic import: world-ai-review-run imports this module (commit on approve).
   const { queueWorldAiReview } = await import("./world-ai-review-run.js");
-  queueWorldAiReview(groupKey, async () => {
+  queueWorldAiReview(review.groupKey, async () => {
     const admins = await db.select({ id: user.id }).from(user).where(eq(user.role, "admin"));
     if (admins.length === 0) return;
-    await notifyCoalescedByGroup(admins.map((a) => a.id), "new_review_pending", groupKey, {
-      worldId,
-      worldName: w.name,
-      thumbnailUrl: w.thumbnailUrl,
-      authorUserId: creatorId,
-      authorName: creator?.name ?? "Someone",
-      groupKey,
-    }, { actorUserId: creatorId });
+    await notifyCoalescedByGroup(admins.map((a) => a.id), "new_review_pending", review.groupKey, {
+      worldId: review.worldId,
+      worldName: review.worldName,
+      thumbnailUrl: review.thumbnailUrl,
+      authorUserId: review.creatorId,
+      authorName: review.creatorName,
+      groupKey: review.groupKey,
+    }, { actorUserId: review.creatorId });
   });
-
-  return { ok: true, autoApproved: false };
 }
 
 /** Pull a submitted edit back out of the queue (creator self-withdraw). */
@@ -1110,6 +1147,7 @@ export async function commitPendingEditsForGroup(
           ageRating: p.ageRating ?? "all",
           isNsfw: isAdult(p.ageRating),
           totalTokens: recomputeTokens(p.schema),
+          turnTokens: estimateWorldTurnTokens(p.schema),
           updatedAt: now,
         })
         .where(eq(worlds.id, p.worldId)).returning();
@@ -1165,6 +1203,10 @@ export async function commitPendingEditsForGroup(
 
   if (!committed) return { handled: false, count: 0 };
   const { pendings, liveById, postedUpdates, publishedForEmbedding } = committed;
+  // A held edit carries no compiled interface (saves no longer send one:
+  // lib/card-code/save.ts); compile what just went live now, not at the first
+  // player's read.
+  for (const live of publishedForEmbedding) stampCompiledLater(live);
 
   // Post-commit side effects.
   const afterCommit=async()=>{

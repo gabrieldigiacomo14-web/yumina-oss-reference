@@ -734,5 +734,10 @@
       "body": "Cerita ini ingin menyimpan {{name}} ke perangkatmu.",
       "confirm": "Simpan"
     }
+  },
+  "clock": {
+    "reading": "Sudah {{duration}}",
+    "hours": "{{count}} jam",
+    "hoursMinutes": "{{h}} jam {{m}} mnt"
   }
 }

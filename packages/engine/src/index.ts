@@ -234,6 +234,27 @@ export {
 } from "./bundles/composed-index.js";
 export type { ComposedLayout } from "./bundles/composed-index.js";
 export {
+  mergeBundleIntoWorld,
+  removeBundleFromWorld,
+  updateBundleInWorld,
+  remapBundleAssets,
+  remapSettings,
+  remapVariableIdsInCode,
+  compileEditorUiDoc,
+  stableStringify,
+  hashString,
+  projectBundleContent,
+  bundleFilesFor,
+  recomposeIndex,
+  asYuminaBundle,
+  planPackUpdate,
+  matchPackInWorld,
+  isPackClaimable,
+  claimPackInWorld,
+  closestPackVersion,
+} from "./bundles/world-bundles.js";
+export type { MergeBundleOptions, VariableConflictChoice, BundleUpdateEdit, BundleUpdateReport, PackInstallState, PackInstallPlan, PackClaimMatch } from "./bundles/world-bundles.js";
+export {
   APP_PACK_IDS,
   appPack,
   appPackSummaries,
@@ -301,6 +322,11 @@ export { preserveSetupScopedVariables } from "./state/setup-scope.js";
 export { expandVariableRefs, setOfVariable, variablesOfSet } from "./state/variable-sets.js";
 export { memoriesOf, CONVERSATION_MEMORY, MEMORY_DEFAULT_NAMES, threadMemoryId, notesMemoryId } from "./room/memories.js";
 export type { CardMemory, CardMemoryKind } from "./room/memories.js";
+export {
+  TRANSCRIPT_MEMORY, GAME_MEMORIES_KEY, MEMORY_LINES_KEPT, MEMORY_LINE_CHARS, MEMORY_WHO_CHARS, MEMORY_DATA_CHARS, MEMORY_READ_MAX, MEMORY_READ_DEFAULT, MEMORIES_WRITTEN_MAX,
+  writtenMemories, storedMemories, addMemoryLine, renderMemoryLine, memoriesForAi, addAiWords, memoriesCodeAddsTo,
+} from "./room/game-memory.js";
+export type { MemoryLine, StoredMemories, AddMemoryLineResult, MemoryForPrompt } from "./room/game-memory.js";
 export {
   PLAYERS_KEY,
   findSeat,
@@ -564,7 +590,7 @@ export { uiDocVariableRefs, pageVariableRefs, pageBehaviorRefs, remapUiVariable,
 export { contentChangedNodeIds, diffGraphs } from "./graph/graph-diff.js";
 export type { GraphDiff, GraphDiffContent } from "./graph/graph-diff.js";
 export type { VariableReadScan } from "./graph/variable-read-scan.js";
-export { extractAiCallsFromFiles, liveVoiceCalls } from "./graph/ai-call-scan.js";
+export { aiCallsByFunction, extractAiCallsFromFiles, liveVoiceCalls, nameOfFunction, nameOfPurpose, readableFunctionName } from "./graph/ai-call-scan.js";
 export {
   AUTHOR_SAMPLING_LIMITS, STATION_DEFAULT_TEMPERATURE, STATION_TEMPERATURE_LIMITS, STATION_MAX_TOKENS_LIMITS,
   clampAuthorSampling, clampToRange, resolveStorySampling,
@@ -807,11 +833,12 @@ export {
 export type { WorldLine, WorldSession, WorldEvent, WorldCall, WorldTurnInput, WorldTurnStep } from "./game/world-turn.js";
 
 // An AI a card calls by name: find it, write its prompt, check its answer, route its fields.
-export { findCalledAi, buildAiCallPrompt, extractJson, validateFields, routeFields, randomFields } from "./room/ai-call.js";
+export { findCalledAi, buildAiCallPrompt, fieldsInstruction, extractJson, validateFields, routeFields, randomFields, aiCallRetries, modelCannotServe } from "./room/ai-call.js";
+export { AI_CALL_MIN_TIMEOUT_SEC, AI_CALL_MAX_TIMEOUT_SEC } from "./world/schema.js";
 export type { AiCallAnswer } from "./room/ai-call.js";
 
 // Every AI in a work as one kind of thing: a function the card declares and code calls by name.
-export { STORY_AI, worldAis, startAiCall, continueAiCall, runAiCall } from "./game/ai-function.js";
+export { STORY_AI, worldAis, startAiCall, addToWorldMemory, continueAiCall, runAiCall } from "./game/ai-function.js";
 export { MEDIA_PRODUCTS, mediaProductOf, makeEventFor } from "./game/media-ai.js";
 export type { MediaProduct, MakeEvent, MadeEvent } from "./game/media-ai.js";
 export type { AiWhen, AiReturn, AiFunction, AiCallInput, AiModelCall, AiCallStep } from "./game/ai-function.js";
@@ -970,7 +997,7 @@ export type {
   SessionSummaryLanguage,
 } from "./memory/types.js";
 // An AI as a first-class item of the card: the shape, and the way there and back.
-export { WORLD_AIS_VERSION, storyAi, defaultAiRole, readAis, stationsToAis, aisToStations, migrateV21ToV22, aiRoundTripDiff } from "./world/ais.js";
+export { WORLD_AIS_VERSION, storyAi, defaultAiRole, readAis, stationsToAis, aisToStations, migrateV21ToV22, worldForStorage, aiRoundTripDiff } from "./world/ais.js";
 export { AI_ROLES, AI_PRODUCTS } from "./types/index.js";
 export type { WorldAi, WorldAiWhen, WorldAiKnows, WorldAiSource } from "./types/index.js";
 export { worldAiSchema, worldAiWhenSchema, worldAiSourceSchema, aiOutputFieldSchema, aiPromptPieceSchema } from "./world/schema.js";
@@ -1007,7 +1034,7 @@ export type {
 } from "./room/run-scopes.js";
 
 // Behind-the-scenes AIs: which ones a turn wakes, why, and what each is asked.
-export { MAX_WORKER_TOKENS, dueWorkers, workerCauseText, buildWorkerPrompt, workerPersona, workerLore } from "./room/workers.js";
+export { MAX_WORKER_TOKENS, dueWorkers, workerCauseText, buildWorkerPrompt, workerFieldsText, workerSeenValues, workerPersona, workerLore } from "./room/workers.js";
 export type { WorkerCause } from "./room/workers.js";
 // The Story Summary run: episodes, then the merge. A host supplies the model calls and its cache.
 export {
@@ -1043,3 +1070,18 @@ export type { QuietTurnInput, QuietTurnStep } from "./game/quiet-turn.js";
 
 // The run summary: what a finished scenario's memory is asked of the model.
 export { MAX_RUN_SUMMARY_TOKENS, buildRunSummaryPrompt, runSummaryTranscript } from "./room/run-summary.js";
+
+// The canvas's rows and the Map: who is on a card, what each AI is handed, knows and writes.
+// One working-out for the Studio's board, its Map, the Studio assistant and the MCP.
+export {
+  AI_BANDS, aiBandHeads, aiBandOf, aiBands, aisLivingIn, aiTypeOf, callsReading, codeCallRows, entryReadBy, gameAiRows, gameBookIds,
+  jobOf, livesSomewhere, namedByNote, placeAis, platformRows, returnsOf, storyAiIsCalled, stationName, voiceOf, workerReaders,
+} from "./card-map/place-ais.js";
+export type { AiBand, AiRowType, AiType, AiVoice, PlaceAiRow, PlaceAis } from "./card-map/place-ais.js";
+export {
+  AI_COLOURS, aiColours, cardMapOf, GAME_BOX, loreBoxId, MAX_TAGS, memBoxId, NEUTRAL_AI, orderAis, readsOf, tagsOf, usesBox, varBoxId, writesTo,
+} from "./card-map/card-map.js";
+export type { CardMapView, MapAi, MapBox, MapIcon, MapKind, MapKnow, MapOut, MapRow, Translate as CardMapTranslate } from "./card-map/card-map.js";
+export { CARD_MAP_ENGLISH, CARD_MAP_ENGLISH_GROUPS, CARD_MAP_ENGLISH_SINGLES } from "./card-map/english.js";
+export { cardMapEnglish, describeCardMap } from "./card-map/describe.js";
+export type { DescribeCardMapOptions } from "./card-map/describe.js";

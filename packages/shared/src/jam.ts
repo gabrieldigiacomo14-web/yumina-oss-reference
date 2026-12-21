@@ -317,7 +317,9 @@ export const YUMINA_JAM_2026: JamRules = {
   buildClosesAt: jamMidnight("2027-02-15").toISOString(),
   voteClosesAt: jamMidnight("2027-03-15").toISOString(),
   resultsAt: jamMidnight("2027-03-18").toISOString(),
-  maxEntriesPerCreator: 10,
+  // Twenty (owners, 2026-12-19; ten before): about 15 creators have published more than that, and a person still takes one
+  // place in the big three and one special award. Only ever raise it: people have entered up to the limit.
+  maxEntriesPerCreator: 20,
   // Level 1 arrives on a player's second play day (economy rulebook): 52% of active players have it, against 35% at
   // level 2. Level 0 is someone who came once. A fake voter then costs two play days, not five (owner, 2026-11-26:
   // level 2 is too hard).

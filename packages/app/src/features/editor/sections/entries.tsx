@@ -59,7 +59,7 @@ import { EntryPortraitField } from "../components/entry-portrait-field";
 import { EntryPortraitVideoField } from "../components/entry-portrait-video-field";
 import { liveCharacterPatch } from "../components/live-character-patch";
 import { VoiceField } from "../components/voice-field";
-import { EntryLiveCharacterField, IllustrationLoraField } from "@/edition/slots";
+import { ClubLockButton, EntryLiveCharacterField, IllustrationLoraField } from "@/edition/slots";
 import {
   estimateTokens,
   deriveSectionDefaults,
@@ -1720,6 +1720,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
               <div className="mb-8 flex max-w-3xl items-center justify-between gap-2 max-md:hidden">
                 <h2 className="text-xl font-bold text-foreground">{t("entries.editEntry")}</h2>
                 {!readOnly && <div className="flex shrink-0 items-center gap-1">
+                  <ClubLockButton worldId={useEditorStore.getState().serverWorldId} kind="entries" id={selected.id} className="mr-1" />
                   <button
                     onClick={() => duplicateAndSelect(selected.id, false)}
                     className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -2962,6 +2963,7 @@ function FolderCard({
             >
               <Pencil className="h-3 w-3" />
             </button>
+            <ClubLockButton worldId={useEditorStore.getState().serverWorldId} kind="folders" id={folder.id} className="h-5" />
             <TwoTapDeleteButton
               onConfirm={onDelete}
               className="p-0.5 text-muted-foreground/40 hover:text-destructive"

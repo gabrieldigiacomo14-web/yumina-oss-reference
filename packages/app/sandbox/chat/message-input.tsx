@@ -5,6 +5,7 @@ import { useState, useRef, useCallback, useEffect, useMemo, type ReactNode } fro
 import {
   Send,
   ImagePlus,
+  FolderOpen,
   Square,
   Plus,
   X,
@@ -58,7 +59,7 @@ import { ComposerPopover } from "./composer-popover";
 import { useComposerGuard } from "./composer-guard";
 import { MicButton, VoiceRecordingOverlay, useHoldToTalkKey, useVoiceInput } from "./voice-input";
 import { makeChatT } from "./i18n";
-import { restoreTurnNote, settleTurnNote, useNoteDraft } from "./player-note-draft";
+import { restoreTurnNote, setNoteKept, settleTurnNote, useNoteDraft, useNoteKept } from "./player-note-draft";
 import { useAutoGrow } from "./auto-grow";
 import { COMPOSER_TYPING_EVENT } from "./composer-events";
 import { useTurnImageSettings } from "./turn-images";
@@ -121,6 +122,9 @@ export function MessageInput() {
   const noteInputRef = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(noteInputRef, note);
   const noteText = note?.trim() ?? "";
+  // Kept: goes with every turn on its own, so it is not something to send by itself.
+  const noteKept = useNoteKept();
+  const newNote = noteKept ? "" : noteText;
   const noteAvailable = !!api.sessionId && !api.storyRoom;
   // Focus lands once the field has mounted: a frame is not always enough
   // when the note was just opened from the textbox itself.
@@ -152,6 +156,8 @@ export function MessageInput() {
   imagesRef.current = images;
   const [imageError, setImageError] = useState<string | null>(null);
   const [readingImages, setReadingImages] = useState(false);
+  // 发送图片 opens the device's own picker (photo library and camera on a phone); My Assets is the next row.
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const readingRef = useRef(false);
   const lastImagesRef = useRef<ChatImageInput[]>([]);
   const [modelImages, setModelImages] = useState<Record<string, boolean | undefined>>({});
@@ -299,7 +305,7 @@ export function MessageInput() {
 
   const handleSend = useCallback(() => {
     const trimmed = content.trim();
-    if (!trimmed && !images.length && !noteText) return;
+    if (!trimmed && !images.length && !newNote) return;
     // A story room: the line joins the round (or the players' talk); the
     // server sends rounds, so writing ahead while the AI answers is fine.
     if (api.storyRoom) {
@@ -328,7 +334,7 @@ export function MessageInput() {
     setContent("");
     // Height resets itself: the CSS auto-grow wrapper shrinks to one line once
     // `content` is empty (no manual style write, so no forced reflow).
-  }, [content, images, noteText, assist, readingImages, incompatibleImages, generationBlocked, sendMessage, continueLastMessage, api.storyRoom, roomMode]);
+  }, [content, images, noteText, newNote, assist, readingImages, incompatibleImages, generationBlocked, sendMessage, continueLastMessage, api.storyRoom, roomMode]);
 
   // ── 帮我写 ─────────────────────────────────────────────────────────
   // Streams into the box; nothing is sent. 重写 starts again from the same
@@ -397,7 +403,7 @@ export function MessageInput() {
   }, [voiceInput.mode, generationBlocked, sendMessage]);
   const voice = useVoiceInput(handleTranscript);
   useHoldToTalkKey(voiceInput.key, voiceReady && !isStreaming, voice);
-  const showMic = voiceReady && !content.trim() && !images.length && !noteText;
+  const showMic = voiceReady && !content.trim() && !images.length && !newNote;
 
   const handleChoiceClick = useCallback(
     (choice: string) => {
@@ -642,7 +648,8 @@ export function MessageInput() {
 
   // "+" items a player can pin beside the "+" button.
   const pinActions: PinAction[] = [
-    { id: "image", icon: ImagePlus, label: t("sendImage"), run: () => void pickImage(), disabled: readingImages },
+    { id: "image", icon: ImagePlus, label: t("sendImage"), run: () => fileInputRef.current?.click(), disabled: readingImages },
+    { id: "image-library", icon: FolderOpen, label: t("imageFromAssets"), run: () => void pickImage(), disabled: readingImages },
     ...(promptsAvailable ? [{ id: "prompts", icon: ScrollText, label: t("prompts"), run: openPromptsPanel, active: promptBound }] : []),
     ...(assistAllowed ? [{ id: "assist", icon: Sparkles, label: t("assist"), run: () => void runAssist(), disabled: isStreaming || !!assist?.writing, active: !!assist }] : []),
     ...(noteAvailable ? [{ id: "note", icon: MessageSquareDashed, label: t("note"), run: toggleNote, active: note !== null }] : []),
@@ -792,16 +799,19 @@ export function MessageInput() {
             </div>
           )}
 
-          {images.length > 0 && <div className="flex flex-wrap gap-2 px-4 pt-3">
+          <input ref={fileInputRef} type="file" accept="image/*" multiple hidden
+            onChange={e => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+          {(images.length > 0 || readingImages) && <div className="flex flex-wrap gap-2 px-4 pt-3">
             {images.map((image, index) => <div key={index} className="relative">
               <img src={`data:${image.mimeType};base64,${image.data}`} alt={image.name} className="h-16 w-16 rounded-lg border border-border object-cover" />
               <button type="button" aria-label={imageText("remove")} onClick={() => setImages(cur => cur.filter((_, i) => i !== index))}
                 className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-popover text-foreground shadow"><X className="h-3 w-3" /></button>
             </div>)}
+            {readingImages && <div role="status" aria-label={t("imageReading")} className="flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /></div>}
           </div>}
           {/* 给 AI 的话 */}
           {note !== null && (
-            <div data-player-note-field="" className="play-composer-note mx-3 mt-2.5 flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/[0.07] py-1.5 pl-3 pr-1.5">
+            <div data-player-note-field="" data-kept={noteKept ? "" : undefined} className={`play-composer-note mx-3 mt-2.5 flex items-start gap-2 rounded-xl border py-1.5 pl-3 pr-1.5 ${noteKept ? "border-primary/50 bg-primary/[0.12]" : "border-primary/25 bg-primary/[0.07]"}`}>
               <MessageSquareDashed className="mt-1 h-4 w-4 shrink-0 text-primary/80" aria-hidden="true" />
               {/* Grows with a longer direction, then scrolls; Shift+Enter breaks the line. */}
               <textarea
@@ -828,6 +838,16 @@ export function MessageInput() {
                 }}
                 className="min-w-0 flex-1 resize-none bg-transparent py-0.5 text-sm leading-5 text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
               />
+              <button
+                type="button"
+                onClick={() => setNoteKept(!noteKept)}
+                aria-pressed={noteKept}
+                aria-label={noteKept ? t("noteUnkeep") : t("noteKeep")}
+                title={noteKept ? t("noteUnkeep") : t("noteKeep")}
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-foreground ${noteKept ? "text-primary" : "text-muted-foreground/60"}`}
+              >
+                <Pin className={`h-3.5 w-3.5 ${noteKept ? "fill-current" : ""}`} />
+              </button>
               <button
                 type="button"
                 onClick={() => setNote(null)}
@@ -975,6 +995,7 @@ export function MessageInput() {
                     {/* Composer inputs first: attach an image (paste / drop
                         into the textbox still work too) and the prompts panel. */}
                     {menuRow("image")}
+                    {menuRow("image-library")}
                     {menuRow("prompts", (
                       <span className="flex min-w-0 flex-1 flex-col text-left">
                         <span>{t("prompts")}</span>
@@ -988,7 +1009,7 @@ export function MessageInput() {
                     {/* 给 AI 的话: a one-turn direction, not story text. A story
                         room's round is put together by the server, so not there. */}
                     {menuRow("note", undefined, noteShortcut)}
-                    {/* Reading: control color (this save) and text size (this card). */}
+                    {/* Reading: control color (this save), text size (this card) and the clock (this device). */}
                     {(showColorPicker || showTextSize) && (
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger
@@ -1051,6 +1072,22 @@ export function MessageInput() {
                                 </DropdownMenuItem>
                               ))}
                             </DropdownMenuGroup>
+                          )}
+                          {/* the local time over play: fullscreen on a phone hides the system clock */}
+                          {showTextSize && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                role="menuitemcheckbox"
+                                data-reading-option="clock"
+                                aria-checked={api.showClock}
+                                className="justify-between px-3 py-2"
+                                onSelect={() => api.setShowClock(!api.showClock)}
+                              >
+                                {t("showClock")}
+                                {api.showClock && <Check aria-hidden="true" />}
+                              </DropdownMenuItem>
+                            </>
                           )}
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -1295,7 +1332,7 @@ export function MessageInput() {
               ) : (
                 <button
                   onClick={handleSend}
-                  disabled={api.storyRoom ? !content.trim() || !!assist?.writing : (!content.trim() && !images.length && !noteText) || generationBlocked || readingImages || incompatibleImages || !!assist?.writing}
+                  disabled={api.storyRoom ? !content.trim() || !!assist?.writing : (!content.trim() && !images.length && !newNote) || generationBlocked || readingImages || incompatibleImages || !!assist?.writing}
                   className="play-composer-send flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:pointer-events-none disabled:opacity-20"
                   title={t("sendMessage")}
                   aria-label={t("sendMessage")}

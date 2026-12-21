@@ -16,6 +16,7 @@ import { computeActiveWorldbookIds } from "../lorebook/worldbook.js";
 import { loreFor } from "../lorebook/lore-for.js";
 import { expandVariableRefs } from "../state/variable-sets.js";
 import { liveSceneMessage, type LiveScene } from "./live-scene.js";
+import { renderMemoryLine, type MemoryForPrompt } from "./game-memory.js";
 
 export interface AiCallAnswer {
   /** The spoken words: the field routed to "say", or the whole answer. */
@@ -23,6 +24,9 @@ export interface AiCallAnswer {
   fields: Record<string, unknown>;
   /** True when every try failed and a fallback line stands in. */
   fallback: boolean;
+  /** True when the last try ran out of the time the card gave it (`onError.timeoutSec`). Only ever
+   *  set together with `fallback`. */
+  timedOut?: boolean;
   /** Set when the AI makes a picture, speech or video: what the host is to make from `text` (game/media-ai.ts). */
   make?: { product: "picture" | "speech" | "video"; text: string };
 }
@@ -48,6 +52,11 @@ function describeField(f: AiOutputField): string {
   return `  "${f.name}": ${kind}${f.hint ? ` — ${f.hint}` : ""}`;
 }
 
+/** The closing instruction for an AI whose answer has fields: one JSON object, exactly these. */
+export function fieldsInstruction(fields: AiOutputField[]): string {
+  return `Answer with ONLY one JSON object, no other text, with exactly these fields:\n{\n${fields.map(describeField).join(",\n")}\n}`;
+}
+
 export function buildAiCallPrompt(args: {
   world: WorldDefinition;
   state: GameState;
@@ -57,6 +66,8 @@ export function buildAiCallPrompt(args: {
   history: Array<{ role: string; content: string }>;
   thread: Array<{ in: string; out: string }>;
   scene?: LiveScene | null;
+  /** The last lines of the memories it names (`memoriesForAi`). Left out or empty: the prompt it always had. */
+  memories?: MemoryForPrompt[];
 }): ChatMessage[] {
   const { world, state, book, station } = args;
   const name = station.name?.trim() || book.name;
@@ -82,11 +93,12 @@ export function buildAiCallPrompt(args: {
     vars.length ? `Current values:\n${vars.join("\n")}` : "",
     args.scene ? liveSceneMessage(args.scene).content : "",
     historyText ? `The latest of the story:\n${historyText}` : "",
+    ...(args.memories ?? []).filter((m) => m.lines.length).map((m) => `${m.name}, the latest ${m.lines.length === 1 ? "line" : `${m.lines.length} lines`}, oldest first:\n${m.lines.map(renderMemoryLine).join("\n")}`),
     station.task?.trim() ? `Your job:\n${station.task.trim()}` : "",
     station.takes?.trim() ? `What the interface hands you when it calls: ${station.takes.trim()}` : "",
     pieces.length ? pieces.join("\n\n") : "",
     fields.length
-      ? `Answer with ONLY one JSON object, no other text, with exactly these fields:\n{\n${fields.map(describeField).join(",\n")}\n}`
+      ? fieldsInstruction(fields)
       : station.answer === "json"
       ? "Answer with ONLY one JSON object, in the shape your job describes, no other text."
       : "Answer with the words themselves only — no labels, no notes about the prompt.",
@@ -169,8 +181,14 @@ export function routeFields(
     } else if (f.to.kind === "variable") {
       if (may && !may(f.to.variableId)) { skipped.push(f.to.variableId); continue; }
       const op = f.to.op ?? "set";
-      if (op === "push" && Array.isArray(v)) for (const item of v) effects.push({ variableId: f.to.variableId, operation: "push", value: item as string });
-      else effects.push({ variableId: f.to.variableId, operation: op, value: v as number | string });
+      // Adding to a list adds something or nothing: an AI told 「没有就留空」 answers "",
+      // and that is not a row.
+      if (op === "push") {
+        for (const item of Array.isArray(v) ? v : [v]) {
+          if (item === null || (typeof item === "string" && !item.trim())) continue;
+          effects.push({ variableId: f.to.variableId, operation: op, value: item as string });
+        }
+      } else effects.push({ variableId: f.to.variableId, operation: op, value: v as number | string });
     }
   }
   return { effects, events, say, skipped };
@@ -192,3 +210,23 @@ export function randomFields(fields: AiOutputField[], line: string): Record<stri
   return out;
 }
 
+
+/** Tries after the first. A card that gives an AI less than five seconds is racing a clock: it is cut
+ *  off once and answered with its fallback, not asked again, unless the card says otherwise. */
+export function aiCallRetries(onError: { timeoutSec?: number; retries?: number } | undefined): number {
+  if (typeof onError?.retries === "number") return onError.retries;
+  return typeof onError?.timeoutSec === "number" && onError.timeoutSec < 5 ? 0 : 1;
+}
+
+const REFUSED = /prohibited[_\s-]?content|content[_\s-]?filter|safety|moderat(?:ion|ed)|inappropriate content|flagged|terms of service/i;
+const CANNOT_SERVE = /\berror \(404\)|no endpoints found|not a valid model id|no longer available|model[^.\n]{0,40}(?:not found|does not exist|is not available|unavailable)|no provider\/api key is available/i;
+
+/**
+ * Whether a model call failed because the MODEL cannot serve (retired, no endpoint, no key for it),
+ * as against the request being refused, too slow or badly answered. Only the first kind is worth a
+ * different model (`onError.fallbackModel`): a refusal would be refused again, and a timeout or a
+ * bad answer is what `retries` is for.
+ */
+export function modelCannotServe(message: string): boolean {
+  return !REFUSED.test(message) && CANNOT_SERVE.test(message);
+}

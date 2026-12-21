@@ -1,72 +1,8 @@
-import { COMPOSED_MARKER, USER_ROOT_PATH, type BundleSettingField, type YuminaBundle } from "@yumina/engine";
+import { COMPOSED_MARKER, USER_ROOT_PATH, type BundleSettingField } from "@yumina/engine";
 
-/** How a resource pack goes into a card (see mergeBundleIntoWorld). */
-export interface MergeBundleOptions {
-  /** Install into this situation: the pack's entries, folders and behaviours
-   *  that have no situation of their own belong to it. */
-  worldbookId?: string;
-  /** The pack's interface: composed beside the card's (default), replacing
-   *  the card's screen, or not taken at all. */
-  interface?: "compose" | "replace" | "skip";
-  /** Pack asset id → this card's copy, from the server's asset import. */
-  assetMap?: Record<string, string>;
-  /** A same-name variable already in the card, per pack variable id: use the
-   *  card's ("merge"), or add the pack's beside it under `name` ("keep").
-   *  Absent: the pack's is added as "name (1)". A "merge" with `targetId`
-   *  points the pack's variable at that one of the card's, whatever its name. */
-  variableConflicts?: Record<string, VariableConflictChoice>;
-  /** Updating an install in place: keep its id (and colour) so its frame,
-   *  layout and settings stay where they were. */
-  installId?: string;
-  colorKey?: string;
-}
-
-export type VariableConflictChoice = { mode: "merge"; targetId?: string } | { mode: "keep"; name?: string };
-
-const ASSET_REF_GLOBAL = /@asset:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
-const bareAssetId = (id: string) => id.replace(/^@asset:/, "");
-
-/** Every `@asset:<pack id>` the map knows, rewritten to this card's copy,
- *  anywhere in the pack (entries, variable defaults, interface files). */
-export function remapBundleAssets(bundle: YuminaBundle, map: Record<string, string> | undefined): YuminaBundle {
-  if (!map || Object.keys(map).length === 0) return bundle;
-  const lookup = new Map(Object.entries(map).map(([from, to]) => [bareAssetId(from).toLowerCase(), bareAssetId(to)]));
-  const text = JSON.stringify(bundle).replace(ASSET_REF_GLOBAL, (whole, id: string) => {
-    const to = lookup.get(id.toLowerCase());
-    return to ? `@asset:${to}` : whole;
-  });
-  return JSON.parse(text) as YuminaBundle;
-}
-
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** A pack's interface reads its variables by id. When the card keeps a
- *  variable under another id (merged into the card's own, or added beside a
- *  same-name one) the pack's own files are pointed at the id it now has:
- *  `variables.<id>`, and the id as a whole string literal. */
-export function remapVariableIdsInCode(code: string, map: ReadonlyMap<string, string>): string {
-  let out = code;
-  for (const [from, to] of map) {
-    if (from === to || from.length < 2) continue;
-    const id = escapeRe(from);
-    out = out
-      .replace(new RegExp(`(["'\`])${id}\\1`, "g"), (_m, q: string) => `${q}${to}${q}`)
-      .replace(new RegExp(`\\bvariables(\\?)?\\.${id}(?![\\w$])`, "g"), (_m, optional?: string) =>
-        /^[A-Za-z_$][\w$]*$/.test(to)
-          ? `variables${optional ? "?" : ""}.${to}`
-          : `variables${optional ? "?." : ""}[${JSON.stringify(to)}]`);
-  }
-  return out;
-}
-
-/** The pack's settings, pointed at the variables as installed in this card. */
-export function remapSettings(
-  settings: readonly BundleSettingField[] | undefined,
-  remapVar: (id: string) => string,
-): BundleSettingField[] | undefined {
-  if (!settings?.length) return undefined;
-  return settings.map((field) => ({ ...field, variableId: remapVar(field.variableId) }));
-}
+// The merge helpers live in the engine so the server runs the same code.
+export { remapBundleAssets, remapSettings, remapVariableIdsInCode } from "@yumina/engine";
+export type { MergeBundleOptions, VariableConflictChoice } from "@yumina/engine";
 
 // ── Settings values ─────────────────────────────────────────────────
 

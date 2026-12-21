@@ -369,3 +369,44 @@ test("CustomProvider drops every field Google names as unknown and resends once"
     mock.restore();
   }
 });
+
+test("CustomProvider reads Mistral's list-of-parts content (streamed and whole)", async () => {
+  const thinking = { type: "thinking", thinking: [{ type: "text", text: "Let me think." }] };
+  const stream = withMockedFetch([() => sseResponse([
+    { choices: [{ delta: { role: "assistant", content: [thinking] } }] },
+    { choices: [{ delta: { content: [{ type: "text", text: "Hello " }] } }] },
+    { choices: [{ delta: { content: "there." } }] },
+    { choices: [{ delta: {}, finish_reason: "stop" }] },
+  ])]);
+  try {
+    const chunks = await collect(new CustomProvider("key", "https://api.mistral.ai/v1").generateStream(PARAMS));
+    assert.equal(chunks.filter(c => c.type === "text").map(c => c.content).join(""), "Hello there.");
+    assert.equal(chunks.filter(c => c.type === "reasoning").map(c => c.content).join(""), "Let me think.");
+    assert.equal(chunks.at(-1)?.type, "done");
+  } finally {
+    stream.restore();
+  }
+
+  const whole = withMockedFetch([() => new Response(JSON.stringify({
+    choices: [{ message: { content: [thinking, { type: "text", text: "Whole reply." }] }, finish_reason: "stop" }],
+  }), { status: 200, headers: { "Content-Type": "application/json" } })]);
+  try {
+    const chunks = await collect(new CustomProvider("key", "https://api.mistral.ai/v1").generateStream({ ...PARAMS, stream: false }));
+    assert.equal(chunks.filter(c => c.type === "text").map(c => c.content).join(""), "Whole reply.");
+    assert.equal(chunks.filter(c => c.type === "reasoning").map(c => c.content).join(""), "Let me think.");
+  } finally {
+    whole.restore();
+  }
+});
+
+test("the key test button reads Mistral's list-of-parts reply", async () => {
+  const mock = withMockedFetch([() => new Response(JSON.stringify({
+    choices: [{ message: { content: [{ type: "thinking", thinking: [{ type: "text", text: "Hm." }] }, { type: "text", text: "Hi!" }] }, finish_reason: "stop" }],
+  }), { status: 200, headers: { "Content-Type": "application/json" } })]);
+  try {
+    const result = await new CustomProvider("key", "https://api.mistral.ai/v1").sendTestMessage("mistral-large-latest");
+    assert.deepEqual(result, { ok: true, status: 200, reply: "Hi!" });
+  } finally {
+    mock.restore();
+  }
+});

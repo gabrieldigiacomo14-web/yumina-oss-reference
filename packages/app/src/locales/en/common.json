@@ -119,7 +119,11 @@
       "saveWorldsToLibrary": "save worlds to your library",
       "sendMessages": "send messages",
       "viewSensitiveContent": "view Limitless content",
-      "writeReviews": "write reviews"
+      "writeReviews": "write reviews",
+      "openChristmasPresents": "open the Christmas presents",
+      "bakeAtHearth": "bake at The Golden Hearth",
+      "hangAWish": "hang a wish on the tree",
+      "spinChristmasWheel": "spin the Christmas wheel"
     },
     "signUpToContinue": "Sign up to continue",
     "signUpFree": "Sign up free",
@@ -866,6 +870,261 @@
       "sleepy": "Zzz… five more minutes…"
     }
   },
+  "christmas": {
+    "nav": "Christmas",
+    "santa": {
+      "hello": "Merry Christmas!",
+      "claim": "You still have today's spin.",
+      "signIn": "Sign in for today's spin!",
+      "skip": "Skip"
+    },
+    "home": {
+      "title": "Christmas Village",
+      "goEvent": "Visit"
+    },
+    "calendar": {
+      "title": "The Daily Wheel",
+      "signInButton": "Sign in",
+      "playFirst": "Play one turn in any story, then come back for today's spin.",
+      "got": "You got {{n}} mushies!",
+      "comeBack": "Come back tomorrow for the next spin.",
+      "lastDone": "That was the last spin. Merry Christmas!",
+      "over": "The Christmas wheel is done for this year.",
+      "today": "Today",
+      "missed": "Missed",
+      "canMakeUp": "Make up",
+      "makeUp": "Make up a missed spin"
+    },
+    "wheel": {
+      "spin": "Spin"
+    },
+    "failed": "The spin didn't go through. Try again in a moment.",
+    "page": {
+      "leave": "Leave the village",
+      "howTitle": "How it works",
+      "findStory": "Find a story to play",
+      "loadFailed": "Couldn't load the Christmas Village.",
+      "back": "Back to the village",
+      "ruleWheel": "Play one turn of any story to spin the wheel, once a day. Missed a day? You can make up one a day.",
+      "ruleHearth": "Playing gives you ingredients. Bake them into treats, {{n}} mushies each. Every treat feeds everyone's fire.",
+      "ruleFeast": "Every treat baked on the site is laid on this table. Come and see who baked what."
+    },
+    "hearth": {
+      "title": "The Golden Hearth",
+      "goTo": "Bake at The Golden Hearth",
+      "step1": "Play any story or game: you gather an ingredient at 1, 3, 5, 10 and 15 minutes of play each day. {{finds}} more hide on pages around the site each day.",
+      "step2": "Bake a treat from the recipes below. Each one pays {{n}} mushies.",
+      "step3": "Every treat feeds the shared fire. When it reaches a goal, everyone who baked gets a bonus, added by itself.",
+      "soon": "The hearth is lit on {{date}}. Come back then.",
+      "closed": "The hearth is out for this year. Thanks for baking.",
+      "closedGoals": "You can still collect reached goals until {{date}}.",
+      "signIn": "Sign in to gather ingredients and bake treats.",
+      "signInButton": "Sign in",
+      "pantry": "Your pantry",
+      "today": "{{n}}/{{cap}} today",
+      "todayFull": "All {{cap}} gathered today.",
+      "bake": "Bake",
+      "bakeLabel": "Bake {{treat}}",
+      "bakedNow": "Baked: {{treat}}. +{{n}} mushies.",
+      "bakedCount": "Baked: {{n}}",
+      "book": "Bake all {{all}} once: +{{n}} mushies",
+      "bookIntro": "Recipe book: bake each of the six treats once for +{{n}} mushies.",
+      "bookDone": "Recipe book done: +{{n}} mushies",
+      "fireTitle": "The shared fire",
+      "goalNeed": "+{{reward}} mushies for everyone who baked",
+      "missing": "You're missing an ingredient for that.",
+      "failed": "Couldn't bake that. Try again in a moment.",
+      "loadFailed": "Couldn't load The Golden Hearth.",
+      "treat": {
+        "cocoa": "Hot Cocoa",
+        "gingerbread": "Gingerbread Man",
+        "cookies": "Sugar Cookies",
+        "eggnog": "Eggnog",
+        "yule": "Yule Log",
+        "tart": "Cranberry Tart"
+      },
+      "ing": {
+        "flour": "Flour",
+        "sugar": "Sugar",
+        "butter": "Butter",
+        "egg": "Egg",
+        "milk": "Milk",
+        "cocoa": "Cocoa",
+        "ginger": "Ginger",
+        "cranberry": "Cranberry"
+      },
+      "ownTitle": "Your goals",
+      "ownGoal": "Bake {{n}} treats",
+      "ownReward": "+{{reward}} mushies",
+      "ownNote": "Your goals pay out the moment you bake the treat that reaches them.",
+      "nextMin": "Next one in {{n}} min of play.",
+      "bakeAll": "Bake everything",
+      "bakedAll": "Treats baked: {{count}} · +{{n}} mushies",
+      "allDone": "All done",
+      "bakeOne": "Bake one treat to get +{{reward}} mushies",
+      "glowPaid": "The shared fire reached {{goal}} treats: +{{n}} mushies"
+    },
+    "tabs": {
+      "presents": "The Daily Wheel",
+      "wishes": "The Christmas Tree",
+      "hearth": "The Golden Hearth",
+      "feast": "The Feast Table"
+    },
+    "feast": {
+      "title": "The Feast Table",
+      "count": "dishes on the table",
+      "start": "Back to the start",
+      "newest": "Newest",
+      "yours": "Your place",
+      "yoursCount": "You baked {{n}}.",
+      "yoursNone": "Bake a treat and it shows up here.",
+      "soon": "New treats reach the table within a minute.",
+      "signIn": "Sign in to get your own seat.",
+      "findMine": "Find my seat",
+      "empty": "The table is set. Bake the first treat.",
+      "loadFailed": "Couldn't load the table.",
+      "someone": "a player",
+      "you": "You",
+      "hint": "Scroll or drag to walk along the table.",
+      "tableLabel": "The Feast Table, {{n}} seats",
+      "hintTouch": "Swipe to see everyone.",
+      "seatsCount": "{{n}} bakers",
+      "walk": {
+        "label": "Walking to the Feast Table",
+        "skip": "Skip"
+      }
+    },
+    "find": {
+      "label": "A hidden ingredient! Pick it up",
+      "title": "You found {{ingredient}}!",
+      "line": "Added to your pantry.",
+      "more": "{{n}}/{{all}} found today.",
+      "all": "That's all {{all}} for today.",
+      "keepLooking": "Keep looking",
+      "close": "Close",
+      "failed": "Couldn't pick it up. Try again.",
+      "hiding": "Hidden today:",
+      "gathered": "+1 {{ingredient}} for The Golden Hearth ({{n}} of {{cap}} today)",
+      "gatheredMany": "+{{count}} ingredients for The Golden Hearth ({{n}} of {{cap}} today)"
+    },
+    "village": {
+      "close": "Close",
+      "ask": "Ask {{name}} to",
+      "loves": "Loves {{what}}",
+      "notNow": "Not right now",
+      "whyNot": {
+        "campfire": "Every seat by the fire is taken",
+        "build": "The snowman is finished",
+        "snowballs": "Nobody close enough to play",
+        "tree": "Too many at the tree right now",
+        "dance": "Too many at the tree right now",
+        "sing": "The choir is already singing",
+        "follow": "Move your pointer over the snow first",
+        "catch": "Needs a friend standing nearby",
+        "tag": "Needs a friend nearby, and no game of tag going on",
+        "sleep": "Every house is full"
+      },
+      "who": {
+        "Maple": {
+          "trait": "Cheerful",
+          "likes": "sledding"
+        },
+        "Pip": {
+          "trait": "Clumsy",
+          "likes": "sledding with Maple"
+        },
+        "Clove": {
+          "trait": "Calm",
+          "likes": "marshmallows by the fire"
+        },
+        "Dozy": {
+          "trait": "Sleepy",
+          "likes": "naps by the fire"
+        },
+        "Pepper": {
+          "trait": "Playful",
+          "likes": "snowball fights"
+        },
+        "Sprout": {
+          "trait": "Cheeky",
+          "likes": "pranks"
+        },
+        "Bramble": {
+          "trait": "Hard-working",
+          "likes": "building snowmen"
+        },
+        "Holly": {
+          "trait": "Kind",
+          "likes": "decorating the tree"
+        },
+        "Juniper": {
+          "trait": "Musical",
+          "likes": "dancing and carols"
+        }
+      },
+      "do": {
+        "campfire": "Roast marshmallows",
+        "build": "Build a snowman",
+        "snowballs": "Snowball fight",
+        "tree": "Decorate the tree",
+        "dance": "Dance",
+        "sing": "Sing carols",
+        "sleep": "Take a nap",
+        "angel": "Snow angel",
+        "cocoa": "Hot cocoa",
+        "stars": "Watch the stars",
+        "catch": "Play catch",
+        "tag": "Play tag",
+        "follow": "Follow me"
+      }
+    },
+    "wish": {
+      "rule": "Hang one wish or blessing on the Christmas tree for {{n}} mushies. One each; your name is optional.",
+      "placeholder": "Make a wish, send a blessing!",
+      "deskTitle": "Make a wish, send a blessing",
+      "deskPlaceholder": "Your wish, or a few kind words for everyone",
+      "deskGift": "Hang it and get {{n}} mushies",
+      "write": "Write a wish",
+      "hint": "Every ornament holds someone's wish. Open one to read it.",
+      "noName": "Don't sign it",
+      "hang": "Hang +{{n}}",
+      "save": "Save",
+      "change": "Change it",
+      "anon": "Anonymous",
+      "report": "Report",
+      "hide": "Take down",
+      "top": "Back to the star",
+      "translate": "Translate",
+      "original": "Original",
+      "hungPaid": "It's on the tree. +{{n}} mushies",
+      "noLinks": "No links here, please.",
+      "empty": "Write something first.",
+      "playFirst": "Play one turn of any story first.",
+      "closed": "The tree has been put away for this year.",
+      "muted": "Your account can't post right now.",
+      "failed": "Couldn't hang it. Try again in a moment.",
+      "careLink": "Helplines",
+      "care": "If things are hard right now, you can talk to someone."
+    },
+    "gifts": {
+      "title": "Presents under the tree",
+      "tag": "Presents",
+      "packsTag": "Christmas Bonus",
+      "packs": "Buy Yume, get mushies",
+      "once": "Once per pack",
+      "onceUntil": "Once per pack, until {{date}}",
+      "until": "Until {{date}}",
+      "left": "{{time}} left",
+      "days": "{{d}}d",
+      "plus": "+{{n}} mushies",
+      "xmas": "Christmas",
+      "shop": "Go to the shop",
+      "failed": "That didn't go through. Press the presents again.",
+      "here": "Your gift is here: +{{n}} mushies",
+      "ruleFree": "Press the presents under the tree for {{n}} mushies.",
+      "rule": "While the village is open, every Yume pack also comes with extra mushies the first time you buy it. They arrive as soon as you pay."
+    }
+  },
   "thanksgiving": {
     "title": "Thanksgiving Canteen",
     "navLabel": "Canteen",
@@ -1195,6 +1454,7 @@
     "later": "Got it"
   },
   "storyRoom": {
+    "playerCapacity": "{{seats}} players",
     "title": "Room",
     "online": "Multiplayer",
     "openFailed": "Couldn't open the room",

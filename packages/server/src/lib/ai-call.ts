@@ -19,8 +19,13 @@ import {
   validateFields,
   mayChange,
   writesOf,
+  GAME_MEMORIES_KEY,
+  addAiWords,
+  addMemoryLine,
+  memoriesForAi,
+  storedMemories,
   type AiCallAnswer,
-} from "@yumina/engine";
+  type MemoryLine, aiCallRetries, modelCannotServe } from "@yumina/engine";
 
 // The parts of a called AI with no database in them live in the engine (room/ai-call.ts).
 export { buildAiCallPrompt, extractJson, findCalledAi, randomFields, routeFields, validateFields };
@@ -37,6 +42,7 @@ import { SESSION_NOT_FOUND, withSessionRowLock } from "./session-lock.js";
 import type { LiveScene } from "./live-scene.js";
 import { stripStageNotes } from "./quiet-station.js";
 import { textPrefix } from "./text-prefix.js";
+import { bumpWorldMessageCount } from "./world-message-counter.js";
 import type { BackgroundConsentNeeded } from "@yumina/shared";
 
 /**
@@ -56,6 +62,11 @@ const THREAD_KEEP = 20;
 
 export type AiCallResult =
   | { ok: false; reason: "none" | "busy" | "cooldown" | "not-found" }
+  /** The caller went away or cancelled while the model was answering: nothing was written. */
+  | { ok: false; reason: "aborted" }
+  /** The AI is in a part of the card its creator keeps for their club, above this player's rank (or the room's
+   *  lowest player's): nothing ran. The card's screen can offer the club with the rank's name. */
+  | { ok: false; reason: "club_only"; ai: { id: string }; rankId: string; rankName: string | null }
   /** The player has not allowed this card's AIs to spend mushies (or said
    *  "not this time"): nothing ran, and the client asks them now. */
   | { ok: false; reason: "consent"; consent: BackgroundConsentNeeded }
@@ -80,13 +91,16 @@ export async function runAiCall(args: {
   ai: string;
   input?: string | null;
   scene?: LiveScene | null;
+  /** The caller's own signal (the request's): once it aborts, the model is stopped and nothing is written. */
+  signal?: AbortSignal;
 }): Promise<AiCallResult> {
   const { sessionId, userId, world } = args;
+  const caller = args.signal;
   // Long enough for a whole review (1984's referee hands over ~5,000
   // characters on a busy morning), short enough to bound the prompt.
   const input = textPrefix(args.input ?? "", 16000);
   const [session] = await db
-    .select({ state: playSessions.state, summaryModel: playSessions.summaryModel })
+    .select({ state: playSessions.state, summaryModel: playSessions.summaryModel, worldId: playSessions.worldId, ephemeral: playSessions.ephemeral })
     .from(playSessions)
     .where(eq(playSessions.id, sessionId))
     .limit(1);
@@ -130,17 +144,27 @@ export async function runAiCall(args: {
   }).catch(() => false);
   if (claimed !== true) return { ok: false, reason: "busy" };
 
-  const model = applyModelRedirect(await worldAiModel(userId, full.model, session.summaryModel));
+  let model = applyModelRedirect(await worldAiModel(userId, full.model, session.summaryModel));
   const fields = full.output ?? [];
-  const prompt = buildAiCallPrompt({ world, state, book, station: full, input, history, thread, scene: args.scene ?? null });
-  const timeoutMs = (full.onError?.timeoutSec ?? 25) * 1000;
-  const retries = full.onError?.retries ?? 1;
+  // The last lines of the memories the game writes to, for an AI that names them (sees.memories).
+  const memories = memoriesForAi(world, full, storedMemories(state));
+  const prompt = buildAiCallPrompt({ world, state, book, station: full, input, history, thread, scene: args.scene ?? null, ...(memories.length ? { memories } : {}) });
+  // The card's clock for one try (onError.timeoutSec, fractions allowed). When it runs out the request
+  // to the model is aborted: generateStorySummaryText bills only an answer that came back whole, so a
+  // try that is cut off costs the player nothing.
+  const timeoutMs = Math.round((full.onError?.timeoutSec ?? 25) * 1000);
+  const retries = aiCallRetries(full.onError);
 
   let answer: AiCallAnswer | null = null;
   let needsConsent = false as boolean;
+  let timedOut = false as boolean;
+  let fellBack = false as boolean;
   let messagesForTry = prompt;
-  for (let attempt = 0; attempt <= retries && !answer && !needsConsent; attempt++) {
-    const signal = AbortSignal.timeout(timeoutMs);
+  for (let attempt = 0; attempt <= retries && !answer && !needsConsent && !caller?.aborted; attempt++) {
+    const clock = AbortSignal.timeout(timeoutMs);
+    const signal = caller ? AbortSignal.any([clock, caller]) : clock;
+    let cannotServe = false as boolean;
+    timedOut = false;
     const raw = await generateStorySummaryText({
       signal, userId, sessionId, model, prompt: messagesForTry, endpoint: "module-worker", ...stationSampling(full, 800),
       ...(!fields.length && full.answer === "json" ? { responseFormat: { type: "json_object" as const } } : {}),
@@ -148,9 +172,25 @@ export async function runAiCall(args: {
       // Not a model failure: the player has to say yes first. Answering with
       // the fallback line here hid that, and the card looked broken.
       if (err instanceof Error && err.message === "CONSENT_NEEDED") { needsConsent = true; return ""; }
-      console.error(`[AiCall] ${sessionId} ${book.id} try ${attempt + 1} failed:`, err instanceof Error ? err.message : err);
+      if (caller?.aborted) return "";
+      timedOut = clock.aborted;
+      const message = err instanceof Error ? err.message : String(err);
+      cannotServe = !timedOut && modelCannotServe(message);
+      console.error(`[AiCall] ${sessionId} ${book.id} try ${attempt + 1} ${timedOut ? `ran out of its ${timeoutMs} ms` : "failed"}:`, message);
       return "";
     });
+    // Its own model cannot serve (retired, or no key for it) and the card named a fallback: the same
+    // try again, once, on the model the player's AIs use. Not a retry: `retries` is for bad answers.
+    if (cannotServe && !fellBack && full.onError?.fallbackModel === "player") {
+      fellBack = true;
+      const players = applyModelRedirect(await worldAiModel(userId, null, session.summaryModel));
+      if (players !== model) {
+        console.log(`[AiCall] ${sessionId} ${book.id}: ${model} cannot serve, trying the player's model ${players}`);
+        model = players;
+        attempt--;
+        continue;
+      }
+    }
     if (!raw.trim()) continue;
     if (!fields.length && full.answer === "json") {
       // Handed back as the model wrote it (fences off): the interface reads it.
@@ -172,8 +212,8 @@ export async function runAiCall(args: {
       messagesForTry = [...prompt, { role: "assistant", content: raw.slice(0, 2000) }, { role: "user", content: `That answer was not usable (${checked.reason}). Reply again with ONLY the JSON object, exactly the fields asked.` }];
     }
   }
-  if (needsConsent) {
-    // Nothing ran, so the cooldown it claimed is handed back.
+  if (needsConsent || caller?.aborted) {
+    // Nothing ran (or the caller is gone and nothing may be written), so the cooldown it claimed is handed back.
     await withSessionRowLock(sessionId, async (tx, row) => {
       const current = normalizeGameState(world, row.state);
       const latest = { ...((current.metadata?.aiCalls as Record<string, string> | undefined) ?? {}) };
@@ -184,12 +224,17 @@ export async function runAiCall(args: {
       manager.setMetadata("aiCalls", latest);
       await tx.update(playSessions).set({ state: manager.getSnapshot() as unknown as Record<string, unknown> }).where(eq(playSessions.id, sessionId));
     }).catch(() => undefined);
+    if (!needsConsent) return { ok: false, reason: "aborted" };
     return { ok: false, reason: "consent", consent: { feature: "cardAi", model, estCredits: null, hasFreeOption: false } };
   }
+  // A card's own AI answered the player: one interaction on the world's card, the same
+  // counter a chat turn and a side completion use, whoever's key paid. Not a fallback
+  // line (no model answered) and not a Studio test session.
+  if (answer && !session.ephemeral) bumpWorldMessageCount(session.worldId);
   if (!answer) {
     const lines = (full.onError?.fallback ?? []).map((l) => l.trim()).filter(Boolean);
     const line = lines.length ? lines[Math.floor(Math.random() * lines.length)]! : "";
-    answer = { text: line, fields: full.onError?.randomChoice ? randomFields(fields, line) : {}, fallback: true };
+    answer = { text: line, fields: full.onError?.randomChoice ? randomFields(fields, line) : {}, fallback: true, ...(timedOut ? { timedOut: true } : {}) };
     if (full.onError?.randomChoice) {
       const spoken = fields.find((f) => f.to?.kind === "say");
       if (spoken) answer.text = String(answer.fields[spoken.name] ?? line);
@@ -214,6 +259,12 @@ export async function runAiCall(args: {
     if (full.sees?.ownThread) {
       const all = (current.metadata?.aiThreads as Record<string, Array<{ in: string; out: string }>> | undefined) ?? {};
       manager.setMetadata("aiThreads", { ...all, [book.id]: [...(all[book.id] ?? []), { in: input, out: threadOut }].slice(-THREAD_KEEP) });
+    }
+    // Its words go into the memories it adds to (station.addsTo), read fresh under the lock.
+    if (full.addsTo?.length && answer!.text.trim()) {
+      const before = storedMemories(current);
+      const after = addAiWords(world, before, full, name, answer!.text);
+      if (after !== before) manager.setMetadata(GAME_MEMORIES_KEY, after);
     }
     const events: GameEvent[] = [
       ...(toStory ? [buildMessageAIEvent(answer!.text)] : []),
@@ -250,4 +301,39 @@ export async function runAiCall(args: {
   if (!result || result === SESSION_NOT_FOUND) return { ok: false, reason: "busy" };
   console.log(`[AiCall] ${sessionId} ${book.id} ${answer.fallback ? "fallback" : "answered"} → ${say}`);
   return { ok: true, ai: { id: book.id, name }, answer, say, storyEvents: routed.events, ...result };
+}
+
+export type AddMemoryResult =
+  | { ok: true; line: MemoryLine; lines: number }
+  | { ok: false; reason: "none" | "busy" | "unknown-memory" | "empty" };
+
+/**
+ * One more line in a memory the game writes to (`api.addToMemory(id, line)`).
+ * No model runs and nothing is charged: the line joins the session's metadata
+ * beside the AI threads, under the session's row lock.
+ */
+export async function addSessionMemoryLine(args: {
+  sessionId: string;
+  userId: string;
+  world: WorldDefinition;
+  memory: string;
+  line: { who?: unknown; text?: unknown; data?: unknown };
+}): Promise<AddMemoryResult> {
+  const { sessionId, world } = args;
+  const result = await withSessionRowLock(sessionId, async (tx, row) => {
+    if (row.userId !== args.userId) return { ok: false as const, reason: "none" as const };
+    const current = normalizeGameState(world, row.state);
+    const added = addMemoryLine(world, storedMemories(current), args.memory, args.line);
+    if (!added.ok) return added;
+    const manager = new GameStateManager(world, current);
+    manager.setMetadata(GAME_MEMORIES_KEY, added.memories);
+    await tx.update(playSessions).set({ state: manager.getSnapshot() as unknown as Record<string, unknown> }).where(eq(playSessions.id, sessionId));
+    return { ok: true as const, line: added.line, lines: added.memories[args.memory.trim()]?.length ?? 0 };
+  }).catch((err) => {
+    console.error(`[Memory] ${sessionId} add failed:`, err instanceof Error ? err.message : err);
+    return null;
+  });
+  if (result === SESSION_NOT_FOUND) return { ok: false, reason: "none" };
+  if (!result) return { ok: false, reason: "busy" };
+  return result;
 }

@@ -21,7 +21,7 @@ The **Subscribe** side of the same window joins the creator's club, a monthly su
 
 ## Mushie gifts
 
-**Send mushies instead**, under the tip, opens a mushie gift. Gifts start at 50, reach the creator the same instant and carry no fee. You can add a message and send it anonymously here too. An account on Free that has never bought mushies can gift up to 200 a month. A creator can receive gifts once their worlds together have 10 downloads and 100 messages.
+**Send mushies instead**, under the tip, opens a mushie gift. Gifts start at 50, reach the creator the same instant and carry no fee. You can add a message and send it anonymously here too. If you have ever paid on Yumina, you can gift as much as you like. A free account can gift a creator 20 mushies for every 100 it spends on their cards, up to 200 a month. A creator can receive gifts once their worlds together have 10 downloads and 100 messages.
 
 ## Related
 

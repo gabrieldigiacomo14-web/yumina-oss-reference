@@ -34,3 +34,11 @@ test('changing a world game path cannot reuse another source cached totals',asyn
  supported=true;
  assert.equal((await enrich([{id:'world'}]))[0]!.totalPlaytimeSeconds,20);
 });
+
+test('carried-over interactions are added to a chat world once, however often a row is enriched',async()=>{
+ const enrich=createWorldActivityEnricher(async(ids,kind)=>ids.map(id=>({id,seconds:60,...(kind==='chat'&&id==='carried'?{carriedInteractions:500}:{})})));
+ const [once,plain]=await enrich([{id:'carried',messageCount:40},{id:'plain',messageCount:40}]);
+ assert.deepEqual(once,{id:'carried',messageCount:540,carriedInteractions:500,totalPlaytimeSeconds:60});
+ assert.deepEqual(plain,{id:'plain',messageCount:40,totalPlaytimeSeconds:60});
+ assert.deepEqual((await enrich([once!]))[0],once);
+});

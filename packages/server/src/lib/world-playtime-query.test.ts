@@ -8,7 +8,7 @@ test("public playtime groups language versions once, counts the creator and excl
   const db = new PGlite();
   try {
     await db.exec(`
-      CREATE TABLE worlds (id text PRIMARY KEY, language_group_id text, creator_id text);
+      CREATE TABLE worlds (id text PRIMARY KEY, language_group_id text, creator_id text, carried_interactions integer NOT NULL DEFAULT 0, carried_playtime_seconds integer NOT NULL DEFAULT 0);
       CREATE TABLE play_sessions (user_id text, world_id text, playtime_seconds integer, ephemeral boolean);
       INSERT INTO worlds VALUES ('en','family','author'),('zh','family','author'),('other',NULL,'author'),('new',NULL,'author');
       INSERT INTO play_sessions VALUES ('a','en',60,false),('a','zh',120,false),('b','en',180,false),
@@ -19,7 +19,15 @@ test("public playtime groups language versions once, counts the creator and excl
       return (await db.query(query.sql, query.params)).rows;
     };
     assert.deepEqual((await read(['en','zh','other','new'])).sort((a: any,b: any)=>a.id.localeCompare(b.id)), [
-      { id:'en', seconds:9360 }, { id:'new', seconds:0 }, { id:'other', seconds:45 }, { id:'zh', seconds:9360 },
+      { id:'en', seconds:9360, carried_interactions:0 }, { id:'new', seconds:0, carried_interactions:0 },
+      { id:'other', seconds:45, carried_interactions:0 }, { id:'zh', seconds:9360, carried_interactions:0 },
+    ]);
+    // Carried-over play is added once per language family, whichever version holds it.
+    await db.exec(`UPDATE worlds SET carried_interactions=500, carried_playtime_seconds=3600 WHERE id='zh';
+      UPDATE worlds SET carried_interactions=7, carried_playtime_seconds=10 WHERE id='new'`);
+    assert.deepEqual((await read(['en','zh','other','new'])).sort((a: any,b: any)=>a.id.localeCompare(b.id)), [
+      { id:'en', seconds:12960, carried_interactions:500 }, { id:'new', seconds:10, carried_interactions:7 },
+      { id:'other', seconds:45, carried_interactions:0 }, { id:'zh', seconds:12960, carried_interactions:500 },
     ]);
     assert.deepEqual(await read([]), []);
     assert.deepEqual(await read(["en' OR true --"]), []);

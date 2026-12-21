@@ -10,6 +10,8 @@
   },
   "twoTapConfirm": "再点一次确认",
   "shell": {
+    "overviewInPrimary": "卡的设置在「主」版本里改。",
+    "openPrimary": "打开主版本",
     "namePlaceholder": "给这张卡起个名字",
     "moreActions": "更多操作",
     "importBundle": "导入资源包",
@@ -780,6 +782,9 @@
     "tagExistsError": "标签已存在",
     "tagLengthError": "标签不能超过 50 个字符",
     "maxGalleryError": "最多允许 8 张图库图片",
+    "galleryVideoAdd": "视频",
+    "galleryVideoLimit": "视频须为 MP4，不超过 60 MB",
+    "galleryVideoRemoveFailed": "无法移除该视频",
     "saveWorldFirst": "请先保存世界",
     "saveWorldForAssets": "请先保存世界以浏览资源",
     "saveWorldForCover": "请先保存作品再添加封面",
@@ -833,7 +838,8 @@
     "deleteFailed": "无法删除该版本",
     "createFailed": "无法创建版本",
     "setPrimaryFailed": "无法设为主版本",
-    "languageVersions": "语言版本"
+    "languageVersions": "语言版本",
+    "needsUpdate": "待更新"
   },
   "updateNotify": {
     "title": "通知你的玩家？",
@@ -846,6 +852,46 @@
     "failed": "更新说明保存失败，你填写的内容还在。",
     "heldDescription": "审核通过、改动上线后发布给玩家。",
     "heldNotify": "保存更新说明"
+  },
+  "submitGroup": {
+    "together": "其他语言一起提交",
+    "updateTranslations": "更新翻译（{{count}}）",
+    "inReview": "已在审核中：{{list}}",
+    "notPublished": "还没发布，这里不会提交：{{list}}",
+    "draftsTitle": "一起发布还没上线的语言",
+    "otherNotices": "其他语言的公告",
+    "otherNoticesHint": "已经翻译好了，看一眼再提交。标题空着的语言不发公告。",
+    "otherNoticesHintNone": "这次没能自动翻译。每个语言自己写一句，或者标题空着不发公告。",
+    "retranslate": "重新翻译",
+    "translateFailed": "这个没翻译出来。自己写一句，或者空着不发。",
+    "submitCount": "提交 {{count}} 个语言",
+    "submitCountWithNotice": "带公告提交 {{count}} 个语言",
+    "translateFirst": "翻译公告，看一眼再提交",
+    "resultsTitle": "提交结果",
+    "done": "好",
+    "outcome": {
+      "submitted": "已提交审核",
+      "live": "已上线",
+      "in_review": "已在审核中",
+      "no_changes": "没有新改动",
+      "not_published": "还没发布，没提交",
+      "failed": "没提交上，再试一次"
+,
+      "unpublished": "已下架",
+      "not_live": "没在线上"
+    },
+    "versionCount": "{{count}} 个版本",
+    "versionNumber": "版本 {{n}}",
+    "issue": {
+      "LANGUAGE_REQUIRED": "没设语言",
+      "NAME_REQUIRED": "还没起名",
+      "COVER_REQUIRED": "缺封面",
+      "COVER_ART_REQUIRED": "封面图没设好",
+      "GAME_PATH_NOT_ALLOWED": "游戏页面不能用",
+      "REMIX_SOURCE_NOT_PUBLIC": "原卡不在发现页",
+      "REMIX_NOT_ALLOWED": "原作者已不允许改编",
+      "other": "暂时不能发布"
+    }
   },
   "submitUpdate": {
     "title": "更新公告",
@@ -1277,7 +1323,8 @@
     "messageRendererOverwrite": "将替换你当前的消息渲染器",
     "messageRendererNew": "将设置为你的消息渲染器",
     "unrecognizedFileFormat": "无法识别的文件格式",
-    "incompletePack": "这个资源包文件缺少或写错了这些字段：{{fields}}。没有导入任何内容。",
+    "incompletePack": "这个文件不是完整的资源包，没有导入任何内容。",
+    "official": "Yumina 出品",
     "wholeCardFile": "这是一整张卡，不是资源包。导入会替换掉这张卡的全部内容。",
     "keepThisCard": "保留这张卡",
     "replaceThisCard": "替换这张卡",
@@ -1552,6 +1599,11 @@
       "blueprint": "画布"
     },
     "aiChat": {
+      "stopNotice": {
+        "duplicateWrite": "已停止：助手连着两次做了一模一样的修改，为了不原地打转先停下了。第一次的修改已经保存，看看效果，再告诉助手还要改哪里。",
+        "playStall": "已停止：连着几次试玩都没进展（试玩模型拒绝了，或者预览里有按钮点不了），为了不白花蘑菇币先停下了。换一个试玩模型，或者告诉助手用哪个模型来试。",
+        "readSpiral": "已停止：助手用同样的方式读了「{{id}}」三次，每次结果都一样。告诉它你想改什么，或者让它先检查一下卡里有没有报错。"
+      },
       "imageProposal": {
         "title": "助手想生成一张图",
         "promptLabel": "画面描述（可以改）",
@@ -1579,15 +1631,15 @@
       "imageBlindSwitch": "换 {{model}}",
       "creditPause": {
         "retryStep": "重试下一步",
-        "paused": "额度不足，进度已保存",
-        "saved": "额度不足，结果已暂存",
+        "paused": "蘑菇币不足，进度已保存",
+        "saved": "蘑菇币不足，结果已暂存",
         "ready": "可以继续",
         "billing": "结果已暂存，等待费用确认",
         "unavailable": "已暂停，进度已保存",
         "detail": "补充后可从当前进度继续。",
         "savedDetail": "本轮结果已暂存，结算后继续。",
         "readyDetail": "已保存的进度保留，点击继续。",
-        "billingDetail": "暂未取得用量信息，结果已保留；补充额度无法解决此问题。",
+        "billingDetail": "暂未取得用量信息，结果已保留；补充蘑菇币无法解决此问题。",
         "budgetDetail": "暂时无法确认下一步预算，请刷新重试。",
         "available": "可用余额",
         "budget": "下一步预算",
@@ -1597,7 +1649,7 @@
         "estimateNote": "下一步尚未开始，预估不会扣费。",
         "settleNote": "本轮尚未扣费；继续后扣除 {{amount}} 蘑菇币。",
         "settledNote": "本轮已结算，继续时复用已保存的结果。",
-        "topUp": "补充额度",
+        "topUp": "补充蘑菇币",
         "resume": "继续",
         "settleResume": "结算并继续",
         "resuming": "正在继续…",
@@ -1617,7 +1669,7 @@
         "restartDetail": "已保存的进度保留，点击继续。",
         "interrupted": "生成已中断，可以继续",
         "interruptedDetail": "已保存的进度保留，点击继续。",
-        "restartBudgetDetail": "更新中断了生成，已保存的进度保留。补充额度后可继续。",
+        "restartBudgetDetail": "更新中断了生成，已保存的进度保留。补充蘑菇币后可继续。",
         "restartSavedDetail": "更新前的结果已暂存，结算后继续。",
         "retryNote": "本步未完成，继续后重新生成；已完成步骤不重复执行。",
         "retryFailed": "继续失败",
@@ -1746,7 +1798,7 @@
         "serverRestart": "任务进行中服务器重启了。助手已经改好的部分都保存了。",
         "superseded": "这个任务已被新的请求替代。",
         "stopped": "已停止。",
-        "noCredits": "蘑菇不够继续了，充值后再重试。",
+        "noCredits": "蘑菇币不够继续了，充值后再重试。",
         "byokAuth": "你的 API key 被拒绝了（无效、过期，或没有这个模型的权限）。请到 AI 设置里检查 key。",
         "byokBalance": "你的 API 服务商提示余额或额度用完了。去那边充值，或者换成官方模型。",
         "byokModel": "你的服务商找不到这个模型。请到 AI 设置里核对模型名，或换一个模型。",
@@ -2031,6 +2083,7 @@
         "apply_changes": "一组改动",
         "edit_ui_doc": "改界面",
         "read_ui_doc": "看界面",
+        "read_map": "看总览",
         "read_entities": "翻看卡的内容",
         "read_entity": "翻看卡的内容",
         "grep_world": "搜索卡的内容",
@@ -2193,7 +2246,7 @@
       "zoomActual": "按 100% 显示",
       "zoomFit": "适应窗口（Ctrl+0）",
       "zoomFitShort": "适应 · {{pct}}%",
-      "previewing": "预览中 · 不调用 AI，不花额度"
+      "previewing": "预览中 · 不调用 AI，不花蘑菇币"
     },
     "stopPlay": "结束试玩",
     "stage": {
@@ -2975,7 +3028,7 @@
     },
     "noApiKey": {
       "title": "还没有配置模型密钥",
-      "body": "去设置里配一个模型密钥或平台额度。",
+      "body": "去设置里配一个模型密钥，或使用蘑菇币。",
       "action": "去设置"
     },
     "backToLibrary": "返回我的卡片",
@@ -3732,6 +3785,14 @@
       "actionShort": "按钮",
       "open": "展开这回合发生了什么",
       "title": "这回合",
+      "bg": {
+        "title": "后台 AI",
+        "running": "在跑…",
+        "waiting": "没跑",
+        "wrote": "改了",
+        "nothing": "没改数",
+        "waitingWhy": "要先同意它扣蘑菇币，下回合才会跑。"
+      },
       "yourHint": "你写的：{{hint}}",
       "noHint": "这个数还没写什么时候变",
       "src": {
@@ -4231,6 +4292,7 @@
       "chipRejected": "已驳回",
       "chipHeldDraft": "修改尚未发布",
       "chipNotLive": "未上线",
+      "chipLive": "已上线",
       "notLiveTitle": "此版本尚未上线",
       "notLiveBody": "这是草稿，只有你能看到。点「发布上线」提交审核。",
       "publishBtn": "发布上线"
@@ -4257,6 +4319,19 @@
     "savePublish": "保存并公开"
   },
   "bundleEditor": {
+    "translations": {
+      "label": "翻译",
+      "write": "手动写一份",
+      "waiting": "等待审核",
+      "outdated": "原文已改",
+      "writtenIn": "原文语言",
+      "translating": "翻译中…",
+      "done": "已翻译 · 扣 {{count}} 蘑菇币",
+      "failed": "没翻译成：{{languages}}。",
+      "afterReview": "审核通过后读者才看得到。",
+      "language": "语言",
+      "settings": "设置表单"
+    },
     "namePlaceholder": "资源包名称",
     "descPlaceholder": "描述这个资源包的用途...",
     "editTitle": "编辑资源包",
@@ -4741,6 +4816,108 @@
     }
   },
   "blueprint": {
+    "cardMap": {
+      "canvas": "画布",
+      "move": {
+        "one": "移到卡上",
+        "prompt": "把 {{where}} 处的 AI 调用移到卡上。把它声明成一个 AI，写清它的任务、游戏传给它什么、它返回什么，然后让代码用 api.callAi 按名字调用它。玩家看到的内容保持不变。",
+        "named": " 作者在画布上给它起名叫「{{name}}」，卡上的 AI 就用这个名字。"
+      },
+      "share": {
+        "with": "让{{name}}也知道",
+        "stop": "不再共享"
+      },
+      "entry": {
+        "copyOrMove": "复制或移动",
+        "copyTo": "复制到",
+        "moveTo": "移动到",
+        "fewer": "收起"
+      },
+      "game": {
+        "cap": "游戏",
+        "title": "游戏",
+        "sub": "游戏自己的代码 · 按名字调用 AI",
+        "subCode": "游戏自己的代码 · 在代码里直接问 AI",
+        "subBoth": "游戏自己的代码 · 有的按名字调用，有的在代码里直接问",
+        "copy": "复制调用",
+        "copied": "已复制"
+      },
+      "map": "总览",
+      "lorebooks": "设定",
+      "variables": "变量",
+      "memory": "记忆",
+      "whoActs": "谁在行动",
+      "in": "收到",
+      "knows": "知道",
+      "out": "会做",
+      "gives": {
+        "reply": "一段回复",
+        "fields": "回答里有 {{fields}}",
+        "notes": "笔记",
+        "sets": "改 {{name}}",
+        "setsVariables": "改变量",
+        "keptIn": "记进{{name}}",
+        "speaksLive": "实时说话"
+      },
+      "rules": "规则",
+      "thisCard": "这张卡",
+      "aRule": "一条规则",
+      "whenMentioned": "说到时",
+      "code": "写在卡的代码里",
+      "nothingIn": "没有传入内容",
+      "scope": {
+        "onlyDuring": "仅在{{name}}时",
+        "sometimes": "有条件才开启",
+        "savedForNext": "留到下次",
+        "perPlayer": "每位玩家各一份"
+      },
+      "group": {
+        "title": "按条件开启的设定",
+        "label": "{{n}} 本 · 有条件才开启",
+        "amount": "{{n}} 本 · {{how}}",
+        "count": "{{n}} 本"
+      },
+      "keeps": {
+        "conversation": "说过的每一句 · 较早的场景存为摘要",
+        "pool": "只记那里发生的事",
+        "thread": "它自己之前的调用",
+        "notes": "它写给别的 AI 的内容",
+        "transcript": "说过的话，由游戏和它的 AI 写入"
+      },
+      "memName": {
+        "conversation": "对话",
+        "pool": "{{name}}的记忆",
+        "thread": "{{name}}之前的对话",
+        "notes": "{{name}}的笔记"
+      },
+      "model": {
+        "player": "文字 · 玩家选的模型",
+        "textNamed": "文字 · {{model}}",
+        "textBuiltIn": "文字 · 内置",
+        "speech": "语音 · 内置",
+        "listening": "听写 · 内置",
+        "video": "视频 · 内置",
+        "picture": "图片 · 内置",
+        "voiceLive": "语音 · 实时"
+      },
+      "into": {
+        "line": "玩家说的话",
+        "voice": "玩家的声音",
+        "game": "游戏传入的内容",
+        "gameTakes": "游戏传入：{{what}}"
+      },
+      "when": {
+        "called": "游戏叫它时",
+        "wholeCall": "整场通话"
+      },
+      "amount": {
+        "all": "全部",
+        "allN": "{{n}} 个",
+        "nOf": "{{total}} 个中的 {{n}} 个",
+        "alwaysSent": "只有每次都给的",
+        "whileOn": "开启时才有"
+      }
+    },
     "folder": {
       "fileIn": "放进文件夹",
       "new": "新建文件夹",
@@ -4863,7 +5040,7 @@
       "add": "让这里多一个 AI",
       "open": "打开设置",
       "narratorStays": "卡的 AI 在这里继续说",
-      "narratorAway": "这里由下面的 AI 说",
+      "narratorAway": "这里由这个情境自己的 AI 说",
       "keepNarrator": "卡的 AI 也在",
       "dropNarrator": "卡的 AI 不在这里",
       "memAll": "记得主对话里的每一句",
@@ -4881,7 +5058,7 @@
       "jobConditions": "幕后 · 数值满足条件时",
       "jobClosed": "幕后 · 某个情境结束时",
       "jobBehind": "幕后",
-      "codeCallName": "界面代码 · {{file}}",
+      "codeCallName": "{{file}} 里的一个 AI",
       "jobFromCode": "由界面代码调用 · {{file}} 第 {{line}} 行",
       "jobFromCodeHere": "界面代码在这个情境下调用",
       "memLoreMatched": "按关键词读词条",
@@ -5078,7 +5255,31 @@
       "makeOwn": "让这里有自己的 AI",
       "toPlace": "不要这个 AI 了，变回普通情境",
       "addTyped": "在卡上加一个{{type}} AI",
-      "cardTypeHint": "卡自带的 AI 负责回复玩家，类型不能改；点别的类型会另加一个 AI。"
+      "cardTypeHint": "卡自带的 AI 负责回复玩家，类型不能改；点别的类型会另加一个 AI。",
+      "alsoKnows": "还知道"
+    },
+    "aiBlock": {
+      "caption": "AI",
+      "unpin": "关闭",
+      "copyCall": "复制调用",
+      "copied": "已复制",
+      "knowsNothing": "无",
+      "knowsHanded": "只有收到的这些",
+      "stopSharing": "不再共享",
+      "rename": "改名"
+    },
+    "memoryBox": {
+      "adds": "写入",
+      "reads": "读取",
+      "game": "游戏",
+      "byCode": "代码写下的每一行",
+      "says": "它说的话",
+      "last": "最近 {{n}} 行"
+    },
+    "aiTouch": {
+      "knows": "知道",
+      "changes": "会改",
+      "both": "知道 · 会改"
     },
     "aiTable": {
       "view": "AI 分工表",
@@ -5326,6 +5527,7 @@
       "triggerQuiet": "安静一会儿后",
       "afterWho": "「{{name}}」回复之后",
       "afterCard": "卡片自己的 AI 回复之后",
+      "afterAny": "任何 AI 回复之后",
       "afterPick": "选一个回复玩家的 AI",
       "triggerAfter": "某个 AI 回复之后",
       "quietSeconds": "没人说话",
@@ -5397,8 +5599,9 @@
       "code": "代码（玩的时候在卡里运行）",
       "elseMessagePlaceholder": "金币不够，要 {参数.价格}",
       "elseMessage": "条件不满足时告诉玩家",
-      "formulaPlaceholder": "比如：基础攻击 * (1 + 等级 * 0.1)",
-      "formula": "公式（自动算）",
+      "formulaPlaceholder": "比如：基础攻击 + 等级 * 2",
+      "formulaHint": "填了以后，它会跟着别的变量自己变，AI 不会再改它。比如等级每升一级攻击多 2，就写：基础攻击 + 等级 * 2",
+      "formula": "用别的变量算出它",
       "sceneImageIntro": "传好图，写一句什么时候展示，剧情走到那一步它会自己出现。",
       "deleteSceneImageConfirm": "删除场景图“{{name}}”？AI 将不能再展示它。",
       "name": "名称",
@@ -5531,7 +5734,7 @@
       "openContext": "打开 Context 设置",
       "historyLimitHint": "AI 每回合看多少条旧对话。「预算内全部」装不下才丢最早的；「只看最新 N 条」更省，但会忘掉早先的事。聊天记录不会丢。",
       "contextLock": "上下文预算锁定为本卡设置",
-      "contextLockHint": "AI 每回合能读多少由这张卡定（现约 {{tokens}} token），玩家改不了。关掉就由玩家定。套餐和模型的上限照样有效。",
+      "contextLockHint": "AI 每回合能读多少由这张卡定（现约 {{tokens}} token），玩家改不了。关掉就由玩家定。会员和模型的上限照样有效。",
       "playerInputTitle": "玩家输入",
       "composeAssist": "帮我写",
       "composeAssistHint": "玩家可以让 AI 写下一步，或把打的一句扩写成一段。玩家自己的措辞就是玩法时关掉（猜谜、口令）。",
@@ -6285,7 +6488,10 @@
         "subtract": "减去",
         "multiply": "乘以",
         "toggle": "切换",
-        "append": "追加"
+        "append": "追加",
+        "merge": "合并进",
+        "push": "放进列表",
+        "delete": "删掉"
       }
     },
     "tray": {
@@ -6446,6 +6652,7 @@
       "wakeQuiet": "安静 {{n}} 秒后 · 自己决定说不说",
       "wakeAfter": "「{{name}}」回复之后跑",
       "wakeAfterCard": "卡片自己的 AI 回复之后跑",
+      "wakeAfterAny": "任何 AI 回复之后跑",
       "doesInterject": "对玩家插一句 · 改数值",
       "seesScene": "现场 · 玩家界面会告诉它",
       "seesSceneHint": "卡的界面用 setScene 告诉 AI 屏幕上有什么，每次调用都会带上。",
@@ -7435,7 +7642,7 @@
     },
     "adapt": {
       "label": "让助手适配到这张卡",
-      "hint": "用你的助手额度",
+      "hint": "用你的蘑菇币",
       "prompt": "我刚把资源包「{{name}}」的界面装进了这张卡，它的文件在 {{folder}}。请把这个界面适配到这张卡：布局、面板和功能保持原样，把里面写死的数值、角色、地点和文字换成这张卡自己的变量和设定（先读卡里已有的变量和条目）。界面需要、卡里却没有的东西，先问我是新建变量还是去掉那个面板，不要自己猜。只改 {{folder}} 里的文件，别动其他界面文件。"
     },
     "fit": {
@@ -7511,6 +7718,7 @@
   "packUpdate": {
     "title": "更新「{{name}}」",
     "versions": "你装的是第 {{from}} 版，资源市场里已经是第 {{to}} 版。",
+    "versionsOwn": "你装的是第 {{from}} 版，这个包现在是第 {{to}} 版。",
     "authorNote": "作者写的更新说明",
     "added": "新增：",
     "changed": "改了：",
@@ -7529,7 +7737,13 @@
     "applyShort": "更新",
     "done": "「{{name}}」已更新到第 {{version}} 版",
     "unavailable": "暂时拿不到新版本。",
-    "badge": "有新版 {{version}}"
+    "badge": "有新版 {{version}}",
+    "interface": "界面",
+    "nothingChanged": "词条、变量、行为和界面都和这张卡里的一样。",
+    "doneSame": "「{{name}}」已更新",
+    "chooseSource": "选择新版本。",
+    "chooseFile": "选择文件",
+    "updateFrom": "选新版更新"
   },
   "bundleVersion": {
     "newPack": "新资源包",
@@ -7645,6 +7859,7 @@
     "publishGo": "发布",
     "publishedToast": "已发布到广场",
     "unpublishedToast": "已从广场撤回",
+    "savedToast": "已保存",
     "samplesFailed": "样图没画出来，稍后再试",
     "errors": {
       "family": "这个 LoRA 不适合这里的底模",
@@ -7699,7 +7914,8 @@
       "unavailable": "翻译服务暂时不可用，请稍后再试。",
       "running": "这个语言正在翻译中。",
       "unknown": "出错了，请稍后再试。",
-      "too_many": "同时最多翻译 2 张卡，等前面的完成再试。"
+      "too_many": "同时最多翻译 2 张卡，等前面的完成再试。",
+      "nothing_changed": "上次翻译以后，原版没有改动。"
     },
     "fail": {
       "interrupted": "翻译中途被打断了（服务器重启）。",
@@ -7707,11 +7923,13 @@
       "model_error": "AI 服务出错或超时，大部分内容没翻出来。一般重试就好。",
       "save_failed": "翻译完成了，但保存草稿失败。",
       "not_found": "原卡在翻译过程中被删除了。",
-      "unavailable": "翻译服务暂时不可用，请稍后再试。"
+      "unavailable": "翻译服务暂时不可用，请稍后再试。",
+      "source_changed": "显示价格以后原版又改了，所以这次没有翻译，也没有扣费。重新打开更新看新的价格。"
     },
     "notCharged": "没有扣费。",
     "connectionLost": "网络不稳，翻译仍在后台继续。",
     "changeLanguage": "设置卡的语言",
+    "keptWords": "这些词没改，卡里的规则或界面代码还按原文判断它们：",
     "problem": {
       "refused": "AI 拒绝翻译，保留了原文：",
       "missing": "没翻出来，保留了原文：",
@@ -7729,11 +7947,30 @@
       "entry": "条目",
       "variable": "变量",
       "behavior": "规则",
-      "interface": "界面"
+      "interface": "界面",
+      "situation": "情境",
+      "media": "音频或图片",
+      "settings": "卡的设置"
     },
     "where": "{{field}}「{{name}}」",
     "listSep": "、",
-    "openExisting": "打开它"
+    "openExisting": "打开它",
+    "changesLabel": "改动",
+    "changes": "{{count}} 处有改动",
+    "noChanges": "没有改动",
+    "nothingChanged": "上次翻译以后，原版没有改动。不用更新，也不扣费。",
+    "wholeCard": "整张翻译一次",
+    "updateAll": "更新全部语言版本",
+    "notUpdatable": "不能从这里更新",
+    "total": "合计",
+    "startAll": "开始更新（{{count}} 个语言）",
+    "queueNote": "同时最多翻 {{max}} 个语言，其余排队，前面翻完会自动开始。",
+    "queued": "排队中",
+    "doneRow": "完成 · 扣 {{count}} 蘑菇币",
+    "failedRow": "失败，没有扣费",
+    "nothingDone": "没有需要更新的地方，没有扣费。",
+    "allUpToDate": "所有语言版本都是最新的。",
+    "backToLanguages": "返回语言列表"
   },
   "collab": {
     "liveRestoredDeleted": "有人在你编辑时删除了「{{label}}」——你的改动已保留",

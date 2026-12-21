@@ -16,6 +16,7 @@ import * as schema from "./schema.js";
 import { JAM_STATEMENTS } from "./jam-ddl.js";
 import { USER_MUTES_STATEMENTS } from "./user-mutes-ddl.js";
 import { WORLD_AUDIENCE_DDL } from "./world-audience-ddl.js";
+import { WORLD_MULTIPLAYER_TAG_DDL, RECONCILE_MULTIPLAYER_TAGS } from "./world-multiplayer-tag-ddl.js";
 import { CREATIVE_UPLOAD_STATEMENTS } from "./creative-upload-ddl.js";
 import { NATIVE_PLAYTIME_HISTORY_DDLS, NATIVE_PLAYTIME_HISTORY_SNAPSHOT } from "./native-game-playtime-history-ddl.js";
 import {
@@ -432,6 +433,7 @@ const TABLE_DDLS = [
     allow_live_canon_additions BOOLEAN NOT NULL DEFAULT false,
     allow_live_canon_all_state BOOLEAN NOT NULL DEFAULT false,
     retained JSONB,
+    club_locked JSONB,
     sealed_content BOOLEAN NOT NULL DEFAULT false,
     age_rating TEXT NOT NULL DEFAULT 'all', visibility TEXT NOT NULL DEFAULT 'public',
     download_count INTEGER NOT NULL DEFAULT 0,
@@ -678,6 +680,9 @@ const TABLE_DDLS = [
     created_by TEXT REFERENCES "user"(id) ON DELETE SET NULL,
     CONSTRAINT bundle_versions_bundle_version_uq UNIQUE(bundle_id, version)
   )`,
+  // Private packs keep versions too (scripts/2026-12-16-bundle-private-versions.sql).
+  `ALTER TABLE bundle_versions ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT false`,
+  `CREATE INDEX IF NOT EXISTS bundle_versions_private_idx ON bundle_versions (bundle_id, version DESC) WHERE private`,
   `CREATE TABLE IF NOT EXISTS bundle_installs (
     world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
     install_id TEXT NOT NULL,
@@ -970,6 +975,23 @@ const TABLE_DDLS = [
   updated_at timestamp NOT NULL DEFAULT now(),
   CONSTRAINT discover_editorial_singleton CHECK (id = 'published')
 )`,
+  // Careers applications. Apply path: scripts/add-job-applications.sql, run before the code ships.
+  `CREATE TABLE IF NOT EXISTS job_applications (
+  id TEXT PRIMARY KEY,
+  role TEXT NOT NULL,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  experience TEXT NOT NULL,
+  projects TEXT,
+  links TEXT,
+  location TEXT,
+  resume_key TEXT,
+  resume_name TEXT,
+  resume_type TEXT,
+  status TEXT NOT NULL DEFAULT 'new' CONSTRAINT job_applications_status_check CHECK (status IN ('new','archived')),
+  created_at TIMESTAMP NOT NULL DEFAULT now()
+)`,
+  `CREATE INDEX IF NOT EXISTS job_applications_status_created_idx ON job_applications (status, created_at)`,
   // Update log web edits — applied by scripts/add-changelog-entries.sql first;
   // these keep fresh PGlite development databases compatible.
   `CREATE TABLE IF NOT EXISTS changelog_entries (
@@ -1130,6 +1152,17 @@ const INDEX_DDLS = [
   `CREATE INDEX IF NOT EXISTS user_personas_user_id_idx ON user_personas(user_id)`,
   `CREATE INDEX IF NOT EXISTS user_last_active_at_idx ON "user"(last_active_at DESC NULLS LAST)`,
 
+];
+
+/** image_posts.profile_hidden / profile_pinned_at, the same statements as scripts/2026-12-16-profile-works-curation.sql. */
+const PROFILE_WORKS_CURATION_ALTERS = [
+  `ALTER TABLE image_posts ADD COLUMN IF NOT EXISTS profile_hidden BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE image_posts ADD COLUMN IF NOT EXISTS profile_pinned_at TIMESTAMP`,
+];
+
+/** worlds.gallery_videos, the same statement as scripts/add-gallery-videos.sql. */
+const GALLERY_VIDEOS_ALTERS = [
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS gallery_videos JSONB DEFAULT '[]'::jsonb`,
 ];
 
 const COLUMN_ALTERS = [
@@ -1364,6 +1397,10 @@ const COLUMN_ALTERS = [
   `ALTER TABLE image_posts ADD COLUMN IF NOT EXISTS work_recipe JSONB`,
   `ALTER TABLE image_posts ADD COLUMN IF NOT EXISTS element_ids JSONB`,
   `CREATE INDEX IF NOT EXISTS image_posts_kind_public_idx ON image_posts(media_kind, status, approved_at)`,
+  // A maker's own page: works kept off it, works first on it (scripts/2026-12-16-profile-works-curation.sql, by hand first).
+  ...PROFILE_WORKS_CURATION_ALTERS,
+  // A card's trailer video in its preview gallery (scripts/add-gallery-videos.sql, by hand first).
+  ...GALLERY_VIDEOS_ALTERS,
   `ALTER TABLE workbench_elements ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved'`,
   `ALTER TABLE workbench_elements ADD COLUMN IF NOT EXISTS is_sensitive BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE workbench_elements ADD COLUMN IF NOT EXISTS approved_snapshot JSONB`,
@@ -1413,6 +1450,11 @@ const COLUMN_ALTERS = [
   // BEFORE the code ships; these lines only self-heal fresh local DBs.
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_phone_url TEXT`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_phone_crop JSONB`,
+  // Carried-over play. Dev + prod get these via scripts/2026-12-15-carried-world-stats.sql
+  // BEFORE the code ships; these lines only self-heal fresh local DBs.
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS carried_interactions INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS carried_playtime_seconds INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS carried_downloads INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE play_sessions ADD COLUMN IF NOT EXISTS playtime_lease_id TEXT`,
   `ALTER TABLE play_sessions ADD COLUMN IF NOT EXISTS playtime_last_seen_at TIMESTAMP`,
   `ALTER TABLE play_sessions ADD COLUMN IF NOT EXISTS name TEXT`,
@@ -1485,6 +1527,17 @@ const COLUMN_ALTERS = [
   `ALTER TABLE bundles ADD COLUMN IF NOT EXISTS featured_at TIMESTAMP`,
   // Card a pack was made from (scripts/2026-11-18-bundle-source-world.sql).
   `ALTER TABLE bundles ADD COLUMN IF NOT EXISTS source_world_id TEXT REFERENCES worlds(id) ON DELETE SET NULL`,
+  // Limitless packs (scripts/2026-12-13-bundle-age-rating.sql ran on dev + prod first).
+  `ALTER TABLE bundles ADD COLUMN IF NOT EXISTS age_rating TEXT NOT NULL DEFAULT 'all'`,
+  `ALTER TABLE bundles ADD COLUMN IF NOT EXISTS blur_cover BOOLEAN`,
+  `ALTER TABLE bundles ADD COLUMN IF NOT EXISTS pending_age_rating TEXT`,
+  `ALTER TABLE bundles ADD COLUMN IF NOT EXISTS pending_blur_cover BOOLEAN`,
+  // Pack translations (scripts/2026-12-13-bundle-translations.sql ran on dev first).
+  `ALTER TABLE bundles ADD COLUMN IF NOT EXISTS translations JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  `ALTER TABLE bundles ADD COLUMN IF NOT EXISTS pending_translations JSONB`,
+  // Per-turn size for Discover's Light filter (scripts/2026-12-13-world-turn-tokens.sql runs first;
+  // scripts/backfill-world-turn-tokens.mts fills it).
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS turn_tokens INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS multilanguage_overview JSONB`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS favorite_count INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS review_count INTEGER NOT NULL DEFAULT 0`,
@@ -1498,6 +1551,10 @@ const COLUMN_ALTERS = [
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_live_canon_additions BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_live_canon_all_state BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS retained JSONB`,
+  // Member-only entries and folders (scripts/2026-12-16-club-locked-parts.sql).
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS club_locked JSONB`,
+  // A Studio playtest at one club tier (same script); read by raw SQL only, so a database without it plays as before.
+  `ALTER TABLE play_sessions ADD COLUMN IF NOT EXISTS club_play_as TEXT`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS sealed_content BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS blur_cover BOOLEAN`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS language TEXT`,
@@ -2942,6 +2999,8 @@ export async function ensureWorldTagsConstraint() {
     // Embedded single-connection database: no lock convoy to guard against,
     // and the extended protocol cannot run this multi-statement script.
     await executeSqlScript(WORLD_AUDIENCE_DDL);
+    await executeSqlScript(WORLD_MULTIPLAYER_TAG_DDL);
+    await executeSqlScript(RECONCILE_MULTIPLAYER_TAGS);
     return;
   }
   await db.transaction(async (tx) => {
@@ -2958,6 +3017,11 @@ export async function ensureWorldTagsConstraint() {
     WHERE jsonb_array_length(tags) > ${MAX_WORLD_TAGS}
   `));
   await db.execute(sql.raw(tagsConstraintDDL("worlds", "worlds_tags_max")));
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+    await tx.execute(sql.raw(WORLD_MULTIPLAYER_TAG_DDL));
+  });
+  await db.execute(sql.raw(RECONCILE_MULTIPLAYER_TAGS));
 }
 
 /**
@@ -3362,6 +3426,28 @@ export async function ensureCommunityOfficialColumn() {
 }
 
 /**
+ * image_posts.profile_hidden / profile_pinned_at — which shared works a maker's
+ * own page shows, and which come first. Fallback only: the apply path is
+ * scripts/2026-12-16-profile-works-curation.sql run against each DB before
+ * deploy. Probe-first, so a database that already has the columns gets no DDL.
+ */
+export async function ensureProfileWorksCurationColumns() {
+  if (IS_PGLITE) return;
+  await healAdditiveSchema("profile works curation", PROFILE_WORKS_CURATION_ALTERS);
+}
+
+/**
+ * worlds.gallery_videos — a card's trailer video in its preview gallery.
+ * Fallback only: the apply path is scripts/add-gallery-videos.sql run against
+ * each DB before deploy. Probe-first, so a database that already has the
+ * column gets no DDL (and no lock on worlds).
+ */
+export async function ensureGalleryVideosColumn() {
+  if (IS_PGLITE) return;
+  await healAdditiveSchema("worlds.gallery_videos", GALLERY_VIDEOS_ALTERS);
+}
+
+/**
  * Platform-achievement tables + the user.showcased_achievement_id column are
  * additive and safe to self-heal on hosted Postgres (same pattern as
  * ensureWorldReviewTables), so a deploy works even before `db:push`.
@@ -3692,6 +3778,27 @@ export async function ensureQuestBoardSchema() {
  * table shape. Keep the additive schema pieces self-healing so legacy profile
  * "message" buttons do not 500 if a deploy reaches testing before db:push.
  */
+/** Fallback only: migration 0068 is applied by hand before the code ships. */
+export async function ensureChristmasWishes() {
+  await db.execute(sql.raw(`CREATE TABLE IF NOT EXISTS christmas_wishes (
+  id text PRIMARY KEY,
+  user_id text NOT NULL UNIQUE REFERENCES "user"(id) ON DELETE CASCADE,
+  text text NOT NULL,
+  ornament text NOT NULL DEFAULT 'red',
+  show_name boolean NOT NULL DEFAULT true,
+  locale text NOT NULL DEFAULT 'en',
+  hidden_at timestamp,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now()
+)`));
+  // Migration 0069 (what the AI made of each wish), the same fallback.
+  await db.execute(sql.raw(`ALTER TABLE christmas_wishes ADD COLUMN IF NOT EXISTS review text NOT NULL DEFAULT 'ok'`));
+  await db.execute(sql.raw(`ALTER TABLE christmas_wishes ADD COLUMN IF NOT EXISTS review_note text`));
+  await db.execute(sql.raw(`ALTER TABLE christmas_wishes ADD COLUMN IF NOT EXISTS review_why text`));
+  await db.execute(sql.raw(`ALTER TABLE christmas_wishes ADD COLUMN IF NOT EXISTS lang text`));
+  await db.execute(sql.raw(`ALTER TABLE christmas_wishes ADD COLUMN IF NOT EXISTS translations jsonb`));
+}
+
 export async function ensureDmSchema() {
   for (const ddl of DM_SCHEMA_DDLS) {
     await db.execute(sql.raw(ddl));

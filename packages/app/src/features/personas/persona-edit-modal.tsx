@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Camera, Save, Loader2, User, Plus, Trash2, ChevronRight } from "lucide-react";
-import { personaEntriesSchema, MAX_PERSONA_ENTRIES, MAX_PERSONA_ENTRY_TITLE, MAX_PERSONA_ENTRY_CONTENT, MAX_PERSONA_ENTRIES_TOTAL, type PersonaEntry } from "@yumina/shared";
+import { PERSONA_CHAT_FACE_PREF_KEY, normalizePersonaChatFace, personaEntriesSchema, MAX_PERSONA_ENTRIES, MAX_PERSONA_ENTRY_TITLE, MAX_PERSONA_ENTRY_CONTENT, MAX_PERSONA_ENTRIES_TOTAL, type PersonaEntry } from "@yumina/shared";
 import { FieldError } from "@/components/ui/field-error";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -48,6 +48,8 @@ export function PersonaEditModal({ isOpen, onClose, persona }: PersonaEditModalP
   const acceptProfile = useUserProfileStore((s) => s.acceptProfile);
   const [lora, setLora] = useState<ImageLoraBinding | undefined>(undefined);
   const [loraOpen, setLoraOpen] = useState(false);
+  // Show this persona's picture beside the player's own lines in chat (preferences.personaChatFace, by persona id).
+  const [chatFace, setChatFace] = useState(false);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
@@ -63,6 +65,7 @@ export function PersonaEditModal({ isOpen, onClose, persona }: PersonaEditModalP
       const savedLora = persona ? personaLoras(useUserProfileStore.getState().profile?.preferences)[persona.id] : undefined;
       setLora(savedLora);
       setLoraOpen(!!savedLora);
+      setChatFace(!!persona && normalizePersonaChatFace(useUserProfileStore.getState().profile?.preferences?.[PERSONA_CHAT_FACE_PREF_KEY]).includes(persona.id));
       setIsSaving(false);
       setUploadingAvatar(false);
       setAvatarError(null);
@@ -116,21 +119,30 @@ export function PersonaEditModal({ isOpen, onClose, persona }: PersonaEditModalP
         : await createPersona(input);
 
       if (result) {
-        // The persona's illustration LoRA lives in the account's preferences, by persona id.
+        // The persona's illustration LoRA and its chat-face switch live in the account's preferences, by persona id.
+        const patch: Record<string, unknown> = {};
         const saved = personaLoras(preferences);
         if (JSON.stringify(saved[result.id]) !== JSON.stringify(lora)) {
           const next = { ...saved };
           if (lora) next[result.id] = lora;
           else delete next[result.id];
+          patch.personaImageLoras = next;
+        }
+        const faces = normalizePersonaChatFace(preferences?.[PERSONA_CHAT_FACE_PREF_KEY]);
+        const wantFace = chatFace && !!avatarUrl;
+        if (faces.includes(result.id) !== wantFace) {
+          patch[PERSONA_CHAT_FACE_PREF_KEY] = wantFace ? [...faces, result.id] : faces.filter(id => id !== result.id);
+        }
+        if (Object.keys(patch).length) {
           const res = await fetch(`${apiBase}/api/users/me`, {
             method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ preferences: { personaImageLoras: next } }),
+            body: JSON.stringify({ preferences: patch }),
           }).catch(() => null);
           if (!res?.ok) {
             setFormError(t("persona.modal.updateFailed"));
             return;
           }
-          acceptProfile({ preferences: { ...preferences, personaImageLoras: next } });
+          acceptProfile({ preferences: { ...preferences, ...patch } });
         }
         // No pill: the modal closes onto the persona list, which now holds it.
         onClose();
@@ -290,6 +302,14 @@ export function PersonaEditModal({ isOpen, onClose, persona }: PersonaEditModalP
                     </p>
                   </div>
                 </div>
+                {/* Only a persona with a picture has something to show. */}
+                {resolvedAvatar && (
+                  <label className="relative z-10 mt-5 flex items-center justify-between gap-3 rounded-2xl border border-white/10 px-4 py-3 text-sm text-main">
+                    {t("persona.modal.showInChat")}
+                    <input type="checkbox" checked={chatFace} className="accent-gold"
+                      onChange={(event) => setChatFace(event.target.checked)} />
+                  </label>
+                )}
               </div>
             </section>
 

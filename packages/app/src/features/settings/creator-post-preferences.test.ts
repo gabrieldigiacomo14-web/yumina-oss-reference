@@ -53,10 +53,10 @@ test("creator-post setting loads saved opt-out and toggles without changing othe
   const module = { exports: {} as { NotificationsSection: React.ComponentType<any>; loadNotificationPreferences: (raw: unknown) => Record<string, boolean> } };
   const require = createRequire(import.meta.url);
   const passthrough = ({ children }: { children: React.ReactNode }) => React.createElement("div", null, children);
-  new Function("require", "module", "exports", "useTranslation", "Card", "CardIcon", "SectionHeader", "Bell", transform(
+  new Function("require", "module", "exports", "useTranslation", "Card", "CardIcon", "SectionHeader", "Bell", "EmailDigestSettings", transform(
     `${defaults}\n${loader}\n${toggle}\n${section}\nmodule.exports = { NotificationsSection, loadNotificationPreferences };`,
     { transforms: ["typescript", "jsx", "imports"], jsxRuntime: "automatic" },
-  ).code)(require, module, module.exports, () => ({ t: (key: string) => key }), passthrough, () => null, () => null, () => null);
+  ).code)(require, module, module.exports, () => ({ t: (key: string) => key }), passthrough, () => null, () => null, () => null, () => null);
   const { NotificationsSection: Section, loadNotificationPreferences: load } = module.exports;
   assert.equal(load(undefined).creatorPosts, true, "legacy recipients keep receiving opted-in broadcasts");
   let preferences = load({ engagement: false, social: true, library: false, community: true, creatorPosts: false });

@@ -46,12 +46,14 @@ export function askPendingBackgroundConsent(preferences: unknown): void {
   askBackgroundConsent(pendingBackgroundConsents(preferences));
 }
 
-/** Read the profile's waiting notes fresh (they are written in the background) and ask. */
-export async function checkPendingBackgroundConsent(): Promise<void> {
+/** Read the profile's waiting notes fresh (they are written in the background)
+ *  and ask. Returns the AIs that are waiting for an answer. */
+export async function checkPendingBackgroundConsent(): Promise<BackgroundChargeFeature[]> {
   const res = await fetch(`${apiBase}/api/users/me`, { credentials: "include", cache: "no-store" }).catch(() => null);
-  if (!res?.ok) return;
+  if (!res?.ok) return [];
   const body = await res.json().catch(() => null) as { data?: { preferences?: unknown } } | null;
   askPendingBackgroundConsent(body?.data?.preferences);
+  return pendingBackgroundConsents(body?.data?.preferences).map((item) => item.feature);
 }
 
 export function closeBackgroundConsent(): void {

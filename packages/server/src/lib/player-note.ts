@@ -10,6 +10,11 @@
  * follows the same direction, unless the request brings a note of its own: the
  * one the player has open in the composer now. That one replaces the stored
  * note (resolveTurnNote) and is saved where the old one lived (turnNoteRowId).
+ *
+ * The player can keep a note (the pin on the field): the composer then sends
+ * the same note with every turn, and each turn stores it like any other. So the
+ * prompt block never says the note is for one reply only: only this turn's
+ * prompt has it, whether the player wrote it once or keeps it.
  */
 
 export const MAX_PLAYER_NOTE_CHARS = 500;
@@ -36,7 +41,7 @@ export function playerNoteMessage(note: string): { role: "user"; content: string
   return {
     role: "user",
     content: [
-      "[Out-of-character direction from the player, for this reply only. Follow it in how you write this reply. It is not something anyone in the story said or did: do not quote it, mention it, or answer it out of character.]",
+      "[Out-of-character direction from the player. Follow it in how you write this reply. It is not something anyone in the story said or did: do not quote it, mention it, or answer it out of character.]",
       note,
     ].join("\n"),
   };

@@ -9,6 +9,7 @@ import { useFavoritesStore } from "@/edition/slots.state";
 import { useUiStore } from "@/stores/ui";
 
 export interface LibraryItem {
+  playerCapacity?: import("@yumina/shared").PlayerCapacity | null;
   libraryId: string;
   worldId: string;
   worldName: string;
@@ -37,6 +38,7 @@ export interface LibraryItem {
   worldLanguageGroupId?: string | null;
   /** The card's own creation date (not when it was saved — that is `addedAt`). */
   worldCreatedAt?: string | null;
+  worldPublishedAt?: string | null;
   worldTotalTokens?: number | null;
   worldApproxTime?: string | null;
   /** All variant worldIds the user has in their library that share this row's
@@ -64,11 +66,44 @@ export interface LibraryCollection {
 /** Why a collection write was refused, for the message the player sees. */
 export type CollectionWriteError = "nameTaken" | "tooMany" | "failed";
 
+function listedTotalsFrom(all: unknown, safe: unknown): { all: number; safe: number } | null {
+  return typeof all === "number" && typeof safe === "number" ? { all, safe } : null;
+}
+
+/**
+ * The number beside Games. While later pages are still on the server, the unfiltered
+ * list's count is the server's total, not the page's length (a player with 383 games
+ * read "Games (50)"); a filter or a search counts what it shows.
+ */
+export function libraryGamesCount(shown: number, opts: { unfiltered: boolean; hasMore: boolean; showNsfw: boolean; listedTotals: { all: number; safe: number } | null }): number {
+  if (!opts.unfiltered || !opts.hasMore || !opts.listedTotals) return shown;
+  return Math.max(shown, opts.showNsfw ? opts.listedTotals.all : opts.listedTotals.safe);
+}
+
+/**
+ * The server's listed totals after one card leaves or joins the unfiltered Games list (removed, hidden, shown
+ * again), counted as the server counts them (routes/library.ts libraryListedTotals): hidden cards are out, and
+ * the safe count leaves adult cards out. delta is +1 or -1; a card that is not listed either way changes nothing.
+ */
+export function shiftListedTotals(
+  totals: { all: number; safe: number } | null,
+  item: Pick<LibraryItem, "worldIsNsfw"> | undefined,
+  delta: number,
+): { all: number; safe: number } | null {
+  if (!totals || !item || delta === 0) return totals;
+  return { all: totals.all + delta, safe: item.worldIsNsfw ? totals.safe : totals.safe + delta };
+}
+
+const isListed = (shelf: LibraryShelf | null | undefined) => shelf !== "hidden";
+
 interface LibraryStore {
   items: LibraryItem[];
   loading: boolean;
   lastFetchedAt: number | null;
   total: number;
+  /** What the Games tab lists with no filter (hidden cards out), with and without adult cards;
+   *  null until the server has said (it counts every page, the list holds only the loaded ones). */
+  listedTotals: { all: number; safe: number } | null;
   hasMore: boolean;
 
   fetchLibrary: () => Promise<void>;
@@ -126,6 +161,7 @@ export const useLibraryStore = create<LibraryStore>()(
   loading: false,
   lastFetchedAt: null,
   total: 0,
+  listedTotals: null,
   hasMore: false,
   collections: [],
   _cachedLang: "" as string,
@@ -147,10 +183,11 @@ export const useLibraryStore = create<LibraryStore>()(
             credentials: "include",
           });
           if (res.ok) {
-            const { data, total } = await res.json();
+            const { data, total, listedTotal, listedSafeTotal } = await res.json();
             set({
               items: data as LibraryItem[],
               total: total ?? data.length,
+              listedTotals: listedTotalsFrom(listedTotal, listedSafeTotal),
               hasMore: data.length >= LIBRARY_PAGE_SIZE,
               loading: false,
               lastFetchedAt: Date.now(),
@@ -182,10 +219,11 @@ export const useLibraryStore = create<LibraryStore>()(
       });
       if (!res.ok) return;
 
-      const { data, total } = await res.json();
+      const { data, total, listedTotal, listedSafeTotal } = await res.json();
       set({
         items: data as LibraryItem[],
         total: total ?? data.length,
+        listedTotals: listedTotalsFrom(listedTotal, listedSafeTotal),
         hasMore: data.length >= limit,
         lastFetchedAt: Date.now(),
         _cachedLang: i18n.language,
@@ -206,11 +244,12 @@ export const useLibraryStore = create<LibraryStore>()(
         { credentials: "include" },
       );
       if (res.ok) {
-        const { data, total } = await res.json();
+        const { data, total, listedTotal, listedSafeTotal } = await res.json();
         const newItems = data as LibraryItem[];
         set({
           items: [...items, ...newItems],
           total: total ?? items.length + newItems.length,
+          listedTotals: listedTotalsFrom(listedTotal, listedSafeTotal),
           hasMore: newItems.length >= LIBRARY_PAGE_SIZE,
           loading: false,
         });
@@ -237,9 +276,12 @@ export const useLibraryStore = create<LibraryStore>()(
     // The server cascades library-remove → favorite-remove; mirror that so the
     // heart goes dark without a refetch round-trip. Keep the row for rollback.
     const favoriteRow = useFavoritesStore.getState().favorites.find((f) => f.worldId === worldId);
+    // The Games count: a listed card leaving takes one off the server's total (later pages are not loaded).
+    const listedDelta = removed && isListed(removed.shelf) ? -1 : 0;
     // Optimistic update
     set((s) => ({
       items: s.items.filter((i) => i.worldId !== worldId),
+      listedTotals: shiftListedTotals(s.listedTotals, removed, listedDelta),
     }));
     useFavoritesStore.getState().removeLocal([worldId]);
     // R1: the row is already gone from the grid, so a failure has to put it
@@ -250,7 +292,7 @@ export const useLibraryStore = create<LibraryStore>()(
       set((s) => {
         const items = s.items.filter((i) => i.worldId !== worldId);
         items.splice(Math.min(removedIndex, items.length), 0, removed);
-        return { items };
+        return { items, listedTotals: shiftListedTotals(s.listedTotals, removed, -listedDelta) };
       });
       if (favoriteRow) {
         useFavoritesStore.setState((s) => ({
@@ -313,8 +355,14 @@ export const useLibraryStore = create<LibraryStore>()(
     // The collapsed card stands for every language sibling; the server writes
     // the whole group, so the optimistic update matches siblings too.
     const matches = (i: LibraryItem) => i.worldId === worldId || (i.siblingWorldIds?.includes(worldId) ?? false);
-    const before = get().items.find(matches)?.shelf ?? null;
-    set((s) => ({ items: s.items.map((i) => (matches(i) ? { ...i, shelf } : i)) }));
+    const card = get().items.find(matches);
+    const before = card?.shelf ?? null;
+    // Hiding takes the card out of the Games count, showing it again puts it back.
+    const listedDelta = card ? Number(isListed(shelf)) - Number(isListed(before)) : 0;
+    set((s) => ({
+      items: s.items.map((i) => (matches(i) ? { ...i, shelf } : i)),
+      listedTotals: shiftListedTotals(s.listedTotals, card, listedDelta),
+    }));
     try {
       const res = await fetch(`${apiBase}/api/library/${worldId}/shelf`, {
         method: "PATCH",
@@ -325,7 +373,10 @@ export const useLibraryStore = create<LibraryStore>()(
       if (!res.ok) throw new Error(String(res.status));
       return true;
     } catch {
-      set((s) => ({ items: s.items.map((i) => (matches(i) ? { ...i, shelf: before } : i)) }));
+      set((s) => ({
+        items: s.items.map((i) => (matches(i) ? { ...i, shelf: before } : i)),
+        listedTotals: shiftListedTotals(s.listedTotals, card, -listedDelta),
+      }));
       return false;
     }
   },

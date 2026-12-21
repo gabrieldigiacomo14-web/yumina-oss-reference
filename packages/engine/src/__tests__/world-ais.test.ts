@@ -143,7 +143,7 @@ describe("an AI as a first-class item of the card", () => {
     expect(card.worldbooks).toEqual(everyKind);
   });
 
-  it("respells the few things every reader already treats alike, and nothing else", () => {
+  it("says each AI in one way, and still gives a station back in the spelling it had", () => {
     const spelled: Worldbook[] = [
       book("a", { kind: "narrator", history: "own", memoryPool: "cellar" }),
       book("own", { kind: "narrator", history: "own" }),
@@ -153,37 +153,35 @@ describe("an AI as a first-class item of the card", () => {
       book("e", undefined, { runScoped: true, runSummaryPrompt: "What was lost.", memorySubscriptions: [{ sourceBookId: "a", as: "lore", limit: 2 }] }),
       book("f", undefined, { memorySubscriptions: [{ sourceBookId: "a" }] }),
     ];
-    const back = aisToStations(stationsToAis({ worldbooks: json(spelled) })).worldbooks!;
-    // What each of them is, to the code that runs it, has not changed.
+    const lifted = stationsToAis({ worldbooks: json(spelled) });
+    const ai = (id: string) => lifted.ais.find((a) => a.id === id)!;
+    // One way to say each: the pool decides, the defaults are left out, a legacy module is the narrator it always was.
+    expect(ai("a").knows.memory).toEqual({ pool: "cellar" });
+    expect(ai("b")).toMatchObject({ name: "Module b", knows: { lore: "play" } });
+    expect(ai("b").knows.memory).toBeUndefined();
+    expect(ai("c")).toMatchObject({ name: "Module c", makes: "words", when: { kind: "called" } });
+    expect(ai("d")).toMatchObject({ makes: "fields", returns: [{ name: "x", type: "text" }] });
+    expect(ai("e")).toMatchObject({ when: { kind: "player-speaks" }, knows: { memory: { onLeave: "archive", archiveNote: "What was lost." }, sources: [{ kind: "memories", from: "a", as: "lore", limit: 2 }] } });
+    // An AI spelled the plain way carries nothing extra.
+    expect(ai("own").spelled).toBeUndefined();
+    for (const one of lifted.ais) expect(worldAiSchema.safeParse(one).success, one.id).toBe(true);
+    // Back again: every module exactly as it was stored.
+    expect(aisToStations(json(lifted)).worldbooks).toEqual(spelled);
+    expect(aiRoundTripDiff({ worldbooks: spelled })).toEqual([]);
+    // What each of them is, to the code that runs it, is the same either way.
+    const plainly = aisToStations({ ...json(lifted), ais: json(lifted.ais).map(({ spelled: _s, ...rest }) => rest) }).worldbooks!;
     const meaning = (b: Worldbook) => { const { history: _h, name: _n, ...rest } = resolveStation(b) ?? ({} as never); return { ...rest, remembers: resolveStation(b)?.history }; };
     for (const before of spelled) {
-      const after = back.find((b) => b.id === before.id)!;
+      const after = plainly.find((b) => b.id === before.id)!;
       const tidy = (v: unknown) => JSON.parse(JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length ? undefined : x)));
       const drop = ({ answer: _a, ...rest }: Record<string, unknown>) => rest;
       expect(drop(tidy(meaning(after))), before.id).toEqual(drop(tidy(meaning(before))));
     }
-    expect(back.find((b) => b.id === "a")!.station).toEqual({ kind: "narrator", memoryPool: "cellar" });
-    expect(back.find((b) => b.id === "own")!.station).toEqual({ kind: "narrator", history: "own" });
-    expect(back.find((b) => b.id === "b")!.station).toEqual({ kind: "narrator" });
-    expect(back.find((b) => b.id === "c")!.station).toEqual({ kind: "worker", trigger: { on: "ui" } });
-    expect(back.find((b) => b.id === "d")!.station).toEqual({ kind: "worker", trigger: { on: "ui" }, output: [{ name: "x", type: "text" }] });
-    expect(back.find((b) => b.id === "e")).toEqual(book("e", {
-      kind: "narrator", onClose: "archive", archivePrompt: "What was lost.", inputs: [{ kind: "memory", from: "a", as: "lore", limit: 2 }],
-    }));
-    // The check that will be run over stored cards names exactly these.
-    expect(aiRoundTripDiff({ worldbooks: spelled })).toEqual([
-      "worldbooks[0].station.history",
-      "worldbooks[2].station.history", "worldbooks[2].station.name",
-      "worldbooks[3].station.answer", "worldbooks[3].station.sees", "worldbooks[3].station.onError", "worldbooks[3].station.name",
-      "worldbooks[4].station.answer",
-      "worldbooks[5].runScoped", "worldbooks[5].runSummaryPrompt", "worldbooks[5].memorySubscriptions", "worldbooks[5].station",
-      "worldbooks[6].memorySubscriptions", "worldbooks[6].station",
-    ]);
-    // A second pass changes nothing more.
-    expect(aiRoundTripDiff({ worldbooks: back })).toEqual([]);
+    expect(plainly.find((b) => b.id === "a")!.station).toEqual({ kind: "narrator", memoryPool: "cellar" });
+    expect(plainly.find((b) => b.id === "c")!.station).toEqual({ kind: "worker", trigger: { on: "ui" } });
   });
 
-  it("drops only what no AI of that kind acts on, and says so", () => {
+  it("keeps what no AI of that kind acts on, as it was written", () => {
     const odd: Worldbook[] = [
       book("n", { kind: "narrator", trigger: { on: "turns", every: 2 } }),
       book("c", { kind: "custom", trigger: { on: "ui" } }),
@@ -191,11 +189,18 @@ describe("an AI as a first-class item of the card", () => {
       book("plain", undefined, { host: "n" }),
     ];
     const lifted = stationsToAis({ worldbooks: json(odd) });
+    expect(lifted.ais.find((a) => a.id === "n")!.when).toEqual({ kind: "player-speaks" });
     expect(lifted.ais.find((a) => a.id === "self")!.where).toBeNull();
-    expect(aisToStations(lifted).worldbooks!.find((b) => b.id === "plain")).toEqual(odd[3]);
-    expect(aiRoundTripDiff({ worldbooks: odd })).toEqual([
-      "worldbooks[0].station.trigger", "worldbooks[1].station.trigger", "worldbooks[2].host",
-    ]);
+    expect(aisToStations(json(lifted)).worldbooks).toEqual(odd);
+    expect(aiRoundTripDiff({ worldbooks: odd })).toEqual([]);
+  });
+
+  it("stops writing the old spelling back once the AI has been changed", () => {
+    const card = { worldbooks: [book("n", { kind: "narrator", history: "shared", trigger: { on: "turns", every: 2 } })] };
+    const lifted = stationsToAis(json(card));
+    const changed = { ...lifted, ais: lifted.ais.map((a) => (a.id === "n" ? { ...a, knows: { ...a.knows, memory: { own: true } } } : a)) };
+    // The edit is what is stored; a stale `history: "shared"` or trigger is not laid back over it.
+    expect(aisToStations(changed).worldbooks![0]!.station).toEqual({ kind: "narrator", history: "own" });
   });
 
   it("converts a pack's modules the same way, without a story AI", () => {

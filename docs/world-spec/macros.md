@@ -15,7 +15,7 @@ Macros are `{{placeholder}}` tokens in entry content that get replaced at runtim
 | Macro | Replaced With |
 |-------|--------------|
 | `{{char}}` | The name of the card's first enabled `character` entry that isn't inside a scenario with its own AI (else the first enabled character; else the world's name; else "Assistant") |
-| `{{user}}` | Player name: the active persona's name, else the account's username, else `settings.playerName`, else "Player" |
+| `{{user}}` | Player name: the active persona's name, else the account's nickname (its username when the nickname can't be used), else `settings.playerName`, else "Player" |
 
 ### Persona
 | Macro | Replaced With |

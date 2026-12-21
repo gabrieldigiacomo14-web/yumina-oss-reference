@@ -50,7 +50,7 @@ export function scanTextForInlineDataUris(text: unknown): { count: number; total
 export function formatInlineAssetRejection(contextLabel: string, match: { count: number; totalBytes: number }): string {
   const kb = Math.max(1, Math.round(match.totalBytes / 1024));
   const plural = match.count > 1 ? "s" : "";
-  return `${contextLabel} rejected: contains ${match.count} inline base64 data URI${plural} totaling ~${kb}KB. Yumina uses @asset:{assetId} refs (resolved via CDN) or external https:// URLs for images and audio. Upload each embedded asset via the asset picker in Library, then reference it with @asset:{assetId}. For legacy components already containing data URIs, replace each one with an @asset:placeholder ref.`;
+  return `${contextLabel} rejected: contains ${match.count} inline base64 data URI${plural} totaling ~${kb}KB. They could not be stored as files. Reference each picture or sound as @asset:{assetId} or an https:// URL instead.`;
 }
 
 /** Convenience helper for the agent executor: scan + format in one step. Returns null if clean. */

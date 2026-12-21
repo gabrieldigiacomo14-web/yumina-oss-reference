@@ -42,10 +42,15 @@ test("confirmation edits select known items and preserve server-owned binding ta
 });
 
 test("4K costs and existing pictures are reflected in the approval estimate", () => {
-  const batch = normalizeImageBatchProposal({ ...freeBatch(), resolution: "4K" })!;
+  // A model that offers 4K: the default (Seedream 5.5 since 2026-12-13) stops at 2K, and a 4K request on it is
+  // drawn and priced at 2K.
+  const fourK = "google/gemini-nano-banana-3";
+  const batch = normalizeImageBatchProposal({ ...freeBatch(), model: fourK, resolution: "4K" })!;
   batch.items[0]!.existingAssetId = "@asset:already-there";
-  assert.deepEqual(estimateImageBatch(batch, { [SMART_IMAGE_MODEL]: 35 }), { unitMushies: 52.5, estimatedMushies: 472.5 });
+  assert.deepEqual(estimateImageBatch(batch, { [fourK]: 35 }), { unitMushies: 52.5, estimatedMushies: 472.5 });
   assert.equal(editImageBatchProposal(batch, { items: [{ id: "black" }] }), null);
   assert.throws(() => estimateImageBatch(batch, {}), /IMAGE_ESTIMATE_UNAVAILABLE/);
-  assert.throws(() => estimateImageBatch(batch, { [SMART_IMAGE_MODEL]: NaN }), /IMAGE_ESTIMATE_UNAVAILABLE/);
+  assert.throws(() => estimateImageBatch(batch, { [fourK]: NaN }), /IMAGE_ESTIMATE_UNAVAILABLE/);
+  const onDefault = normalizeImageBatchProposal({ ...freeBatch(), resolution: "4K" })!;
+  assert.deepEqual(estimateImageBatch(onDefault, { [SMART_IMAGE_MODEL]: 35 }), { unitMushies: 35, estimatedMushies: 350 });
 });

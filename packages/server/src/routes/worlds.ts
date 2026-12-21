@@ -1,3 +1,4 @@
+import { loadPlayerCapacities } from "../lib/world-player-capacity.js";
 import { canReadFollowerWorld, canResolveWorldAddress, followerWorldAudienceSql } from "../lib/world-follower-access.js";
 import { worldRowColumns } from "../lib/world-columns.js";
 import { nextUntitledName } from "../lib/untitled-name.js";
@@ -27,7 +28,7 @@ import { withWorldPlaytime } from "../lib/world-playtime.js";
 import { reviewPlaytimeQuery } from "../lib/review-playtime.js";
 import { shareArtworkWithLanguageSiblings } from "../lib/language-group-artwork.js";
 import { checkLowRating, hasPlayedWorld } from "../lib/world-rating-rules.js";
-import { getTableColumns, eq, ne, or, and, asc, desc, ilike, sql, inArray, notInArray, isNotNull } from "drizzle-orm";
+import { getTableColumns, eq, ne, or, and, asc, desc, ilike, sql, inArray, notInArray, isNotNull, isNull } from "drizzle-orm";
 import { db, readDb, readForEdit, readOwn, readPublic, flagWrite, type DrizzleDB } from "../db/index.js";
 import { mayReadClubWorld } from "../lib/club-access.js";
 import { canonicalWorldPath, findWorldById } from "../lib/world-address.js";
@@ -47,7 +48,7 @@ import { validateImageUploadSize } from "../lib/image-upload-policy.js";
 import { resolveImageCdn } from "../lib/cdn-url.js";
 import { clampWorldTags, OFFICIAL_WORLD_TAGS, PLAYED_TAG_FILTER_THRESHOLD, MAX_DYNAMIC_FILTER_TAGS } from "@yumina/shared";
 import { canonicalizeTag, LOW_RATING_MAX, isLowRatingReason } from "@yumina/shared";
-import { CLUB_CHECK_FAILED } from "@yumina/shared";
+import { CLUB_CHECK_FAILED, hasWorldSizeBounds, isCacheableWorldSize, parseWorldSizeQuery } from "@yumina/shared";
 import { buildHubTagQuery, parseContentLevelParam } from "../lib/hub-tags.js";
 import { resolveWorldAudience, resolveWorldAudienceEdit } from "../lib/world-audience.js";
 import {
@@ -75,12 +76,11 @@ import { withDatabaseQueryTimeout } from "../db/query-deadline.js";
 import { rateLimitMiddleware, ipRateLimitMiddleware, slidingWindowCheck } from "../middleware/rate-limit.js";
 import { draftWorldUpdateNote, UPDATE_DRAFT_PER_HOUR } from "../lib/world-update-draft.js";
 import { env } from "../lib/env.js";
-import { reportRedditMadeWorld } from "../lib/reddit-returned.js";
 import { serveDiscoveryFeed, DISCOVERY_POLICY_VERSION, DiscoveryCursorError, DiscoveryAdmissionError, discoveryMeasurementEnabled, recordDiscoveryServe } from "../lib/discovery-feed.js";
 import { edition } from "../edition/index.js";
 import { sanitizeContent, stripNulChars } from "../lib/sanitize.js";
 import { createWorldSchema, updateWorldSchema } from "@yumina/shared";
-import { hasPublishableCover, getDiscoverCoverArtIssues, isDefaultWorldName, foreignGamePath } from "@yumina/shared";
+import { MAX_WORLD_UPDATE_CONTENT, MAX_WORLD_UPDATE_TITLE } from "@yumina/shared";
 import { existingInlineDataUris, inlineAssetFailureMessage, saveInlineAssets } from "../lib/inline-assets.js";
 import { libraryInlineUpload } from "../lib/inline-asset-upload.js";
 import {
@@ -109,6 +109,9 @@ import type { AppEnv, SessionUser } from "../lib/types.js";
 import { getBlockStatus, listBlockedUsersForHiding } from "../lib/blocks.js";
 import { approveGroup } from "../lib/approve-review.js";
 import { holdsSealedFrom, parseRetained, redactSchemaFor, redactWorldFor, restoreSealed, sealCopy } from "../lib/sealed-entries.js";
+import { clubBlankSchema, clubDropForCopy } from "../lib/member-parts-gate.js";
+import { ClubPartsError, changeClubLocked } from "../lib/club-parts.js";
+import { parseClubLockChanges } from "../lib/member-parts.js";
 import { queueWorldAiReview } from "../lib/world-ai-review-run.js";
 import {
   getPendingEdit,
@@ -127,12 +130,17 @@ import { computeWorldContextRequirement, getCachedWorldContextRequirement } from
 import { hasWorldDmShareGrant } from "../lib/dm-world-grant.js";
 import { isActiveWorldTester } from "../lib/world-testers.js";
 import { estimateWorldCopyTokens } from "../lib/world-copy-material.js";
-import { getTranslateJob, quoteTranslation, startTranslateJob, TranslateJobError } from "../lib/card-translate-job.js";
-import { parseWorldUpdateNoteBody } from "../lib/world-update-note.js";
+import { estimateWorldTurnTokens } from "../lib/world-turn-tokens.js";
+import { getTranslateJob, quoteAllTranslations, quoteTranslation, startAllTranslations, startTranslateJob, TranslateJobError, versionsBehindOriginal } from "../lib/card-translate-job.js";
+import { publishBlock, SUBMITTABLE_STATUSES } from "../lib/world-publish-checks.js";
+import { parseWorldUpdateNoteBody, type WorldUpdateNoteInput } from "../lib/world-update-note.js";
+import { listGroupPendingState, MAX_GROUP_SUBMIT, submitPendingEditGroup } from "../lib/pending-edit-group.js";
+import { versionStudioStates } from "../lib/language-version-status.js";
+import { translateUpdateNote, UPDATE_NOTE_LANGUAGES, UPDATE_NOTE_TRANSLATE_PER_HOUR } from "../lib/update-note-translate.js";
 import { createWorldUnpublishRoutes } from "./world-unpublish.js";
-import { stampCompiledLater } from "../lib/card-code/stamp.js";
-import { CARD_CODE_HEADER, compileKeptUiFor, keepKeptUiStamped, playerSchema, withoutMinifiedStamp } from "../lib/card-code/source.js";
-import { REMIX_PUBLISH_MESSAGES, remixPublishBlock } from "../lib/remix-publish.js";
+import { moveCodeToCdnLater, stampCompiledLater } from "../lib/card-code/stamp.js";
+import { prepareCompiledForSave } from "../lib/card-code/save.js";
+import { CARD_CODE_HEADER, CARD_CODE_REF_HEADER, compileKeptUiFor, keepKeptUiStamped, playerSchema, withoutMinifiedStamp } from "../lib/card-code/source.js";
 import { holdsInLibrary, moveSavesToCopy, removedCardOpenToHolders } from "../lib/removed-card.js";
 import { TRASHED_CARD_PREFIX, purgeDeletedWorlds, trashWorld, worldLive } from "../lib/world-trash.js";
 import { createWorldUpdateEditRoutes } from "./world-update-edits.js";
@@ -188,8 +196,9 @@ worldRoutes.route("/", createWorldUnpublishRoutes(db, authMiddleware, rateLimitM
 const MAX_FEED_OFFSET = 600;
 
 function isCleanRecommendedQuery(query: Record<string, string>): boolean {
+  // A size bound narrows the catalog like a tag, so it leaves the cursor feed.
   return query.feed === "recommended" && !query.q?.trim() && !query.tag && !query.tags
-    && !query.creatorId && !query.game && query.followedOnly !== "true";
+    && !query.creatorId && !query.game && query.followedOnly !== "true" && !hasWorldSizeBounds(parseWorldSizeQuery(query));
 }
 
 // No global auth — browse routes use optionalAuthMiddleware, write routes use authMiddleware
@@ -362,9 +371,11 @@ function getOptionalUser(c: { get: (key: "user") => SessionUser }) {
   }
 }
 
-async function resolveHubMedia<T extends { id: string; gamePath?: string | null; description?: string | null; thumbnailUrl: string | null; landscapeCoverUrl?: string | null; landscapeCoverPhoneUrl?: string | null; creatorImage: string | null }>(rows: T[], preview = false) {
+async function resolveHubMedia<T extends { id: string; gamePath?: string | null; description?: string | null; thumbnailUrl: string | null; landscapeCoverUrl?: string | null; landscapeCoverPhoneUrl?: string | null; creatorImage: string | null }>(rd: DrizzleDB, rows: T[], preview = false) {
+  const capacityById = await loadPlayerCapacities(rd, rows.map(row => row.id));
   const resolved = rows.map((row) => ({
     ...row,
+    playerCapacity: capacityById.get(row.id) ?? null,
     // Every browse list (and the feed cache) passes through here.
     ...(row.description !== undefined ? { description: listDescription(row.description) } : {}),
     thumbnailUrl: resolveImageCdn(row.thumbnailUrl),
@@ -516,8 +527,10 @@ worldRoutes.get("/", authMiddleware, async (c) => {
 
   // Only resolve thumbnails for list view — gallery images resolved lazily in GET /:id
   // My Projects is a creator view and shows each primary variant as-is.
+  const capacities = libraryScope ? await loadPlayerCapacities(rd, result.map(w => w.id)) : undefined;
   const resolved = result.map((w) => ({
     ...w,
+    ...(capacities && { playerCapacity: capacities.get(w.id) ?? null }),
     thumbnailUrl: resolveImageCdn(w.thumbnailUrl),
     landscapeCoverUrl: resolveImageCdn(w.landscapeCoverUrl ?? null),
     landscapeCoverPhoneUrl: resolveImageCdn(w.landscapeCoverPhoneUrl ?? null),
@@ -796,7 +809,7 @@ worldRoutes.get("/hub/hero-worlds", optionalAuthMiddleware, async (c) => {
     .where(and(...baseFilters.conditions, slotCondition, ...(configuredSlots ? [eq(worlds.visibility, "public")] : [])))
     .orderBy(desc(worlds.updatedAt), desc(worlds.createdAt));
 
-  const mediaResolved = await resolveHubMedia(result, c.get("discoverPreviewEnabled"));
+  const mediaResolved = await resolveHubMedia(rd, result, c.get("discoverPreviewEnabled"));
   const configuredWorlds = configuredSlots?.flatMap(slot => {
     const pinned = mediaResolved.find(w => w.id === slot.worldId);
     if (!pinned) return [];
@@ -839,7 +852,7 @@ worldRoutes.get("/batch", optionalAuthMiddleware, async (c) => {
       ...(currentUser && !currentUser.limitedContentOnly ? [] : [eq(worlds.ageRating, "all")]),
     ));
 
-  const mediaResolved = await resolveHubMedia(result, c.get("discoverPreviewEnabled"));
+  const mediaResolved = await resolveHubMedia(rd, result, c.get("discoverPreviewEnabled"));
 
   // Preserve requested order
   const byId = new Map(mediaResolved.map((w) => [w.id, w]));
@@ -903,6 +916,8 @@ worldRoutes.get("/hub", async (c, next) => {
   const gameParam = c.req.query("game");
   const gameId = gameParam && /^(?:steam:\d{1,12}|[a-z0-9][a-z0-9-]{1,63})$/.test(gameParam) ? gameParam : undefined;
   const followedOnly = c.req.query("followedOnly") === "true";
+  // Typed bounds (maxTurnTokens / minTotalTokens); an old size=light|detailed link fills the matching one.
+  const { maxTurnTokens, minTurnTokens, minTotalTokens, maxTotalTokens } = parseWorldSizeQuery(c.req.query());
   const limit = Math.min(Math.max(parseInt(c.req.query("limit") || "50") || 50, 1), 100);
   const offset = Math.max(parseInt(c.req.query("offset") || "0") || 0, 0);
   const completeCatalog = isCleanRecommendedQuery(c.req.query());
@@ -975,6 +990,10 @@ worldRoutes.get("/hub", async (c, next) => {
     creatorId,
     gameId,
     followedOnly,
+    maxTurnTokens,
+    minTurnTokens,
+    minTotalTokens,
+    maxTotalTokens,
     lang,
     feed,
     preferredLang,
@@ -1002,7 +1021,7 @@ worldRoutes.get("/hub", async (c, next) => {
         signalDatabase: readPublic(),
       });
       const rankingMs = performance.now() - startedAt;
-      const data = await resolveHubMedia(page.data.map(stripRecommendationInternals) as any[], c.get("discoverPreviewEnabled"));
+      const data = await resolveHubMedia(rd, page.data.map(stripRecommendationInternals) as any[], c.get("discoverPreviewEnabled"));
       let attributionToken: string | undefined;
       const measurementStartedAt = performance.now();
       if (discoveryMeasurementEnabled()) {
@@ -1062,9 +1081,11 @@ worldRoutes.get("/hub", async (c, next) => {
     // narrower (already cheap) and would explode the key space. Everything that
     // changes the OUTPUT is encoded in the key — user/guest, lang, sort, the
     // EFFECTIVE contentLevel + nsfwOnly (so a safe-mode user is never served a
-    // cached adult feed), and the page window.
+    // cached adult feed), and the page window. Typed size bounds are open-ended
+    // like tags, so only the two presets' values are cached.
     const feedCacheKey =
       !q && baseFilters.tagList.length === 0 && !creatorId && !gameId && !baseFilters.followedOnly
+        && isCacheableWorldSize({ maxTurnTokens, minTurnTokens, minTotalTokens, maxTotalTokens })
         ? await resolveRecommendedFeedCacheKey({
             userId: currentUser?.id,
             preferredLang: baseFilters.preferredLang,
@@ -1075,6 +1096,10 @@ worldRoutes.get("/hub", async (c, next) => {
             limit,
             rotationBucket,
             starterKey: starter?.key,
+            maxTurnTokens,
+            minTurnTokens,
+            minTotalTokens,
+            maxTotalTokens,
           })
         : null;
 
@@ -1200,7 +1225,7 @@ worldRoutes.get("/hub", async (c, next) => {
         : ranking;
 
       const stripped = ranked.data.map((candidate) => stripRecommendationInternals(candidate));
-      const mediaResolved = await resolveHubMedia(stripped as any[], c.get("discoverPreviewEnabled"));
+      const mediaResolved = await resolveHubMedia(rd, stripped as any[], c.get("discoverPreviewEnabled"));
 
       // Populate the output cache. Fire-and-forget: never add a Redis round-trip
       // to the (already slow) cold path before responding. The helper swallows
@@ -1314,7 +1339,7 @@ worldRoutes.get("/hub", async (c, next) => {
       .where(whereClause),
   ]);
 
-  const mediaResolved = await resolveHubMedia(result, c.get("discoverPreviewEnabled"));
+  const mediaResolved = await resolveHubMedia(rd, result, c.get("discoverPreviewEnabled"));
 
   // Phase 3 analytics: log every served feed — not just the recommended
   // path — so we can compare CTR across surfaces. `tier` is null here
@@ -1483,7 +1508,7 @@ worldRoutes.get("/featured", optionalAuthMiddleware, async (c, next) => {
     })
     .filter((r): r is NonNullable<typeof r> => !!r);
 
-  const mediaResolved = await resolveHubMedia(ordered);
+  const mediaResolved = await resolveHubMedia(rd, ordered);
 
   c.header("Cache-Control", currentUser ? "private, no-store" : "public, max-age=60, s-maxage=60, stale-while-revalidate=300");
   c.header("Vary", "Cookie");
@@ -1592,7 +1617,7 @@ worldRoutes.get("/featured", optionalAuthMiddleware, async (c) => {
     .filter((r): r is NonNullable<typeof r> => !!r);
 
   const unique = ordered.filter((row, i, all) => all.findIndex(other => (other.languageGroupId ?? other.id) === (row.languageGroupId ?? row.id)) === i);
-  const mediaResolved = await resolveHubMedia(unique, c.get("discoverPreviewEnabled"));
+  const mediaResolved = await resolveHubMedia(rd, unique, c.get("discoverPreviewEnabled"));
 
   return c.json({ data: mediaResolved, layout, ...(rolling ? { rolling: { turn: rolling.turn, rows: rolling.rows } } : {}) });
 });
@@ -1772,8 +1797,11 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
         averageRating: aggregatedCounters.averageRating,
         tags: worlds.tags,
         galleryImages: worlds.galleryImages,
+        galleryVideos: worlds.galleryVideos,
         announcement: worlds.announcement,
         totalTokens: worlds.totalTokens,
+        // What every turn sends (0 = not worked out): the card page shows it next to the content size.
+        turnTokens: worlds.turnTokens,
         approxTime: worlds.approxTime,
         language: worlds.language,
         languageGroupId: worlds.languageGroupId,
@@ -1787,6 +1815,8 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
           FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${worlds.schema}->'entries') = 'array' THEN ${worlds.schema}->'entries' ELSE '[]'::jsonb END) e
           WHERE e->>'role' = 'character' AND coalesce(e->>'portrait', '') <> '')`,
         createdAt: worlds.createdAt,
+        // The card's Details strip says "Published <day>"; without this a card opened from a link said "Created".
+        publishedAt: worlds.publishedAt,
         updatedAt: worlds.updatedAt,
         creatorName: user.name,
         creatorUsername: user.username,
@@ -1804,7 +1834,11 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
   // The live row's code, before any held-edit overlay below: without a
   // precompiled copy it is stamped in the background (lib/card-code/stamp.ts).
   // The editor's own read stamps at save instead.
-  if (!isPreview && !forEdit && "schema" in world) stampCompiledLater(world);
+  if (!isPreview && !forEdit && "schema" in world) {
+    stampCompiledLater(world);
+    // A big stamp still in the row moves to the CDN (lib/card-code/store.ts).
+    moveCodeToCdnLater(world);
+  }
   if (!isPreview && "schema" in world) keepKeptUiStamped(world as { id: string; updatedAt: Date | string | null; schema: unknown; retained?: unknown });
 
   // The reads below that do not depend on each other start together; each is
@@ -2020,6 +2054,10 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
   if (world.galleryImages && Array.isArray(world.galleryImages)) {
     world.galleryImages = (world.galleryImages as string[]).map((img) => resolveImageCdn(img) ?? img);
   }
+  // The trailer video's storage key, as an address the player can stream (the CDN route answers byte ranges).
+  if (world.galleryVideos && Array.isArray(world.galleryVideos)) {
+    world.galleryVideos = (world.galleryVideos as string[]).map((video) => resolveImageCdn(video) ?? video);
+  }
 
   // Resolve S3 keys inside multilanguageOverview entries (editor needs CDN URLs)
   if (world.multilanguageOverview) {
@@ -2067,16 +2105,24 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
     );
   }
 
+  // Entries and folders the creator keeps for their club go out blank, marked with the rank, to a viewer below it
+  // (lib/member-parts.ts): the editor's download as much as a player's read.
+  if (!isPreview && "schema" in world) {
+    (world as { schema: unknown }).schema = await clubBlankSchema(world.schema, world, currentUser?.id, forEdit ? "edit" : "play", { team: readsAll });
+  }
+
   // Which entries are kept is the author's own setting; nobody outside the team is told.
   if (currentUser?.id !== world.creatorId && !readsAll && "retained" in world) {
     (world as { retained?: unknown }).retained = null;
   }
+  if (!readsAll && "clubLocked" in world) (world as { clubLocked?: unknown }).clubLocked = null;
 
   // A player's copy carries the interface's compiled code without its source
   // (lib/card-code/source.ts).
   if (!isPreview && !forEdit && "schema" in world) {
     (world as { schema: unknown }).schema = playerSchema(world, {
       clientFormat: c.req.header(CARD_CODE_HEADER),
+      clientRefs: c.req.header(CARD_CODE_REF_HEADER),
       isCreator: currentUser?.id === world.creatorId,
     });
   }
@@ -2187,6 +2233,13 @@ worldRoutes.post("/", authMiddleware, rateLimitMiddleware("content-creation"), a
   await snapshotForeignTriggers(worldLoraBindings(parsed.data.schema), currentUser.id);
   // A new card's comments (an import, a copy) are its maker's to have written.
   if (parsed.data.schema) parsed.data.schema = stampCommentAuthors(null, parsed.data.schema, { id: currentUser.id, name: currentUser.name, image: currentUser.image ?? null });
+  // A new card's compiled interface: on the CDN when big, else compiled after (lib/card-code/save.ts).
+  let compileAfterCreate = false;
+  if (parsed.data.schema) {
+    const prepared = await prepareCompiledForSave(parsed.data.schema, null);
+    parsed.data.schema = prepared.schema;
+    compileAfterCreate = prepared.needsStamp;
+  }
   let totalTokens = 0;
   try {
     const entries = ((parsed.data.schema as any)?.entries as Array<{ content?: string }>) ?? [];
@@ -2194,6 +2247,7 @@ worldRoutes.post("/", authMiddleware, rateLimitMiddleware("content-creation"), a
   } catch {
     // Malformed schema — default to 0 tokens rather than crashing
   }
+  const turnTokens = estimateWorldTurnTokens(parsed.data.schema);
 
   // Extract language from schema if not provided at top level. Normalize the
   // resolved value so regional codes from imported card JSON ("zh-CN" from
@@ -2236,14 +2290,12 @@ worldRoutes.post("/", authMiddleware, rateLimitMiddleware("content-creation"), a
       language,
       creatorId: currentUser.id,
       totalTokens,
+      turnTokens,
     })
     .returning();
     if (result[0]) await checkpointWorld(tx, result[0].id, "save");
     return result;
   });
-
-  // A new signup making a world is one of the conversions ads optimize for.
-  if (result[0]?.id) reportRedditMadeWorld(currentUser.id);
 
   // Phase 2.5: populate search_doc_normalized after the row is committed.
   // Non-blocking — search still works via search_doc if this fails.
@@ -2252,8 +2304,28 @@ worldRoutes.post("/", authMiddleware, rateLimitMiddleware("content-creation"), a
       console.warn("[WORLDS] syncSearchDocNormalized failed on insert:", err);
     });
   }
+  if (compileAfterCreate && result[0]) stampCompiledLater(result[0]);
 
   return c.json({ data: result[0] }, 201);
+});
+
+// POST /api/worlds/:id/club-locked — change which parts the card keeps for the creator's club (creator only).
+// The body lists the parts whose mark changes, never the whole set: the stored marks are the ones changed, under a
+// lock, on the card and on the creator's other language versions of it (lib/club-parts.ts changeClubLocked). The card
+// itself is not saved again, so nothing goes to review and an update already in review stays there.
+worldRoutes.post("/:id/club-locked", authMiddleware, async (c) => {
+  const currentUser = c.get("user");
+  const body = await c.req.json().catch(() => null);
+  const changes = parseClubLockChanges((body as { changes?: unknown } | null)?.changes);
+  if (!changes) return c.json({ error: "Invalid changes", code: "INVALID_CHANGES" }, 400);
+  try {
+    const clubLocked = await changeClubLocked(c.req.param("id"), currentUser.id, changes);
+    if (clubLocked === undefined) return c.json({ error: "World not found or not authorized" }, 404);
+    return c.json({ data: { clubLocked } });
+  } catch (error) {
+    if (error instanceof ClubPartsError) return c.json({ error: error.message, code: error.code }, 409);
+    throw error;
+  }
 });
 
 // PATCH /api/worlds/:id — update world (owner only, auth required)
@@ -2404,6 +2476,13 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
     if (parsed.data.allowEdit === false) (parsed.data as Record<string, unknown>).retained = null;
   }
   if (liveRow?.sealedContent && parsed.data.allowCustomApi === true) parsed.data.allowCustomApi = false;
+  // Parts kept for the creator's club are changed part by part (POST /:id/club-locked above). A page loaded before
+  // 2026-12-17 still sends the whole set it read when it opened, which wrote over every mark made since from another
+  // tab or another language version. Refused, never dropped: that page shows the save failed and puts its lock back,
+  // and a reload brings the page that sends changes. (A collaborator's copy of the field is already gone, above.)
+  if (parsed.data.clubLocked !== undefined) {
+    return c.json({ error: "Reload this page to change what the card keeps for your club", code: "CLUB_LOCKS_RELOAD" }, 409);
+  }
 
   // ── name ↔ schema.name invariant ──
   // worlds.name is the single display-name truth (hub, review queue, library,
@@ -2528,6 +2607,14 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
       inlineAssetsSaved = saved.saved;
     }
   }
+  // The compiled interface: kept when built from these files, on the CDN when
+  // big, else compiled by the server right after (lib/card-code/save.ts).
+  let compileAfterSave = false;
+  if (parsed.data.schema) {
+    const prepared = await prepareCompiledForSave(parsed.data.schema, storedSchema ?? liveRow?.schema);
+    parsed.data.schema = prepared.schema;
+    compileAfterSave = prepared.needsStamp;
+  }
 
   let normalizedTags = parsed.data.tags
     ? normalizeTagsForStorage(parsed.data.tags)
@@ -2620,6 +2707,7 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
     } catch {
       computedTokens = { totalTokens: 0 };
     }
+    computedTokens.turnTokens = estimateWorldTurnTokens(parsed.data.schema);
   }
 
   // Apply the held-edit mutation (if any) and the live worlds UPDATE atomically.
@@ -2839,6 +2927,8 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
     });
   }
 
+  // A save without a current compiled copy gets one now, not at the next play.
+  if (compileAfterSave && updated.updatedAt) stampCompiledLater(updated as { id: string; updatedAt: Date; schema: unknown });
   // Keeping the interface sends it out compiled: make sure that copy exists.
   if ((parsed.data.retained as { ui?: boolean } | null | undefined)?.ui) keepKeptUiStamped(updated as { id: string; updatedAt: Date; schema: unknown; retained?: unknown });
 
@@ -2927,6 +3017,73 @@ worldRoutes.post("/:id/publish", authMiddleware, rateLimitMiddleware("publishing
   }, 410);
 });
 
+const statusRowColumns = {
+  id: worlds.id,
+  status: worlds.status,
+  creatorId: worlds.creatorId,
+  name: worlds.name,
+  variantLabel: worlds.variantLabel,
+  thumbnailUrl: worlds.thumbnailUrl,
+  languageGroupId: worlds.languageGroupId,
+  language: worlds.language,
+  tags: worlds.tags,
+  landscapeCoverUrl: worlds.landscapeCoverUrl,
+  coverCrop: worlds.coverCrop,
+  landscapeCoverCrop: worlds.landscapeCoverCrop,
+  retained: worlds.retained,
+  sealedContent: worlds.sealedContent,
+  sourceWorldId: worlds.sourceWorldId,
+};
+const selectStatusRows = () => db.select(statusRowColumns).from(worlds);
+type StatusRow = Awaited<ReturnType<typeof selectStatusRows>>[number];
+
+/** What happened to one language version when several were published or taken down together. */
+interface StatusGroupResult {
+  worldId: string;
+  name: string | null;
+  language: string | null;
+  variantLabel: string | null;
+  outcome: "submitted" | "live" | "in_review" | "unpublished" | "not_live" | "failed";
+  code?: string;
+  error?: string;
+}
+
+// GET /api/worlds/:id/publish-group — the card's language versions, as the
+// publish and take-down dialogs offer them: where each stands, the first check
+// that would stop it entering review, and whether its translation is behind.
+worldRoutes.get("/:id/publish-group", authMiddleware, async (c) => {
+  const currentUser = c.get("user");
+  const worldId = c.req.param("id");
+  // Publication controls read primary: a lagging replica must not widen or narrow the list.
+  const [anchor] = await db.select(statusRowColumns).from(worlds)
+    .where(and(eq(worlds.id, worldId), eq(worlds.creatorId, currentUser.id)));
+  if (!anchor) return c.json({ error: "World not found", code: "NOT_FOUND" }, 404);
+  const rows = anchor.languageGroupId
+    ? await db.select({ ...statusRowColumns, isPrimaryVariant: worlds.isPrimaryVariant }).from(worlds)
+      .where(and(eq(worlds.languageGroupId, anchor.languageGroupId), eq(worlds.creatorId, currentUser.id), worldLive))
+      .orderBy(desc(worlds.isPrimaryVariant), asc(worlds.createdAt))
+    : [{ ...anchor, isPrimaryVariant: true }];
+  const [discover, translation] = await Promise.all([
+    discoverAccess(currentUser.id),
+    anchor.languageGroupId && rows.length > 1
+      ? versionsBehindOriginal(currentUser.id, anchor.languageGroupId).catch(() => null)
+      : null,
+  ]);
+  const variants = await Promise.all(rows.map(async (row) => ({
+    worldId: row.id,
+    name: row.name,
+    language: row.language ?? null,
+    variantLabel: row.variantLabel ?? null,
+    isPrimaryVariant: row.isPrimaryVariant ?? true,
+    status: row.status,
+    issue: SUBMITTABLE_STATUSES.has(row.status)
+      ? (await publishBlock(row, currentUser.id, discover.enabled))?.body.code ?? null
+      : null,
+    behind: !!translation?.behind.has(row.id),
+  })));
+  return c.json({ data: { variants } });
+});
+
 // POST /api/worlds/:id/status — change world status
 // Author-driven transitions only. Admin approval / rejection lives in
 // admin-moderation.ts. Direct draft -> published and unpublished -> published
@@ -2935,11 +3092,27 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
   const currentUser = c.get("user");
   const worldId = c.req.param("id");
 
-  let body: { status: string; isNsfw?: boolean; allowEdit?: boolean; allowCustomApi?: boolean; allowReviews?: boolean; allowSessionSharing?: boolean; allowCommunityCitations?: boolean; allowLiveCanon?: boolean; allowLiveCanonAdditions?: boolean; allowLiveCanonAllState?: boolean; blurCover?: boolean | null; ageRating?: string; visibility?: string; targetAudience?: string };
+  let body: { status: string; worldIds?: unknown; settingsFrom?: unknown; isNsfw?: boolean; allowEdit?: boolean; allowCustomApi?: boolean; allowReviews?: boolean; allowSessionSharing?: boolean; allowCommunityCitations?: boolean; allowLiveCanon?: boolean; allowLiveCanonAdditions?: boolean; allowLiveCanonAllState?: boolean; blurCover?: boolean | null; ageRating?: string; visibility?: string; targetAudience?: string };
   try {
     body = await c.req.json();
   } catch {
     return c.json({ error: "Invalid JSON body" }, 400);
+  }
+
+  // `worldIds`: the card's other versions the creator ticked (any language, a
+  // second version of one language too), sent to review or taken down with
+  // this one. Without it only this card changes (older clients). Each version
+  // is checked on its own and answered in `results`. When the creator leaves
+  // the card they opened unticked, the dialog sends the first ticked version
+  // as `:id` instead, so `:id` itself always changes.
+  let otherIds: string[] | null = null;
+  if (body.worldIds !== undefined) {
+    if (!Array.isArray(body.worldIds) || body.worldIds.some((id) => typeof id !== "string" || !id || id.length > 128)) {
+      return c.json({ error: "worldIds must be a list of ids" }, 400);
+    }
+    const ids = [...new Set(body.worldIds as string[])].filter((id) => id !== worldId);
+    if (ids.length > MAX_GROUP_SUBMIT) return c.json({ error: `Pick at most ${MAX_GROUP_SUBMIT} versions` }, 400);
+    otherIds = ids;
   }
 
   // Backward-compat: users with stale browser bundles still send the old
@@ -2955,26 +3128,27 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
   }
 
   const existing = await db
-    .select({
-      id: worlds.id,
-      status: worlds.status,
-      creatorId: worlds.creatorId,
-      name: worlds.name,
-      thumbnailUrl: worlds.thumbnailUrl,
-      languageGroupId: worlds.languageGroupId,
-      language: worlds.language,
-      tags: worlds.tags,
-      landscapeCoverUrl: worlds.landscapeCoverUrl,
-      coverCrop: worlds.coverCrop,
-      landscapeCoverCrop: worlds.landscapeCoverCrop,
-      retained: worlds.retained,
-      sealedContent: worlds.sealedContent,
-      sourceWorldId: worlds.sourceWorldId,
-    })
+    .select(statusRowColumns)
     .from(worlds)
     .where(and(eq(worlds.id, worldId), eq(worlds.creatorId, currentUser.id)));
 
   if (existing.length === 0) return c.json({ error: "World not found" }, 404);
+
+  // The other versions asked for: this creator's, in this card's language group.
+  const anchorGroup = existing[0]!.languageGroupId;
+  const others = otherIds && otherIds.length > 0 && anchorGroup
+    ? await db.select(statusRowColumns).from(worlds).where(and(
+      inArray(worlds.id, otherIds),
+      eq(worlds.creatorId, currentUser.id),
+      eq(worlds.languageGroupId, anchorGroup),
+      worldLive,
+    ))
+    : [];
+  const othersById = new Map(others.map((row) => [row.id, row]));
+  const resultBase = (row: { id: string; name: string; language: string | null; variantLabel: string | null }) =>
+    ({ worldId: row.id, name: row.name, language: row.language, variantLabel: row.variantLabel });
+  const notFound = (id: string): StatusGroupResult =>
+    ({ worldId: id, name: null, language: null, variantLabel: null, outcome: "failed", code: "NOT_FOUND", error: "Not a language version of this card" });
 
   const currentStatus = existing[0]!.status;
   const newStatus = body.status;
@@ -3007,18 +3181,41 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
 
   // ─── Submit-for-review branch ─────────────────────────────────────
   if (newStatus === "pending_review") {
-    // Discover routes filter by `worlds.language`; cards published with
-    // a NULL/empty language used to leak across every Discover language
-    // (the old buildWorldLanguageScopeCondition treated NULL as a
-    // "legacy" wildcard). Block submission instead — the author can set
-    // a language in the editor in one click. Pairs with the removal of
-    // the `language IS NULL` branch in recommendations.ts.
-    if (!existing[0]!.language || existing[0]!.language.trim() === "") {
-      return c.json({
-        error: "World is missing a language. Set the primary language in the editor before submitting for review.",
-        code: "LANGUAGE_REQUIRED",
-      }, 400);
+    // `settingsFrom`: a live version of this card. Sending the languages not yet
+    // live from its update dialog, they go out with its settings (rating,
+    // audience, visibility, who may copy or review it), read here, not from the client.
+    if (body.settingsFrom !== undefined) {
+      if (typeof body.settingsFrom !== "string" || !anchorGroup) return c.json({ error: "settingsFrom must be a live version of this card" }, 400);
+      const [live] = await db.select().from(worlds).where(and(
+        eq(worlds.id, body.settingsFrom),
+        eq(worlds.creatorId, currentUser.id),
+        eq(worlds.languageGroupId, anchorGroup),
+        eq(worlds.status, "published"),
+        worldLive,
+      ));
+      if (!live) return c.json({ error: "settingsFrom must be a live version of this card", code: "SETTINGS_SOURCE_NOT_LIVE" }, 400);
+      body = {
+        ...body,
+        ageRating: live.ageRating ?? "all",
+        isNsfw: live.isNsfw ?? undefined,
+        visibility: live.visibility ?? undefined,
+        targetAudience: live.targetAudience ?? undefined,
+        allowEdit: live.allowEdit ?? undefined,
+        allowCustomApi: live.allowCustomApi,
+        allowReviews: live.allowReviews,
+        allowSessionSharing: live.allowSessionSharing,
+        allowCommunityCitations: live.allowCommunityCitations,
+        allowLiveCanon: live.allowLiveCanon,
+        allowLiveCanonAdditions: live.allowLiveCanonAdditions,
+        allowLiveCanonAllState: live.allowLiveCanonAllState,
+        blurCover: live.blurCover,
+      };
     }
+    const discoverEnabled = (await discoverAccess(currentUser.id)).enabled;
+    // The card the creator is looking at must pass on its own; nothing is
+    // submitted otherwise, so they fix it and try again.
+    const anchorBlock = await publishBlock(existing[0]!, currentUser.id, discoverEnabled);
+    if (anchorBlock) return c.json(anchorBlock.body, anchorBlock.status);
 
     // Canonical adult value is "sensitive" (migration 0027 / commit 60fc8321).
     // The publish modal sends "sensitive"; older clients may send "r18"/"r18g".
@@ -3039,9 +3236,6 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
       ? body.targetAudience
       : (isNsfw ? "male" : "all");
     const allowEdit = body.allowEdit ?? true;
-    // A card with kept entries, or a copy holding someone's kept text, plays
-    // on official keys only.
-    const allowCustomApi = existing[0]!.sealedContent || parseRetained(existing[0]!.retained) ? false : (body.allowCustomApi ?? true);
     const allowReviews = body.allowReviews ?? true;
     const allowSessionSharing = body.allowSessionSharing ?? true;
     const allowCommunityCitations = body.allowCommunityCitations ?? true;
@@ -3053,88 +3247,25 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
     // that needs hiding means the card belongs in Limitless (Jason, 11/09).
     const blurCover = isNsfw ? (body.blurCover ?? true) : false;
 
-    // The creator picked one card. Language siblings may be unfinished drafts
-    // or separate releases, so neither validate nor submit them implicitly.
-    // Ownership and this card's transition were checked above.
-    const submittable = [existing[0]!];
-
-    // A copy of someone else's card goes out as a remix, credited to the
-    // original on its page, while that original is on Discover and still lets
-    // others edit (lib/remix-publish.ts).
-    if (existing[0]!.sourceWorldId) {
-      const [source] = await db
-        .select({ creatorId: worlds.creatorId, status: worlds.status, isPublished: worlds.isPublished, allowEdit: worlds.allowEdit })
-        .from(worlds)
-        .where(eq(worlds.id, existing[0]!.sourceWorldId))
-        .limit(1);
-      const blocked = remixPublishBlock(source ?? null, currentUser.id);
-      if (blocked) return c.json({ error: REMIX_PUBLISH_MESSAGES[blocked], code: blocked }, 403);
-    }
-
-    // A card's game page opens in a first-party frame with the player's
-    // session. Review reads the story, not this field, so a card naming any
-    // page but one of ours is stopped here, before it can reach review at all.
-    const [gameRow] = await db
-      .select({ path: sql<string | null>`${worlds.schema}->'game'->>'path'` })
-      .from(worlds)
-      .where(eq(worlds.id, worldId))
-      .limit(1);
-    if (foreignGamePath({ game: { path: gameRow?.path } })) {
-      return c.json({ error: "This card's game page is not one the platform provides, so it cannot be published. Remove the game page setting, or upload the game as a web game instead.", code: "GAME_PATH_NOT_ALLOWED" }, 400);
-    }
-
-    // A card must carry a real, creator-chosen name before it can go live. The
-    // default placeholder ("未命名" / "Untitled", numbered or not) is rejected so
-    // the hub never fills with indistinguishable duplicate-named cards. Detection
-    // is name-based (see isDefaultWorldName) — renaming in the editor clears it.
-    const unnamed = submittable.find((s) => isDefaultWorldName(s.name));
-    if (unnamed) {
-      return c.json({
-        error: "Give your card a name before publishing — the default name can't be used. Rename it in the editor, then submit again.",
-        code: "NAME_REQUIRED",
-      }, 400);
-    }
-
-    // Every card entering review must carry a cover (rule since 2026-09-05).
-    // Cards published before the rule are untouched — this only runs on new
-    // submissions. The publish modal mirrors the check with hasPublishableCover
-    // and offers an inline upload, so a creator normally never sees this 400.
-    const coverless = submittable.find((s) => !hasPublishableCover(s.thumbnailUrl));
-    if (coverless) {
-      return c.json({
-        error: "Add a cover image before publishing — every published card needs one. Upload it in the editor's Overview section, then submit again.",
-        code: "COVER_REQUIRED",
-        artworkFailures: [{ worldId: coverless.id, name: coverless.name, language: coverless.language, missing: ["portraitImage"] }],
-      }, 400);
-    }
-
-    if ((await discoverAccess(currentUser.id)).enabled) {
-      const artworkFailures = submittable.map(s => ({ worldId: s.id, name: s.name, language: s.language, missing: getDiscoverCoverArtIssues(s) }))
-        .filter(failure => failure.missing.length > 0);
-      if (artworkFailures.length > 0) {
-        return c.json({ error: "Set up portrait (2:3) and landscape (16:9) artwork in Overview and confirm both crops before publishing.", code: "COVER_ART_REQUIRED", artworkFailures }, 400);
-      }
-    }
-
-    const groupKey = existing[0]!.languageGroupId ?? worldId;
+    const groupKey = anchorGroup ?? worldId;
     const now = new Date();
-    const submittableIds = submittable.map((s) => s.id);
 
-    await db.transaction(async (tx) => {
-      for (const id of [...submittableIds].sort()) await tx.execute(sql`SELECT id FROM worlds WHERE id = ${id} FOR UPDATE`);
-      const tagRows = await tx
-        .select({ id: worlds.id, tags: worlds.tags })
-        .from(worlds)
-        .where(inArray(worlds.id, submittableIds))
-        .orderBy(worlds.id)
-        .for("update");
-
-      const audienceById = new Map<string, "male" | "female" | "all">();
-      const versionsById = new Map<string, { versionId: string; baseVersionId: string | null }>();
-
-      for (const row of tagRows) {
-        const audienceUpdate = resolveWorldAudience(row.tags ?? [], targetAudience as "male" | "female" | "all");
-        audienceById.set(row.id, audienceUpdate.targetAudience);
+    // One version into review, in its own transaction, so one language failing
+    // never undoes another. The other languages get the same settings as the
+    // card the creator is publishing: they are the same card.
+    const submitOne = async (row: StatusRow) => {
+      // A card with kept entries, or a copy holding someone's kept text, plays
+      // on official keys only.
+      const allowCustomApi = row.sealedContent || parseRetained(row.retained) ? false : (body.allowCustomApi ?? true);
+      return db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ id: worlds.id, tags: worlds.tags, status: worlds.status })
+          .from(worlds)
+          .where(and(eq(worlds.id, row.id), eq(worlds.creatorId, currentUser.id)))
+          .for("update");
+        // Its status moved since it was read (another tab, the review): leave it.
+        if (!locked || !SUBMITTABLE_STATUSES.has(locked.status)) return false;
+        const audienceUpdate = resolveWorldAudience(locked.tags ?? [], targetAudience as "male" | "female" | "all");
         const [submitted] = await tx
           .update(worlds)
           .set({
@@ -3162,48 +3293,70 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
             updatedAt: now,
           })
           .where(eq(worlds.id, row.id)).returning();
-        if (submitted) {
-          // A card that was live before (unpublished, then resubmitted) is
-          // reviewed against what players last saw, not as a new card.
-          versionsById.set(row.id, {
-            versionId: await capturePublishVersion(tx, submitted, null),
-            baseVersionId: await latestLiveVersionId(tx, row.id),
-          });
-        }
-      }
-
-      for (const s of submittable) {
+        // A card that was live before (unpublished, then resubmitted) is
+        // reviewed against what players last saw, not as a new card.
+        const versions = submitted
+          ? { versionId: await capturePublishVersion(tx, submitted, null), baseVersionId: await latestLiveVersionId(tx, row.id) }
+          : {};
         await tx.insert(worldReviewSubmissions).values({
-          worldId: s.id,
+          worldId: row.id,
           groupKey,
           submittedBy: currentUser.id,
           submittedAt: now,
           decision: "pending",
-          ...versionsById.get(s.id),
+          ...versions,
           snapshotAgeRating: ageRating,
           snapshotIsNsfw: isNsfw,
-          snapshotTargetAudience: audienceById.get(s.id) ?? targetAudience,
+          snapshotTargetAudience: audienceUpdate.targetAudience ?? targetAudience,
           snapshotVisibility: visibility,
           snapshotAllowEdit: allowEdit,
           snapshotAllowReviews: allowReviews,
         });
+        return true;
+      });
+    };
+
+    if (!await submitOne(existing[0]!)) {
+      return c.json({ error: `Cannot transition from '${currentStatus}' to '${newStatus}'` }, 400);
+    }
+
+    const results: StatusGroupResult[] | null = otherIds ? [{ ...resultBase(existing[0]!), outcome: "submitted" }] : null;
+    for (const id of otherIds ?? []) {
+      const row = othersById.get(id);
+      if (!row) { results!.push(notFound(id)); continue; }
+      const base = resultBase(row);
+      if (row.status === "pending_review") { results!.push({ ...base, outcome: "in_review" }); continue; }
+      if (row.status === "published") { results!.push({ ...base, outcome: "live" }); continue; }
+      if (!SUBMITTABLE_STATUSES.has(row.status)) { results!.push({ ...base, outcome: "failed", code: "STATUS_CHANGED" }); continue; }
+      try {
+        const block = await publishBlock(row, currentUser.id, discoverEnabled);
+        if (block) {
+          results!.push({ ...base, outcome: "failed", code: block.body.code, error: block.body.error });
+          continue;
+        }
+        results!.push(await submitOne(row) ? { ...base, outcome: "submitted" } : { ...base, outcome: "failed", code: "STATUS_CHANGED" });
+      } catch (err) {
+        console.error("[worlds/status] group submit failed:", id, (err as Error)?.message);
+        results!.push({ ...base, outcome: "failed", code: "SUBMIT_FAILED", error: "Couldn't submit" });
       }
-    });
+    }
+    if (results && anchorGroup) await ensureGroupPrimaries(db, anchorGroup);
 
     notify(currentUser.id, "world_submitted_for_review", {
       worldId,
       worldName: existing[0]!.name,
       thumbnailUrl: existing[0]!.thumbnailUrl,
-      variantCount: submittable.length,
+      variantCount: results ? results.filter((r) => r.outcome === "submitted").length : 1,
     }).catch(() => {});
-    // The AI looks first; admins are pinged only if it hands the card to a person.
+    // The AI looks first, once for every language sent; admins are pinged only
+    // if it hands the card to a person.
     queueWorldAiReview(groupKey, () => notifyAdminsOfNewReview(worldId, existing[0]!.name, existing[0]!.thumbnailUrl, currentUser.id, currentUser.name, groupKey));
 
     const [updated] = await db
       .select()
       .from(worlds)
       .where(eq(worlds.id, worldId));
-    return c.json({ data: updated ? redactWorldFor(updated, currentUser.id, "edit") : updated });
+    return c.json({ data: updated ? redactWorldFor(updated, currentUser.id, "edit") : updated, ...(results ? { results } : {}) });
   }
 
   // ─── Withdraw / unpublish / back-to-draft branches ───────────────
@@ -3241,23 +3394,49 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
     });
   }
 
-  if (newStatus === "unpublished") {
+  if (newStatus !== "unpublished") {
+    return c.json({ data: updated ? redactWorldFor(updated, currentUser.id, "edit") : updated });
+  }
+
+  // Players who kept a version in their library hear that it was taken down.
+  const tellLibrary = async (row: { id: string; name: string; thumbnailUrl: string | null }) => {
     const libraryUsers = await db
       .select({ userId: userLibrary.userId })
       .from(userLibrary)
-      .where(eq(userLibrary.worldId, worldId));
+      .where(eq(userLibrary.worldId, row.id));
+    if (libraryUsers.length === 0) return;
+    await notifyMany(
+      libraryUsers.map((lu) => lu.userId),
+      "world_unpublished",
+      { worldId: row.id, worldName: row.name, thumbnailUrl: row.thumbnailUrl, creatorUserId: currentUser.id },
+      { actorUserId: currentUser.id },
+    );
+  };
+  await tellLibrary(existing[0]!);
 
-    if (libraryUsers.length > 0) {
-      await notifyMany(
-        libraryUsers.map((lu) => lu.userId),
-        "world_unpublished",
-        { worldId, worldName: existing[0]!.name, thumbnailUrl: existing[0]!.thumbnailUrl, creatorUserId: currentUser.id },
-        { actorUserId: currentUser.id },
-      );
+  const results: StatusGroupResult[] | null = otherIds ? [{ ...resultBase(existing[0]!), outcome: "unpublished" }] : null;
+  for (const id of otherIds ?? []) {
+    const row = othersById.get(id);
+    if (!row) { results!.push(notFound(id)); continue; }
+    const base = resultBase(row);
+    try {
+      // Only a live version comes down; the guard is in the update itself.
+      const [down] = await db
+        .update(worlds)
+        .set({ status: "unpublished", isPublished: false, updatedAt: new Date() })
+        .where(and(eq(worlds.id, row.id), eq(worlds.creatorId, currentUser.id), eq(worlds.status, "published")))
+        .returning();
+      if (!down) { results!.push({ ...base, outcome: "not_live" }); continue; }
+      results!.push({ ...base, outcome: "unpublished" });
+      await tellLibrary(row).catch((err) => console.error("[worlds/status] unpublish notice failed:", row.id, (err as Error)?.message));
+    } catch (err) {
+      console.error("[worlds/status] group unpublish failed:", id, (err as Error)?.message);
+      results!.push({ ...base, outcome: "failed", code: "UNPUBLISH_FAILED", error: "Couldn't take it down" });
     }
   }
+  if (results && anchorGroup) await ensureGroupPrimaries(db, anchorGroup);
 
-  return c.json({ data: updated ? redactWorldFor(updated, currentUser.id, "edit") : updated });
+  return c.json({ data: updated ? redactWorldFor(updated, currentUser.id, "edit") : updated, ...(results ? { results } : {}) });
 });
 
 // POST /api/worlds/:id/withdraw-review — author withdraws a pending submission
@@ -3385,6 +3564,95 @@ worldRoutes.post("/:id/pending/submit", authMiddleware, rateLimitMiddleware("pub
   // autoApproved=true → trusted (skip-review) creator: the edit went live
   // immediately, so the client shows "approved & live" instead of "submitted".
   return c.json({ data: { submitted: true, autoApproved: res.autoApproved, pendingEdit: pend ? summarizePendingEdit(pend) : null } });
+});
+
+// GET /api/worlds/:id/pending/group — every language version of this card the
+// caller may submit, with what each has waiting. The editor offers to submit
+// the other languages together when they have changes too.
+worldRoutes.get("/:id/pending/group", authMiddleware, async (c) => {
+  const variants = await listGroupPendingState(c.get("user").id, c.req.param("id"));
+  if (!variants) return c.json({ error: "World not found", code: "NOT_FOUND" }, 404);
+  return c.json({ data: { variants } });
+});
+
+// POST /api/worlds/:id/pending/submit-group — submit the waiting changes of
+// several language versions at once (one publishing rate-limit hit). Body:
+// { worldIds?: string[], notes?: { [worldId]: {title, content, isMajor} | null } }.
+// Answers each language's outcome; one failing never stops the rest.
+worldRoutes.post("/:id/pending/submit-group", authMiddleware, rateLimitMiddleware("publishing"), async (c) => {
+  const currentUser = c.get("user");
+  const worldId = c.req.param("id");
+  let body: unknown;
+  try { body = await c.req.json(); } catch { body = {}; }
+  const input = (body && typeof body === "object" ? body : {}) as { worldIds?: unknown; notes?: unknown };
+
+  let worldIds: string[] | undefined;
+  if (input.worldIds !== undefined) {
+    if (!Array.isArray(input.worldIds) || input.worldIds.some((id) => typeof id !== "string" || !id)) {
+      return c.json({ error: "worldIds must be a list of ids" }, 400);
+    }
+    if (input.worldIds.length === 0 || input.worldIds.length > MAX_GROUP_SUBMIT) {
+      return c.json({ error: `Pick between 1 and ${MAX_GROUP_SUBMIT} versions` }, 400);
+    }
+    worldIds = input.worldIds as string[];
+  }
+
+  let notes: Record<string, WorldUpdateNoteInput | null> | undefined;
+  if (input.notes !== undefined) {
+    if (!input.notes || typeof input.notes !== "object" || Array.isArray(input.notes)) {
+      return c.json({ error: "notes must be an object keyed by world id" }, 400);
+    }
+    const entries = Object.entries(input.notes as Record<string, unknown>);
+    if (entries.length > MAX_GROUP_SUBMIT) return c.json({ error: "Too many notes" }, 400);
+    notes = {};
+    for (const [id, raw] of entries) {
+      if (raw === null) { notes[id] = null; continue; }
+      const parsed = parseWorldUpdateNoteBody(raw);
+      if (!parsed.ok) return c.json({ error: parsed.error, worldId: id }, 400);
+      notes[id] = parsed.data;
+    }
+    // A notice reaches every player of the card: same gate as /pending/update-note.
+    if (Object.values(notes).some((n) => n !== null)) {
+      const muted = await requireUnmuted(c, async () => {});
+      if (muted) return muted;
+    }
+  }
+
+  const res = await submitPendingEditGroup({ userId: currentUser.id, worldId, worldIds, notes });
+  if (!res.ok) return c.json({ error: "World not found", code: "NOT_FOUND" }, 404);
+  const pend = await getPendingEdit(worldId);
+  return c.json({ data: { results: res.results, pendingEdit: pend ? summarizePendingEdit(pend) : null } });
+});
+
+// POST /api/worlds/:id/pending/translate-note — the update notice in the card's
+// other languages, for the creator to read and edit before it is sent. Saves
+// nothing. Body: { title, content, languages: string[] }.
+worldRoutes.post("/:id/pending/translate-note", authMiddleware, async (c) => {
+  const currentUser = c.get("user");
+  const worldId = c.req.param("id");
+  const creatorId = await reviewActorCreatorId(currentUser.id, worldId);
+  if (!creatorId) return c.json({ error: "World not found", code: "NOT_FOUND" }, 404);
+  const body = await c.req.json().catch(() => null) as { title?: unknown; content?: unknown; languages?: unknown } | null;
+  const title = typeof body?.title === "string" ? body.title.trim() : "";
+  const content = typeof body?.content === "string" ? body.content.trim() : "";
+  const languages = Array.isArray(body?.languages)
+    ? [...new Set(body.languages.filter((l): l is string => typeof l === "string" && l in UPDATE_NOTE_LANGUAGES))]
+    : [];
+  if (!title) return c.json({ error: "Title is required" }, 400);
+  if (title.length > MAX_WORLD_UPDATE_TITLE || content.length > MAX_WORLD_UPDATE_CONTENT) {
+    return c.json({ error: "Notice is too long" }, 400);
+  }
+  if (languages.length === 0) return c.json({ error: "Pick a language" }, 400);
+  const limited = await slidingWindowCheck(`rl:update-note-translate:${currentUser.id}`, UPDATE_NOTE_TRANSLATE_PER_HOUR, 3_600_000);
+  if (limited) {
+    c.header("Retry-After", String(limited.retryAfter));
+    return c.json({ error: limited.error, code: limited.code, retryAfter: limited.retryAfter }, 429);
+  }
+  const translated = await Promise.all(languages.map(async (language) => [
+    language,
+    await translateUpdateNote({ title, content, language, userId: currentUser.id }).catch(() => null),
+  ] as const));
+  return c.json({ data: { notes: Object.fromEntries(translated) } });
 });
 
 // POST /api/worlds/:id/pending/withdraw — pull a submitted held edit back out
@@ -3524,11 +3792,13 @@ worldRoutes.post("/:id/duplicate", authMiddleware, async (c) => {
   // the same material this viewer is authorized to see; otherwise duplicating
   // an owner's card can resurrect an old rootComponent and hide its chat UI.
   const copyMaterial = await resolveWorldCopyMaterial(source, currentUser.id);
-  // What the author kept stays theirs on the copy (lib/sealed-entries.ts).
-  const copySchema = isOwnSource ? copyMaterial.schema : sealCopy(copyMaterial.schema, source);
+  // What the author kept stays theirs on the copy (lib/sealed-entries.ts). What they keep for their club's members
+  // is not copied at all: the copy's owner would play it without the club (lib/member-parts.ts).
+  const copySchema = isOwnSource ? copyMaterial.schema : sealCopy(await clubDropForCopy(copyMaterial.schema, source), source);
   const copySealed = holdsSealedFrom(copySchema, currentUser.id);
 
   const copyTotalTokens = estimateWorldCopyTokens(copyMaterial.schema);
+  const copyTurnTokens = estimateWorldTurnTokens(copyMaterial.schema);
 
   // Find next available conflict number and insert atomically (#39)
   const baseName = source.name.replace(/\s*\(\d+\)$/, "");
@@ -3563,11 +3833,13 @@ worldRoutes.post("/:id/duplicate", authMiddleware, async (c) => {
         // An author copying their own card keeps their choice; anyone else's
         // copy carries the marks instead.
         retained: isOwnSource ? source.retained : null,
+        clubLocked: isOwnSource ? source.clubLocked : null,
         sealedContent: copySealed,
         ...(copySealed ? { allowCustomApi: false } : {}),
         allowReviews: source.allowReviews ?? true,
         sourceWorldId: source.id,
         totalTokens: copyTotalTokens,
+        turnTokens: copyTurnTokens,
         approxTime: source.approxTime,
         language: source.language,
         languageGroupId: null,
@@ -3585,9 +3857,13 @@ worldRoutes.post("/:id/duplicate", authMiddleware, async (c) => {
       .from(assetReferences)
       .where(eq(assetReferences.worldId, source.id));
 
-    if (sourceRefs.length > 0) {
+    // A file the author keeps for their club's members stays out of someone else's copy, like the locked parts
+    // of the card itself (clubDropForCopy above): the copy's owner could list it and download it.
+    const keptForClub = isOwnSource ? null : new Set(Object.keys((source.clubLocked as { assets?: Record<string, string> } | null)?.assets ?? {}));
+    const copyRefs = keptForClub ? sourceRefs.filter((ref) => !keptForClub.has(ref.assetId)) : sourceRefs;
+    if (copyRefs.length > 0) {
       await tx.insert(assetReferences).values(
-        sourceRefs.map((ref) => ({
+        copyRefs.map((ref) => ({
           worldId: newWorld!.id,
           assetId: ref.assetId,
         }))
@@ -3632,6 +3908,9 @@ worldRoutes.post("/:id/duplicate", authMiddleware, async (c) => {
     galleryImages: Array.isArray(result.galleryImages)
       ? (result.galleryImages as string[]).map((img) => resolveImageCdn(img) ?? img)
       : result.galleryImages,
+    galleryVideos: Array.isArray(result.galleryVideos)
+      ? (result.galleryVideos as string[]).map((video) => resolveImageCdn(video) ?? video)
+      : result.galleryVideos,
     creatorName: currentUser.name,
     creatorImage: resolveImageCdn((currentUser as { image?: string | null }).image ?? null),
     sourceWorldName: source.name,
@@ -4084,10 +4363,16 @@ worldRoutes.post("/:id/set-primary", authMiddleware, async (c) => {
 // against a `allow_edit=false` variant and fall back to a generic "复制失败"
 // toast — the exact failure mode the kljws bug surfaced for `轮回：直视她的瞳`'s
 // 深度思考版本/轻量版本/较稳定版本 (all `allow_edit=false`).
+//
+// `?studio=1` (the Studio language menu): for someone who can open the card in
+// Studio, each of the creator's versions also carries `pendingEdit` and
+// `updateFrom` (lib/language-version-status.ts), and the list is read from the
+// primary. Everyone else gets the plain list.
 worldRoutes.get("/:id/language-variants", optionalAuthMiddleware, async (c) => {
   const worldId = c.req.param("id");
   const currentUser = getOptionalUser(c);
-  const rd = await readDb(currentUser?.id);
+  const studioAccess = currentUser && c.req.query("studio") === "1" ? await getWorldAccess(currentUser.id, worldId) : null;
+  const rd = studioAccess && currentUser ? await readOwn(currentUser.id) : await readDb(currentUser?.id);
 
   const [world] = await rd
     .select({
@@ -4112,6 +4397,7 @@ worldRoutes.get("/:id/language-variants", optionalAuthMiddleware, async (c) => {
     return c.json({ data: [] });
   }
   if (!world.languageGroupId) {
+    const studio = studioAccess ? await versionStudioStates(studioAccess, [world]) : null;
     return c.json({
       data: [{
         id: world.id,
@@ -4123,6 +4409,7 @@ worldRoutes.get("/:id/language-variants", optionalAuthMiddleware, async (c) => {
         creatorId: world.creatorId,
         isPrimaryVariant: world.isPrimaryVariant ?? true,
         status: world.status,
+        ...studio?.get(world.id),
       }],
     });
   }
@@ -4156,9 +4443,11 @@ worldRoutes.get("/:id/language-variants", optionalAuthMiddleware, async (c) => {
     // picker list the public face first within each language.
     .orderBy(sql`${worlds.isPrimaryVariant} DESC, ${worlds.createdAt} ASC`);
 
+  const studio = studioAccess ? await versionStudioStates(studioAccess, siblings) : null;
   const resolved = siblings.map((s) => ({
     ...s,
     thumbnailUrl: resolveImageCdn(s.thumbnailUrl),
+    ...studio?.get(s.id),
   }));
 
   return c.json({ data: resolved });
@@ -4384,6 +4673,7 @@ worldRoutes.post("/:id/add-language-variant", authMiddleware, async (c) => {
     const entries = ((body.schema as any)?.entries as Array<{ content?: string }>) ?? [];
     totalTokens = entries.reduce((sum: number, e: { content?: string }) => sum + estimateTokens(e.content ?? ""), 0);
   } catch { /* default 0 */ }
+  const turnTokens = estimateWorldTurnTokens(body.schema);
 
   const variantName = body.name || (body.schema as any)?.name || "Untitled";
   const variantDesc = body.description ?? (body.schema as any)?.description ?? "";
@@ -4400,6 +4690,8 @@ worldRoutes.post("/:id/add-language-variant", authMiddleware, async (c) => {
         // variant gets the kept text back, still kept.
         schema: source.sealedContent ? restoreSealed(source.schema, body.schema, currentUser.id) : body.schema,
         retained: source.retained,
+        // the same card in another language keeps what its creator keeps for their club
+        clubLocked: source.creatorId === currentUser.id ? source.clubLocked : null,
         sealedContent: source.sealedContent,
         ...(source.sealedContent || source.retained ? { allowCustomApi: false } : {}),
         language: body.language,
@@ -4411,6 +4703,7 @@ worldRoutes.post("/:id/add-language-variant", authMiddleware, async (c) => {
         status: "draft",
         isPublished: false,
         totalTokens,
+        turnTokens,
       })
       .returning();
 
@@ -4469,6 +4762,7 @@ worldRoutes.post("/:id/create-variant", authMiddleware, async (c) => {
 
   // Compute tokens for the clone without trusting legacy schema shape.
   const totalTokens = estimateWorldCopyTokens(copyMaterial.schema);
+  const turnTokens = estimateWorldTurnTokens(copyMaterial.schema);
 
   const result = await db.transaction(async (tx) => {
     // The source keeps whatever label it already had — including none. We used
@@ -4507,6 +4801,8 @@ worldRoutes.post("/:id/create-variant", authMiddleware, async (c) => {
         description: source.description,
         schema: copyMaterial.schema,
         retained: source.retained,
+        // the same card in another language keeps what its creator keeps for their club
+        clubLocked: source.creatorId === currentUser.id ? source.clubLocked : null,
         sealedContent: source.sealedContent,
         ...(source.sealedContent || source.retained ? { allowCustomApi: false } : {}),
         thumbnailUrl: copyMaterial.thumbnailUrl,
@@ -4529,6 +4825,7 @@ worldRoutes.post("/:id/create-variant", authMiddleware, async (c) => {
         announcement: source.announcement,
         approxTime: source.approxTime,
         totalTokens,
+        turnTokens,
       })
       .returning();
 
@@ -4560,7 +4857,7 @@ worldRoutes.post("/:id/create-variant", authMiddleware, async (c) => {
 
 function translateJobErrorResponse(c: Context, e: unknown) {
   if (e instanceof TranslateJobError) {
-    const status = e.code === "not_found" ? 404 : e.code === "insufficient_credits" ? 402 : e.code === "unavailable" ? 503 : e.code === "exists" || e.code === "running" ? 409 : 400;
+    const status = e.code === "not_found" ? 404 : e.code === "insufficient_credits" ? 402 : e.code === "unavailable" ? 503 : e.code === "exists" || e.code === "running" || e.code === "nothing_changed" ? 409 : 400;
     return c.json({ error: e.message, code: e.code, ...(e.extra ?? {}) }, status);
   }
   throw e;
@@ -4579,6 +4876,23 @@ worldRoutes.post("/:id/translate", authMiddleware, rateLimitMiddleware("content-
   try { body = await c.req.json(); } catch { return c.json({ error: "Invalid JSON body" }, 400); }
   try {
     return c.json({ data: await startTranslateJob(c.get("user").id, c.req.param("id"), body.language ?? "", { update: body.update === true }) }, 202);
+  } catch (e) {
+    return translateJobErrorResponse(c, e);
+  }
+});
+
+// Every language version at once: what each would cost, then start them all (two run, the rest wait).
+worldRoutes.get("/:id/translate/quote-all", authMiddleware, async (c) => {
+  try {
+    return c.json({ data: await quoteAllTranslations(c.get("user").id, c.req.param("id")) });
+  } catch (e) {
+    return translateJobErrorResponse(c, e);
+  }
+});
+
+worldRoutes.post("/:id/translate/all", authMiddleware, rateLimitMiddleware("content-creation"), async (c) => {
+  try {
+    return c.json({ data: await startAllTranslations(c.get("user").id, c.req.param("id")) }, 202);
   } catch (e) {
     return translateJobErrorResponse(c, e);
   }

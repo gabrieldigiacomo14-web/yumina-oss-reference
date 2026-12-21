@@ -17,13 +17,15 @@ const EDGE = 8;
  * and wire popovers still follow their anchor without re-rendering each frame.
  * Neither presentation takes the assistant's space or traps focus away from it.
  */
-export function FloatingEditor({ container, anchor, onClose, width = FLOATING_WIDTH, dialog = false, label, children }: {
+export function FloatingEditor({ container, anchor, onClose, width = FLOATING_WIDTH, dialog = false, fit = false, label, children }: {
   container: HTMLElement | null;
   anchor: () => FloatingAnchor;
   onClose: () => void;
   width?: number;
   /** A readable, unscaled editor bounded by the canvas, below the AI tools. */
   dialog?: boolean;
+  /** As a dialog, only as tall as what it holds (an AI's few settings), up to the board's height. */
+  fit?: boolean;
   label?: string;
   children: React.ReactNode;
 }) {
@@ -157,7 +159,7 @@ export function FloatingEditor({ container, anchor, onClose, width = FLOATING_WI
       tabIndex={dialog ? -1 : undefined}
       // The desk's glass, and the section pages' own dress inside (styles/studio-sections.css): it was a
       // slab of near-black with the site's old fields in it, the one dark box on a board of glass.
-      className={`studio-section-surface nowheel flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(22,23,31,0.82)] shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_24px_60px_-18px_rgba(0,0,0,0.85)] backdrop-blur-2xl ${dialog ? "relative h-full min-h-0 w-full max-w-[840px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-amber-400/50" : "absolute left-0 top-0 z-40"}`}
+      className={`studio-section-surface nowheel flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(22,23,31,0.82)] shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_24px_60px_-18px_rgba(0,0,0,0.85)] backdrop-blur-2xl ${dialog ? `relative ${fit ? "max-h-full" : "h-full"} min-h-0 w-full max-w-[840px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-amber-400/50` : "absolute left-0 top-0 z-40"}`}
       style={dialog ? undefined : { width }}
       onWheel={(event) => event.stopPropagation()}
     >

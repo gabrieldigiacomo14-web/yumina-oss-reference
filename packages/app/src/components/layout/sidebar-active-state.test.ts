@@ -42,6 +42,7 @@ function loadSidebar(pathname: string, overrides: Record<string, unknown> = {}) 
     "@/lib/plan-theme": { MushroomIcon: () => null },
     "@/components/halloween-decor": { LogoWitchHat: () => null, SidebarPumpkinPatch: () => null },
     "@/components/thanksgiving-decor": { LogoTurkey: () => null, SidebarHarvest: () => null },
+    "@/edition/slots": { ChristmasNavItem: () => null },
     "@/lib/format-mushies": { floorMushies: (value: number) => value },
     "@/hooks/use-touch-device": { isIOS: () => false },
     "@/lib/feedback": { feedback: {} },

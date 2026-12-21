@@ -32,6 +32,22 @@ export function normalizeProfileWorldOrder(value: unknown): string[] {
   return [...seen];
 }
 
+/** preferences.personaChatFace: the ids of the player's personas whose picture shows beside their own lines in chat.
+ *  Off unless the player turns it on in that persona's editor. */
+export const PERSONA_CHAT_FACE_PREF_KEY = "personaChatFace";
+
+/** Persona ids with the chat face on. Anything malformed reads as none. */
+export function normalizePersonaChatFace(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  for (const id of value) {
+    if (typeof id !== "string" || !id || id.length > 64 || seen.has(id)) continue;
+    seen.add(id);
+    if (seen.size >= 200) break;
+  }
+  return [...seen];
+}
+
 export interface User {
   id: string;
   name: string;

@@ -5,6 +5,7 @@ import i18n from "@/lib/i18n";
 import { useLibraryStore } from "./library";
 
 export interface WorldItem {
+  playerCapacity?: import("@yumina/shared").PlayerCapacity | null;
   id: string;
   creatorId: string;
   name: string;
@@ -82,7 +83,8 @@ interface WorldsState {
   fetchWorlds: (options?: WorldListOptions) => Promise<void>;
   /** Resolves to false when it failed. `undo: false` skips the Undo toast (a bulk delete shows one for all of them);
    * the id it then resolves to goes to `offerUndo`. */
-  deleteWorld: (id: string, options?: { undo?: boolean }) => Promise<string | boolean>;
+  /** `quiet`: nobody asked for this delete (an untouched new card, as its creator leaves), so a failure says nothing. */
+  deleteWorld: (id: string, options?: { undo?: boolean; quiet?: boolean }) => Promise<string | boolean>;
   invalidate: () => void;
   clear: () => void;
 }
@@ -158,7 +160,9 @@ export const useWorldsStore = create<WorldsState>((set, get) => {
             // Stay silent on 401 (guest user) — just set empty
             if (res.status !== 401) loadWorldsFailed();
             cacheKey = "";
-            set({ error: res.status === 401 ? null : "Failed to fetch worlds", worlds: [], linkedWorld: null, loading: false, lastFetchedAt: null });
+            // A 401 is an answer (nothing to list), so it is stamped as fetched: My Projects waits for an answer
+            // or an error and spun forever on it. The cache never reuses an empty list, so the next call still asks.
+            set({ error: res.status === 401 ? null : "Failed to fetch worlds", worlds: [], linkedWorld: null, loading: false, lastFetchedAt: res.status === 401 ? Date.now() : null });
             return;
           }
           const { data, linkedWorld } = await res.json();
@@ -182,12 +186,15 @@ export const useWorldsStore = create<WorldsState>((set, get) => {
     // success offers Undo, the way removing a game from the library does. A failure leaves the card in
     // place and says so.
     deleteWorld: async (id, options) => {
-      const failed = () =>
-        feedback.error(tr("library:toast.deleteWorldFailed", "Couldn't delete this world"));
+      const failed = () => {
+        if (!options?.quiet) feedback.error(tr("library:toast.deleteWorldFailed", "Couldn't delete this world"));
+      };
       try {
         const res = await fetch(`${apiBase}/api/worlds/${id}`, {
           method: "DELETE",
           credentials: "include",
+          // Sent as its creator leaves the page: it still arrives.
+          keepalive: options?.quiet,
         });
         if (!res.ok) {
           failed();

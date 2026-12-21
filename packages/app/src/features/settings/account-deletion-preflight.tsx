@@ -7,7 +7,7 @@ export type DeletionIssue = {
   blockedUntil?: string;
   billingRecords?: string[];
 };
-export type DeletionPreflight = { issues: DeletionIssue[]; canSendEmail: boolean; canDelete: boolean };
+export type DeletionPreflight = { issues: DeletionIssue[]; canSendEmail: boolean; canDelete: boolean; rewardYumeLost?: number };
 export type DeleteAccountResponse = {
   success?: boolean; code?: string; blockedUntil?: string;
   issues?: DeletionIssue[]; preflight?: DeletionPreflight;
@@ -24,6 +24,13 @@ export function deletionErrorMessage(t: Translate, code?: string, blockedUntil?:
   switch (code) {
     case "CONFIRMATION_MISMATCH": return t("account.deleteAccount.errors.confirmationMismatch");
     case "PENDING_CREATOR_EARNINGS": return t("account.deleteAccount.errors.pendingEarnings");
+    case "CLUB_NOT_CLOSED": return t("account.deleteAccount.errors.clubOpen");
+    case "CLUB_MEMBERS_PAID": {
+      const at = blockedUntil ? new Date(blockedUntil) : null;
+      return at && !Number.isNaN(at.getTime())
+        ? t("account.deleteAccount.errors.clubPaidUntil", { time: at.toLocaleDateString(undefined, { dateStyle: "medium" }) })
+        : t("account.deleteAccount.errors.clubPaid");
+    }
     case "BILLING_CLEANUP_UNAVAILABLE": return t("account.deleteAccount.errors.billingUnavailable");
     case "SUBSCRIPTION_CANCELLATION_FAILED": return t("account.deleteAccount.errors.billing");
     case "SUBSCRIPTION_LOOKUP_FAILED": return t("account.deleteAccount.errors.subscriptionLookup");
@@ -77,7 +84,10 @@ export function DeletionPreflightNotice({ report, failed, retry }: {
     {failed ? t("account.deleteAccount.preflight.failed") : t("account.deleteAccount.preflight.loading")}
     {failed && <button type="button" onClick={retry} className="ml-2 underline">{t("account.deleteAccount.preflight.retry")}</button>}
   </div>;
-  if (!report.issues.length) return null;
+  const rewardLost = report.rewardYumeLost && report.rewardYumeLost > 0
+    ? <p className="text-left text-xs leading-relaxed text-sub">{t("account.deleteAccount.preflight.rewardYumeLost", { count: report.rewardYumeLost })}</p>
+    : null;
+  if (!report.issues.length) return rewardLost;
   const recordLabels: Record<string, string> = {
     customer: t("account.deleteAccount.preflight.recordKinds.customer"),
     subscription: t("account.deleteAccount.preflight.recordKinds.subscription"),
@@ -90,14 +100,16 @@ export function DeletionPreflightNotice({ report, failed, retry }: {
     <ul className="mt-2 list-disc space-y-2 pl-4">
       {report.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>
         <span>{deletionErrorMessage(t, issue.code, issue.blockedUntil)}</span>
+        {/* an open club is closed from the creator center's club tab */}
+        {issue.code === "CLUB_NOT_CLOSED" && <a href="/creator?tab=club" className="ml-1.5 whitespace-nowrap font-semibold underline">{t("account.deleteAccount.preflight.closeClub")}</a>}
         {!!issue.billingRecords?.length && <p className="mt-1 text-amber-100/80">
           {t("account.deleteAccount.preflight.records", { records: issue.billingRecords
             .map(kind => recordLabels[kind]).filter(Boolean).join(" / ") })}
         </p>}
       </li>)}
     </ul>
-    <p className="mt-2">{report.canSendEmail ? t("account.deleteAccount.preflight.emailAllowed") : t("account.deleteAccount.preflight.emailBlocked")}</p>
-    <p className="mt-1 text-amber-100/70">{t("account.deleteAccount.preflight.scope")}</p>
+    {report.canSendEmail && <p className="mt-2">{t("account.deleteAccount.preflight.emailAllowed")}</p>}
     <button type="button" onClick={retry} className="mt-2 underline">{t("account.deleteAccount.preflight.retry")}</button>
+    {rewardLost && <div className="mt-2">{rewardLost}</div>}
   </div>;
 }

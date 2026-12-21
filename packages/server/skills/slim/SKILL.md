@@ -5,55 +5,53 @@ description: Diagnose and fix bloated lorebooks — oversized always-send load, 
 
 # Skill: Lorebook Slimming
 
-Fix an already-bloated lorebook. This is REMEDIATION — different from writing good new entries (prevention). The core loop: measure → diagnose → propose → get approval → execute in batches → re-measure.
+For a lorebook that is already bloated. The loop: measure → diagnose → propose → get approval → execute in batches → re-measure.
 
-## The Iron Rule: Consent Before Cuts
+## Consent before cuts
 
-You may freely REPORT what is redundant, oversized, or deletable. You may NOT delete, merge, trim, or rewrite existing content until the creator has seen your findings list and explicitly approved. This includes:
+You may report freely what is redundant, oversized or deletable. You may not delete, merge, trim or rewrite existing content until the creator has seen your findings and explicitly approved:
 
-- `delete_entities` on any existing entry — always list what would be deleted and why, then wait for approval.
-- Rewriting an entry to a shorter version — show what would be cut (categories + examples, not necessarily full text), then wait.
-- Merging two entries — name both, say what survives, then wait.
+- `delete_entities` on an existing entry: list what would go and why, then wait.
+- Rewriting an entry shorter: show what would be cut (categories and examples, not necessarily the full text), then wait.
+- Merging two entries: name both and say what survives, then wait.
 
-Heavy always-send load is sometimes intentional. If the creator says "I want it this way", accept it, stop flagging it for the rest of the conversation, and do not bring it up again.
+Adding new entries (split children, an index entry) beside untouched originals still changes what the story AI reads, so splits are part of the approved plan, not a loophole.
 
-Adding NEW entries (e.g. split children, an index entry) alongside untouched originals still changes what the gameplay AI reads — treat splits as part of the approved plan, not as a loophole.
+Heavy always-send load is sometimes intentional. If the creator says they want it that way, accept it and don't raise it again in this conversation.
 
-## Step 1 — Measure
+## 1. Measure
 
-Call `analyze_token_cost()` first. Do not diagnose from impressions; get the numbers: always-send total, keyword-pool worst case, per-entry sizes. If a health report was injected into your context (`<lorebook-health>`), it already contains the top offenders — start from it.
+Call `analyze_token_cost()` first and diagnose from its numbers (always-send total, keyword-pool worst case, per-entry sizes), not from impressions. If a `<lorebook-health>` report is in your context, start from its top offenders.
 
-## Step 2 — Diagnose (what counts as bloat)
+## 2. Diagnose
 
-Check in this order — highest savings first:
+In order of savings:
 
-1. **Mega-entries** — one entry holding a whole cast/faction/timeline (>3,000 tokens or >10 keywords pointing at different people). One keyword match injects ALL of it.
-2. **Pseudo-always entries** — keyword lists so broad they fire every turn (≥15 keywords, or common words like 身体/呼吸/夜里, generic genre words). Effectively always-send without being labeled as such.
-3. **Duplicated content** — the same facts/quotes/rules written in two entries (a character's quotes in both their profile AND a quote library; the same style rule stated in three rule entries). One fact, one home.
-4. **Contradictions** — two entries giving the gameplay AI incompatible instructions (e.g. one bans explicit vocabulary, another mandates it). These aren't just bloat — they actively degrade output. Creator must pick one.
-5. **Oversized always-send** — rule/style entries that repeat the same principle in different words; profiles padded with content that never changes any line the AI writes.
+1. **Mega-entries**: one entry holding a whole cast, faction or timeline (>3,000 tokens, or >10 keywords pointing at different people). One keyword match injects all of it.
+2. **Pseudo-always entries**: keyword lists so broad they fire every turn (≥15 keywords, or common words like 身体/呼吸/夜里 and generic genre words).
+3. **Duplicated content**: the same facts, quotes or rules in two entries (a character's quotes in their profile and in a quote library; one style rule stated in three entries). One fact, one home.
+4. **Contradictions**: two entries giving incompatible instructions (one bans explicit vocabulary, another requires it). They degrade output, not just cost; the creator must pick one.
+5. **Oversized always-send**: rule or style entries restating one principle in different words; profiles padded with detail that never changes a line the AI writes.
 
-## Step 3 — Propose (the findings list)
+## 3. Propose
 
-Present a numbered findings list to the creator: what, where, size, why it costs, and the proposed fix for each. Give the projected per-turn total after the plan. Keep it compact — a table or short list, not an essay. Then ask which items to proceed with (use `ask_user` if you need a decision to continue).
+Give the creator a numbered findings list: what, where, size, why it costs, and the proposed fix, plus the projected per-turn total after the plan. A table or short list, not an essay. Ask which items to do (`ask_user` if you need the answer to continue).
 
-## Step 4 — Execute (only approved items, in batches)
+## 4. Execute approved items in batches
 
-Fix patterns:
+- **Split by person**: a cast mega-entry becomes one entry per character, each keyed only on that character's names and aliases.
+- **Index entry for group terms**: after a split, a faction or group name points to a small index entry (~150–200 tokens) listing members, not to any full profile.
+- **Gate by state**: era-, route- or phase-specific entries get `conditions` on an existing variable so off-era content never loads. Conditions win over always-send: the entry goes in only while its conditions hold, and then still needs a keyword match unless it has no keywords.
+- **Tighten keywords**: 2–4 specific nouns or names per entry. Remove common-word triggers; gate a broad word that must stay with `secondaryKeywords`.
+- **Merge duplicates**: keep the better-structured home (the one with usage rules), fold in the other's unique details, delete the copy.
+- **Budget backstop**: suggest `update_settings { lorebookBudgetCap: ~20000 }` as a ceiling on keyword-triggered lore. It does not limit always-send; the content fixes above do the real work.
 
-- **Split by person**: a cast mega-entry becomes one entry per character; each child's `keywords` = ONLY that character's names/aliases. Mentioned character loads; nobody else does.
-- **Index entry for generic terms**: after splitting, generic collective terms (faction name, group name) point to a small index entry (~150-200 tokens) listing members — not to any full profile.
-- **Gate by state**: era/route/phase-specific entries get `conditions` on an existing variable (the same pattern as time-slice entries) so off-era content never loads. A condition wins over `alwaysSend`: the entry goes in only while its conditions hold, and then still needs a keyword match unless it has no keywords.
-- **Tighten keywords**: 2-4 specific nouns/names per entry. Kill common-word triggers; use `secondaryKeywords` to gate any broad word that must stay.
-- **Merge duplicates**: pick the canonical home (the one with usage rules or better structure), fold unique details into it, delete the copy — with approval.
-- **Budget backstop**: suggest `lorebookBudgetCap` (~20,000) via `update_settings` as a safety ceiling. It does not cap always-send — content fixes above are still the main course.
+Phases of ~5 writes per reply, `validate_world` after each phase.
 
-Batch writes ~5 per reply (per the standard large-operation rule), `validate_world` after each phase.
+## 5. Re-measure and report
 
-## Step 5 — Re-measure and report
+Call `analyze_token_cost()` again and report before → after (always-send per turn, worst-case pool). If still over budget, name the next-biggest lever and stop; don't loop unasked.
 
-Call `analyze_token_cost()` again. Report before → after (always-send per turn, worst-case pool). If still over budget, say what the next-biggest lever is and stop — don't loop without being asked.
+## When auto-loaded
 
-## Etiquette when auto-loaded
-
-If this skill arrived via a health-budget trigger (not the creator asking), mention the situation ONCE, briefly, at a natural moment — one sentence with the headline number and an offer to run a slimming pass. Do not derail the creator's current request. If declined or ignored, don't raise it again in this conversation.
+If this skill arrived through the health-budget check rather than the creator's request, mention it once, briefly, at a natural moment: one sentence with the headline number and an offer to run a slimming pass. Don't derail the current request, and if the creator declines or ignores it, don't raise it again in this conversation.

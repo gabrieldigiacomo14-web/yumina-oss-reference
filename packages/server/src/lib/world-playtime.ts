@@ -7,5 +7,7 @@ import { createWorldActivityEnricher, type ActivityTotal } from "./world-activit
 export const withWorldPlaytime = createWorldActivityEnricher(async (ids, kind) => {
   const database = await readDb();
   const result = await database.execute(kind === 'native' ? nativeGameStatsQuery(ids) : worldPlaytimeQuery(ids));
-  return (result.rows as ActivityTotal[]).map(row => ({ ...row, seconds: Number(row.seconds) }));
+  return (result.rows as Array<ActivityTotal & { carried_interactions?: number }>).map(({ carried_interactions, ...row }) => ({
+    ...row, seconds: Number(row.seconds), ...(carried_interactions ? { carriedInteractions: Number(carried_interactions) } : {}),
+  }));
 });

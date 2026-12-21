@@ -2,7 +2,7 @@
   "cardImages": {
     "more": {
       "title": "繼續畫嗎？",
-      "body": "這個故事今天在這個存檔裡已經畫了 {{count}} 張圖。還要繼續畫嗎？每張照常扣蘑菇。",
+      "body": "這個故事今天在這個存檔裡已經畫了 {{count}} 張圖。還要繼續畫嗎？每張照常扣蘑菇幣。",
       "confirm": "繼續畫"
     },
     "ask": {
@@ -18,7 +18,7 @@
     "description": "自然交談，也可以打斷回覆。攝影機保持關閉。",
     "permissionNotice": "接下來，瀏覽器可能會要求麥克風權限。",
     "privacy": "OpenAI 會接收麥克風音訊和世界的對話上下文。轉錄文字可能會儲存到故事中。",
-    "funding": "使用你的 Yumina 餘額支付。{{amount}} Mushies 是暫時預留，費用按實際測量的用量計算。結算完成後將釋放未使用的預留餘額。",
+    "funding": "使用你的 Yumina 餘額支付。{{amount}} 蘑菇幣是暫時預留，費用按實際測量的用量計算。結算完成後將釋放未使用的預留餘額。",
     "disconnectTitle": "麥克風何時斷開？",
     "disconnect": "你可以隨時停止。離開目前會話、隱藏此分頁或通話達到五分鐘時，通話會結束。語音是可選的。",
     "decline": "暫不啟用",
@@ -40,7 +40,7 @@
   "play": {
     "contextRaised": "上下文已設定為 {{value}} tokens",
     "startFailed": "啟動會話失敗",
-    "clubCheckFailed": "暫時無法確認會員身分，請稍後再試"
+    "clubCheckFailed": "暫時無法確認成員身分，請稍後再試"
   },
   "view": {
     "retry": "重試",
@@ -286,15 +286,15 @@
     "goToSettings": "設定 API 金鑰",
     "switchToOfficial": "切換到夢塢 API？",
     "switchToPrivate": "切換到私有金鑰？",
-    "officialSwitchDesc": "之後的回覆會使用夢塢模型，並消耗 mushies/積分。",
+    "officialSwitchDesc": "之後的回覆會使用夢塢模型，並消耗蘑菇幣。",
     "privateSwitchDesc": "之後的回覆會使用你配置的供應商金鑰，並由供應商計費。",
     "confirmSwitch": "確認切換",
     "cancel": "取消",
     "switchFailed": "切換失敗，請重試。",
     "pinLimit": "最多只能釘選 {{max}} 個模型",
     "higherCost": "消耗更多積分，上下文越長費用越高",
-    "upgradeForMore": "升級方案以解鎖更多模型",
-    "currentPlan": "當前方案：{{plan}}",
+    "upgradeForMore": "升級會員以解鎖更多模型",
+    "currentPlan": "當前會員：{{plan}}",
     "recommended": "推薦模型",
     "recommendedBadge": "強烈推薦",
     "studioSubtitle": "Studio",
@@ -380,12 +380,12 @@
   "errors": {
     "WORLD_ACCESS_ENDED": "你已無法存取這張卡——作者已將你移出協作。",
     "PROTECTED_WORLD": "創作者已保護此世界的提示詞，防止被竊取。只能使用夢塢官方 API 模型，不支援私有 API 金鑰。",
-    "NO_CREDITS": "蘑菇幣用完了！完成每日任務可領取免費額度，或升級方案獲取更多。",
+    "NO_CREDITS": "蘑菇幣用完了！完成每日任務可領取免費蘑菇幣，或升級會員獲取更多。",
     "PRIVATE_API_BALANCE": "你的私人 API 餘額不足，請檢查服務商帳戶。",
     "UPSTREAM_BALANCE": "模型服務商餘額不足，請切換模型或聯絡支援。",
     "NO_CREDITS_MSG_TOO_EXPENSIVE": "這局對話太長，剩餘 {{balance}} 蘑菇幣不夠傳送這條。換更省的模型或精簡對話後重試。",
-    "MODEL_NOT_ALLOWED": "此模型需要更高的方案。請切換到免費模型或升級方案。",
-    "MODEL_SWITCHED_FALLBACK": "該模型不在目前方案內，已自動切換到 {{model}} 並重新傳送。",
+    "MODEL_NOT_ALLOWED": "此模型需要更高等級的會員。請切換到免費模型或升級會員。",
+    "MODEL_SWITCHED_FALLBACK": "你的會員不含該模型，已自動切換到 {{model}} 並重新傳送。",
     "REPETITIVE_REPLY": "模型陷入重複循環。該回覆已丟棄且不會扣除 Yumina 蘑菇幣，請重新生成或更換模型。",
     "NOT_LATEST": "只能重新生成最新一則回覆",
     "RATE_LIMITED": "傳送訊息太頻繁了，請稍等片刻再試。",
@@ -468,11 +468,11 @@
     "rowHistory": "聊天記錄和摘要",
     "rowTriggered": "關鍵詞條目（觸發才發）",
     "upTo": "最多",
-    "planCapNote": "你的方案最高 {{cap}}，升級方案才能調更高。",
+    "planCapNote": "你的會員最高 {{cap}}，升級會員才能調更高。",
     "continueCurrent": "用 {{value}} 開始",
     "raise": "調到 {{value}}",
     "close": "關閉",
-    "upgrade": "升級方案",
+    "upgrade": "升級會員",
     "loreLabel": "知識庫與詞條",
     "retainsValue": "角色設定、知識庫與開場內容"
   },
@@ -681,7 +681,7 @@
   "cardImages": {
     "more": {
       "title": "繼續畫嗎？",
-      "body": "這個故事今天在這個存檔裡已經畫了 {{count}} 張圖。還要繼續畫嗎？每張照常扣蘑菇。",
+      "body": "這個故事今天在這個存檔裡已經畫了 {{count}} 張圖。還要繼續畫嗎？每張照常扣蘑菇幣。",
       "confirm": "繼續畫"
     },
     "ask": {
@@ -721,5 +721,10 @@
       "body": "這個故事想把 {{name}} 儲存到你的裝置上。",
       "confirm": "儲存"
     }
+  },
+  "clock": {
+    "reading": "已玩 {{duration}}",
+    "hours": "{{count}} 小時",
+    "hoursMinutes": "{{h}} 小時 {{m}} 分"
   }
 }

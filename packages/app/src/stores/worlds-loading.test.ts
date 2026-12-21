@@ -63,3 +63,20 @@ test("world lists isolate scopes, coalesce background requests, and discard stal
   assert.equal(state().linkedWorld, null);
   assert.deepEqual(state().worlds, [], "an in-flight response must not restore signed-out data");
 });
+
+test("a signed-out answer (401) settles the list, so My Projects stops waiting, and is never reused as a cache", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; return new Response("{}", { status: 401 }); }) as typeof fetch;
+  const state = () => useWorldsStore.getState();
+  state().clear();
+  t.after(() => { globalThis.fetch = originalFetch; state().clear(); });
+
+  await state().fetchWorlds({ scope: "library", userId: "alice" });
+  assert.equal(state().error, null, "a guest sees no error");
+  assert.notEqual(state().lastFetchedAt, null, "the wait ends (library-page: worldsFetchedAt === null && !worldsError)");
+  assert.equal(state().loading, false);
+  assert.deepEqual(state().worlds, []);
+  await state().fetchWorlds({ scope: "library", userId: "alice" });
+  assert.equal(calls, 2, "an empty answer is asked again next time");
+});

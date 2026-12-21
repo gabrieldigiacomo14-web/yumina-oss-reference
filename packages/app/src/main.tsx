@@ -25,12 +25,14 @@ import { isAnalyticsEnabled } from "@/lib/analytics-enabled";
 import { getLandingRoute } from "@/edition/routes";
 import { OPEN_STUDIO_EVENT } from "@/lib/studio-navigation";
 import { installTypingDebug } from "@/lib/typing-debug";
+import { rememberTimeZone } from "@/lib/time-zone-cookie";
 
 // ?debugTyping=1: a trace of one text box for a phone-only bug (off otherwise).
 installTypingDebug();
 listenForAppInstall();
 rememberArrival();
 rememberShareInvite();
+rememberTimeZone();
 // Read the landing referrer and utm_source before the router can rewrite the URL.
 if (isAnalyticsEnabled()) rememberAiReferrer();
 

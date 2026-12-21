@@ -10,6 +10,8 @@
   },
   "twoTapConfirm": "Ketuk lagi untuk konfirmasi",
   "shell": {
+    "overviewInPrimary": "Pengaturan kartu diubah di versi utama.",
+    "openPrimary": "Buka versi utama",
     "namePlaceholder": "Beri nama kartu ini",
     "moreActions": "Aksi lainnya",
     "importBundle": "Impor Paket Sumber Daya",
@@ -809,6 +811,9 @@
     "tagExistsError": "Tag sudah ada",
     "tagLengthError": "Tag maksimal 50 karakter",
     "maxGalleryError": "Maksimal 8 gambar galeri",
+    "galleryVideoAdd": "Video",
+    "galleryVideoLimit": "Video harus MP4, maksimal 60 MB",
+    "galleryVideoRemoveFailed": "Tidak bisa menghapus video",
     "saveWorldFirst": "Simpan dunia dulu",
     "saveWorldForAssets": "Simpan dunia dulu untuk menjelajahi aset",
     "saveWorldForCover": "Simpan dunia dulu untuk menambah sampul",
@@ -862,7 +867,8 @@
     "deleteFailed": "Tidak bisa menghapus versi ini",
     "createFailed": "Tidak bisa membuat versi",
     "setPrimaryFailed": "Tidak bisa menetapkan versi utama",
-    "languageVersions": "Versi bahasa"
+    "languageVersions": "Versi bahasa",
+    "needsUpdate": "Perlu diperbarui"
   },
   "updateNotify": {
     "title": "Beri tahu pemainmu?",
@@ -875,6 +881,46 @@
     "failed": "Catatan pembaruan gagal disimpan. Teksmu masih ada, coba lagi ya.",
     "heldDescription": "Perubahan ini perlu ditinjau. Tulis catatan untuk pemainmu — catatan akan diposting saat pembaruanmu disetujui dan tayang.",
     "heldNotify": "Simpan catatan untuk pemain"
+  },
+  "submitGroup": {
+    "together": "Kirim juga bahasa lainnya",
+    "updateTranslations": "Perbarui terjemahan ({{count}})",
+    "inReview": "Sudah ditinjau: {{list}}",
+    "notPublished": "Belum dipublikasikan, jadi tidak dikirim di sini: {{list}}",
+    "draftsTitle": "Publikasikan juga bahasa yang belum tayang",
+    "otherNotices": "Pengumuman dalam bahasa lain",
+    "otherNoticesHint": "Sudah diterjemahkan. Periksa dulu, lalu kirim. Bahasa dengan judul kosong dikirim tanpa pengumuman.",
+    "otherNoticesHintNone": "Kali ini gagal diterjemahkan. Tulis sendiri tiap bahasa, atau kosongkan judul agar tanpa pengumuman.",
+    "retranslate": "Terjemahkan lagi",
+    "translateFailed": "Yang ini gagal diterjemahkan. Tulis sendiri satu baris, atau biarkan kosong tanpa pengumuman.",
+    "submitCount": "Kirim {{count}} bahasa",
+    "submitCountWithNotice": "Kirim {{count}} bahasa dengan pengumuman",
+    "translateFirst": "Terjemahkan pengumuman lalu periksa",
+    "resultsTitle": "Terkirim",
+    "done": "OK",
+    "outcome": {
+      "submitted": "Dikirim untuk ditinjau",
+      "live": "Sudah tayang",
+      "in_review": "Sudah ditinjau",
+      "no_changes": "Tidak ada perubahan baru",
+      "not_published": "Belum dipublikasikan, tidak dikirim",
+      "failed": "Gagal terkirim. Coba lagi."
+,
+      "unpublished": "Diturunkan",
+      "not_live": "Tidak tayang"
+    },
+    "versionCount": "{{count}} versi",
+    "versionNumber": "Versi {{n}}",
+    "issue": {
+      "LANGUAGE_REQUIRED": "Bahasa belum diatur",
+      "NAME_REQUIRED": "Perlu nama",
+      "COVER_REQUIRED": "Perlu sampul",
+      "COVER_ART_REQUIRED": "Gambar sampul belum diatur",
+      "GAME_PATH_NOT_ALLOWED": "Halaman game tidak diizinkan",
+      "REMIX_SOURCE_NOT_PUBLIC": "Kartu asli tidak ada di Jelajahi",
+      "REMIX_NOT_ALLOWED": "Pembuat asli tidak lagi mengizinkan edit",
+      "other": "Belum bisa diterbitkan"
+    }
   },
   "submitUpdate": {
     "title": "Pengumuman pembaruan",
@@ -1316,7 +1362,8 @@
     "messageRendererOverwrite": "Akan menggantikan perender pesanmu saat ini",
     "messageRendererNew": "Akan dijadikan perender pesanmu",
     "unrecognizedFileFormat": "Format file tidak dikenali",
-    "incompletePack": "File paket ini tidak punya atau salah tipe untuk: {{fields}}. Tidak ada yang diimpor.",
+    "incompletePack": "File ini bukan paket yang lengkap. Tidak ada yang diimpor.",
+    "official": "Oleh Yumina",
     "wholeCardFile": "File ini satu kartu utuh, bukan paket. Mengimpornya akan mengganti seluruh isi kartu ini.",
     "keepThisCard": "Pertahankan kartu ini",
     "replaceThisCard": "Ganti kartu ini",
@@ -1593,6 +1640,11 @@
       "blueprint": "Kanvas"
     },
     "aiChat": {
+      "stopNotice": {
+        "duplicateWrite": "Dihentikan: asisten membuat perubahan yang persis sama dua kali berturut-turut, jadi dihentikan supaya tidak berputar-putar. Perubahan pertama sudah tersimpan. Cek hasilnya, lalu beri tahu asisten apa yang masih perlu diubah.",
+        "playStall": "Dihentikan supaya mushies kamu tidak terbuang: beberapa uji coba berturut-turut tidak ada kemajuan (model main menolak, atau tombol di pratinjau tidak bisa ditekan). Pilih model main lain, atau beri tahu asisten model mana yang dipakai untuk menguji.",
+        "readSpiral": "Dihentikan: asisten membaca \"{{id}}\" tiga kali dengan cara yang sama dan hasilnya selalu sama. Beri tahu apa yang ingin kamu ubah, atau minta asisten memeriksa apakah kartu punya error."
+      },
       "imageProposal": {
         "title": "Asisten ingin membuat gambar",
         "promptLabel": "Deskripsi (bisa diedit)",
@@ -2079,6 +2131,7 @@
         "apply_changes": "Beberapa perubahan",
         "edit_ui_doc": "Edit antarmuka",
         "read_ui_doc": "Baca antarmuka",
+        "read_map": "Lihat Peta",
         "read_entities": "Telusuri kartu",
         "read_entity": "Telusuri kartu",
         "grep_world": "Cari isi kartu",
@@ -3782,6 +3835,14 @@
       "actionShort": "Tombol",
       "open": "Tampilkan apa yang terjadi di giliran ini",
       "title": "Giliran ini",
+      "bg": {
+        "title": "AI latar belakang",
+        "running": "Berjalan…",
+        "waiting": "Tidak berjalan",
+        "wrote": "Mengubah",
+        "nothing": "Tidak mengubah apa pun",
+        "waitingWhy": "Berjalan mulai giliran berikutnya setelah kamu mengizinkannya memakai mushie."
+      },
       "yourHint": "Yang kamu tulis: {{hint}}",
       "noHint": "Kamu belum menulis kapan ini harus berubah.",
       "src": {
@@ -4284,6 +4345,7 @@
       "chipRejected": "Ditolak",
       "chipHeldDraft": "Perubahan belum dipublikasikan",
       "chipNotLive": "Belum tayang",
+      "chipLive": "Tayang",
       "notLiveTitle": "Versi ini belum tayang",
       "notLiveBody": "Yang kamu simpan adalah draf — hanya kamu yang bisa melihat dan mencobanya. Klik \"Publikasikan\" untuk mengirimnya untuk ditinjau; pemain bisa memainkannya setelah disetujui.",
       "publishBtn": "Publikasikan"
@@ -4311,6 +4373,19 @@
     "savePublish": "Simpan dan publikasikan"
   },
   "bundleEditor": {
+    "translations": {
+      "label": "Terjemahan",
+      "write": "Tulis sendiri",
+      "waiting": "Menunggu peninjauan",
+      "outdated": "Teks asli berubah",
+      "writtenIn": "Ditulis dalam",
+      "translating": "Menerjemahkan…",
+      "done": "Diterjemahkan · {{count}} mushies",
+      "failed": "Tidak diterjemahkan: {{languages}}.",
+      "afterReview": "Pembaca melihatnya setelah lolos peninjauan.",
+      "language": "Bahasa",
+      "settings": "Formulir pengaturan"
+    },
     "namePlaceholder": "Nama paket",
     "descPlaceholder": "Jelaskan fungsi paket ini...",
     "editTitle": "Edit Paket",
@@ -4803,6 +4878,108 @@
     }
   },
   "blueprint": {
+    "cardMap": {
+      "canvas": "Kanvas",
+      "move": {
+        "one": "Pindahkan ke kartu",
+        "prompt": "Pindahkan panggilan AI di {{where}} ke kartu. Deklarasikan sebagai AI dengan tugasnya, apa yang diberikan game, dan apa jawabannya, lalu buat kode memanggilnya dengan nama lewat api.callAi. Yang dilihat pemain harus tetap sama.",
+        "named": " Kreator menamainya \"{{name}}\" di kanvas: beri AI di kartu nama itu."
+      },
+      "share": {
+        "with": "Bagikan ke {{name}}",
+        "stop": "Berhenti membagikan"
+      },
+      "entry": {
+        "copyOrMove": "Salin atau pindahkan",
+        "copyTo": "Salin ke",
+        "moveTo": "Pindahkan ke",
+        "fewer": "Tampilkan lebih sedikit"
+      },
+      "game": {
+        "cap": "Game",
+        "title": "Game",
+        "sub": "kodenya sendiri · memanggil AI dengan nama",
+        "subCode": "kodenya sendiri · bertanya ke AI langsung di kode",
+        "subBoth": "kodenya sendiri · sebagian AI dengan nama, sebagian langsung di kode",
+        "copy": "Salin panggilan",
+        "copied": "Disalin"
+      },
+      "map": "Peta",
+      "lorebooks": "Lorebook",
+      "variables": "Variabel",
+      "memory": "Memori",
+      "whoActs": "Siapa yang bertindak",
+      "in": "Dapat",
+      "knows": "Tahu",
+      "out": "Buat",
+      "gives": {
+        "reply": "Balasan",
+        "fields": "jawaban berisi {{fields}}",
+        "notes": "Catatan",
+        "sets": "mengubah {{name}}",
+        "setsVariables": "mengubah variabel",
+        "keptIn": "disimpan di {{name}}",
+        "speaksLive": "Berbicara langsung"
+      },
+      "rules": "Aturan",
+      "thisCard": "Kartu ini",
+      "aRule": "Sebuah aturan",
+      "whenMentioned": "saat disebut",
+      "code": "ditulis di kode kartu",
+      "nothingIn": "tidak ada yang diteruskan",
+      "scope": {
+        "onlyDuring": "Hanya selama {{name}}",
+        "sometimes": "Hanya saat aktif",
+        "savedForNext": "Disimpan untuk lain waktu",
+        "perPlayer": "Tiap pemain punya sendiri"
+      },
+      "group": {
+        "title": "Lorebook bersyarat",
+        "label": "{{n}} lorebook · hanya saat aktif",
+        "amount": "{{n}} lorebook · {{how}}",
+        "count": "{{n}} lorebook"
+      },
+      "keeps": {
+        "conversation": "semua yang diucapkan · adegan lama disimpan sebagai ringkasan",
+        "pool": "hanya yang terjadi di sana",
+        "thread": "panggilan sebelumnya miliknya",
+        "notes": "yang ditulisnya untuk AI lain",
+        "transcript": "apa yang diucapkan, ditambahkan oleh game dan AI-nya"
+      },
+      "memName": {
+        "conversation": "Percakapan",
+        "pool": "Memori {{name}}",
+        "thread": "Riwayat {{name}}",
+        "notes": "Catatan {{name}}"
+      },
+      "model": {
+        "player": "Teks · model pemain",
+        "textNamed": "Teks · {{model}}",
+        "textBuiltIn": "Teks · bawaan",
+        "speech": "Suara · bawaan",
+        "listening": "Mendengar · bawaan",
+        "video": "Video · bawaan",
+        "picture": "Gambar · bawaan",
+        "voiceLive": "Suara · langsung"
+      },
+      "into": {
+        "line": "Ucapan pemain",
+        "voice": "Suara pemain",
+        "game": "yang diteruskan game",
+        "gameTakes": "yang diteruskan game: {{what}}"
+      },
+      "when": {
+        "called": "saat game memanggilnya",
+        "wholeCall": "sepanjang panggilan"
+      },
+      "amount": {
+        "all": "semua",
+        "allN": "{{n}}",
+        "nOf": "{{n}} dari {{total}}",
+        "alwaysSent": "hanya yang selalu dikirim",
+        "whileOn": "hanya saat aktif"
+      }
+    },
     "folder": {
       "fileIn": "Masukkan ke folder",
       "new": "Folder baru",
@@ -4910,7 +5087,7 @@
       "add": "Tambahkan AI di sini",
       "open": "Buka pengaturan",
       "narratorStays": "AI kartu melanjutkan di sini",
-      "narratorAway": "AI di bawah yang menjawab di sini",
+      "narratorAway": "AI milik skenario ini yang menjawab di sini",
       "keepNarrator": "AI kartu juga ikut",
       "dropNarrator": "AI kartu keluar",
       "memAll": "mengingat semua isi obrolan utama",
@@ -4928,7 +5105,7 @@
       "jobConditions": "di balik layar · saat nilai memenuhi kondisi",
       "jobClosed": "di balik layar · saat skenario berakhir",
       "jobBehind": "di balik layar",
-      "codeCallName": "Kode antarmuka · {{file}}",
+      "codeCallName": "AI di {{file}}",
       "jobFromCode": "dipanggil dari kode antarmuka · {{file}} baris {{line}}",
       "jobFromCodeHere": "dipanggil dari kode antarmuka di skenario ini",
       "memLoreMatched": "membaca entri berdasarkan kata kunci",
@@ -5125,7 +5302,31 @@
       "makeOwn": "Beri skenario ini AI sendiri",
       "toPlace": "Hapus AI ini dan jadikan skenario biasa",
       "addTyped": "Tambahkan AI {{type}} ke kartu",
-      "cardTypeHint": "AI bawaan kartu membalas pemain dan tipenya tetap; memilih tipe lain akan menambahkan AI baru."
+      "cardTypeHint": "AI bawaan kartu membalas pemain dan tipenya tetap; memilih tipe lain akan menambahkan AI baru.",
+      "alsoKnows": "Juga tahu"
+    },
+    "aiBlock": {
+      "caption": "AI",
+      "unpin": "Tutup",
+      "copyCall": "Salin panggilan",
+      "copied": "Disalin",
+      "knowsNothing": "tidak ada",
+      "knowsHanded": "hanya yang diterimanya",
+      "stopSharing": "Berhenti membagikan",
+      "rename": "Ganti nama"
+    },
+    "memoryBox": {
+      "adds": "Menambah",
+      "reads": "Membaca",
+      "game": "Game",
+      "byCode": "baris yang ditulis kodenya",
+      "says": "apa yang dikatakannya",
+      "last": "{{n}} baris terakhir"
+    },
+    "aiTouch": {
+      "knows": "tahu",
+      "changes": "mengubah",
+      "both": "tahu · mengubah"
     },
     "aiTable": {
       "view": "Tabel AI",
@@ -5374,6 +5575,7 @@
       "triggerQuiet": "Setelah beberapa saat hening",
       "afterWho": "Setelah “{{name}}” membalas",
       "afterCard": "Setelah AI kartu ini membalas",
+      "afterAny": "Setelah AI mana pun membalas",
       "afterPick": "Pilih AI yang membalas pemain",
       "triggerAfter": "Tepat setelah AI lain membalas",
       "quietSeconds": "Tidak ada yang bicara selama",
@@ -5445,8 +5647,9 @@
       "code": "Kode (berjalan di dalam kartu saat dimainkan)",
       "elseMessagePlaceholder": "Gold tidak cukup — butuh {param.price}",
       "elseMessage": "Jika kondisi tidak terpenuhi, katakan",
-      "formulaPlaceholder": "mis. Serangan dasar * (1 + Level * 0.1)",
-      "formula": "Rumus (dihitung otomatis)",
+      "formulaPlaceholder": "mis. Serangan dasar + Level * 2",
+      "formulaHint": "Setelah diisi, nilainya mengikuti variabel lain sendiri dan AI tidak lagi mengubahnya. Untuk +2 serangan per level, tulis: Serangan dasar + Level * 2",
+      "formula": "Hitung dari variabel lain",
       "sceneImageIntro": "Upload gambar dan tulis kapan gambar itu ditampilkan. Saat cerita sampai di sana, gambar muncul sendiri.",
       "deleteSceneImageConfirm": "Hapus gambar adegan \"{{name}}\"? AI tidak akan bisa menampilkannya lagi.",
       "name": "Nama",
@@ -6345,7 +6548,10 @@
         "subtract": "dikurangi",
         "multiply": "dikali",
         "toggle": "balikkan",
-        "append": "tambahkan"
+        "append": "tambahkan",
+        "merge": "gabungkan dengan",
+        "push": "masukkan ke daftar",
+        "delete": "hapus"
       }
     },
     "tray": {
@@ -6506,6 +6712,7 @@
       "wakeQuiet": "Setelah {{n}} dtk hening · memutuskan sendiri mau bicara atau tidak",
       "wakeAfter": "Jalan tepat setelah “{{name}}” membalas",
       "wakeAfterCard": "Berjalan tepat setelah AI kartu ini membalas",
+      "wakeAfterAny": "Berjalan tepat setelah AI mana pun membalas",
       "doesInterject": "Menyela dengan satu kalimat · mengubah nilai",
       "seesScene": "Adegan langsung · disampaikan oleh antarmuka pemain",
       "seesSceneHint": "Antarmuka kartu memakai setScene untuk memberi tahu AI apa yang ada di layar. Dikirim di setiap panggilan.",
@@ -7596,11 +7803,12 @@
   "packUpdate": {
     "title": "Perbarui “{{name}}”",
     "versions": "Kamu memakai v{{from}}. Di market sudah v{{to}}.",
+    "versionsOwn": "Kamu memakai v{{from}}. Paketnya sekarang v{{to}}.",
     "authorNote": "Yang baru menurut pembuatnya",
     "added": "Ditambahkan:",
     "changed": "Diubah:",
     "removed": "Dihapus:",
-    "noHistory": "Pemasangan ini lebih lama daripada riwayat versi, jadi perubahan darimu tidak bisa dibedakan. Pengaturanmu tetap disimpan; sisanya diganti dengan versi baru.",
+    "noHistory": "Perubahan yang kamu buat sendiri akan diganti.",
     "yourEdits": "Yang kamu ubah sendiri",
     "removedUpstream": "Versi baru menghapus ini; salinanmu tetap ada di kartumu sebagai milikmu sendiri.",
     "bothChanged": "Pembuatnya juga mengubahnya.",
@@ -7614,7 +7822,13 @@
     "applyShort": "Perbarui",
     "done": "“{{name}}” sekarang v{{version}}",
     "unavailable": "Versi terbaru belum bisa dimuat saat ini.",
-    "badge": "v{{version}} tersedia"
+    "badge": "v{{version}} tersedia",
+    "interface": "Antarmuka",
+    "nothingChanged": "Entri, variabel, perilaku, dan antarmukanya sama dengan yang ada di kartu ini.",
+    "doneSame": "“{{name}}” sudah diperbarui",
+    "chooseSource": "Pilih versi barunya.",
+    "chooseFile": "Pilih file",
+    "updateFrom": "Perbarui dari…"
   },
   "bundleVersion": {
     "newPack": "Paket baru",
@@ -7730,6 +7944,7 @@
     "publishGo": "Publikasikan",
     "publishedToast": "Dipublikasikan ke Plaza",
     "unpublishedToast": "Dihapus dari Plaza",
+    "savedToast": "Tersimpan",
     "samplesFailed": "Contoh gambar gagal dibuat. Coba lagi nanti",
     "errors": {
       "family": "LoRA ini tidak cocok dengan model dasar ini",
@@ -7784,7 +7999,8 @@
       "unavailable": "Terjemahan sedang tidak tersedia. Coba lagi nanti.",
       "running": "Bahasa ini sedang diterjemahkan.",
       "unknown": "Terjadi kesalahan. Coba lagi nanti.",
-      "too_many": "Kamu bisa menjalankan 2 terjemahan sekaligus. Coba lagi setelah salah satunya selesai."
+      "too_many": "Kamu bisa menjalankan 2 terjemahan sekaligus. Coba lagi setelah salah satunya selesai.",
+      "nothing_changed": "Tidak ada yang berubah di kartu asli sejak terjemahan terakhir."
     },
     "fail": {
       "interrupted": "Terjemahan terhenti (server dimulai ulang).",
@@ -7792,11 +8008,13 @@
       "model_error": "Layanan AI gagal atau kehabisan waktu untuk sebagian besar teks. Mencoba lagi biasanya berhasil.",
       "save_failed": "Terjemahan selesai, tapi draf tidak bisa disimpan.",
       "not_found": "Kartu aslinya dihapus saat penerjemahan berlangsung.",
-      "unavailable": "Terjemahan sedang tidak tersedia. Coba lagi nanti."
+      "unavailable": "Terjemahan sedang tidak tersedia. Coba lagi nanti.",
+      "source_changed": "Versi asli berubah setelah harga ditampilkan, jadi tidak ada yang diterjemahkan atau ditagih. Buka pembaruan lagi untuk melihat harga baru."
     },
     "notCharged": "Kamu tidak dikenai biaya.",
     "connectionLost": "Koneksi tidak stabil. Terjemahan tetap berjalan.",
     "changeLanguage": "Atur bahasa kartu",
+    "keptWords": "Dibiarkan seperti aslinya, karena aturan atau kode kartu memeriksa kata-kata ini:",
     "problem": {
       "refused": "AI menolak bagian ini; tetap dalam bahasa asli:",
       "missing": "Tidak diterjemahkan; tetap dalam bahasa asli:",
@@ -7814,11 +8032,30 @@
       "entry": "Entri",
       "variable": "Variabel",
       "behavior": "Aturan",
-      "interface": "Antarmuka"
+      "interface": "Antarmuka",
+      "situation": "Skenario",
+      "media": "Audio atau gambar",
+      "settings": "Pengaturan kartu"
     },
     "where": "{{field}} \"{{name}}\"",
     "listSep": ", ",
-    "openExisting": "Buka"
+    "openExisting": "Buka",
+    "changesLabel": "Perubahan",
+    "changes": "{{count}} perubahan",
+    "noChanges": "Tidak ada perubahan",
+    "nothingChanged": "Tidak ada yang berubah di kartu asli sejak terjemahan terakhir. Tidak perlu diperbarui, tidak ada biaya.",
+    "wholeCard": "Seluruh kartu, kali ini",
+    "updateAll": "Perbarui semua versi bahasa",
+    "notUpdatable": "Tidak bisa diperbarui dari sini",
+    "total": "Total",
+    "startAll": "Perbarui {{count}} bahasa",
+    "queueNote": "Paling banyak {{max}} bahasa diterjemahkan sekaligus. Sisanya menunggu dan mulai sendiri.",
+    "queued": "Menunggu",
+    "doneRow": "Selesai · {{count}} mushies",
+    "failedRow": "Gagal, tidak ditagih",
+    "nothingDone": "Tidak ada yang perlu diperbarui. Kamu tidak ditagih.",
+    "allUpToDate": "Semua versi bahasa sudah terbaru.",
+    "backToLanguages": "Kembali ke daftar bahasa"
   },
   "collab": {
     "liveRestoredDeleted": "Seseorang menghapus “{{label}}” saat kamu mengeditnya — editanmu tetap disimpan",

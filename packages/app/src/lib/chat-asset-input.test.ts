@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_CHAT_IMAGE_BYTES, type ChatImageAttachment } from "@yumina/shared";
+import type { ChatImageAttachment } from "@yumina/shared";
 import { readChatAsset } from "./chat-asset-input";
-import { readChatImages } from "./chat-image-input";
+import { MAX_CHAT_IMAGE_INPUT_BYTES, readChatImages } from "./chat-image-input";
 
 const asset: ChatImageAttachment = { type: "image", assetId: "123", name: "moon.png", mimeType: "image/png", url: "https://untrusted.example/thumbnail" };
 
@@ -39,7 +39,7 @@ test("library images use original CDN bytes and preserve existing composer limit
     await assert.rejects(readChatAsset(asset), /size/);
     let cancelled = false;
     globalThis.fetch = async () => new Response(new ReadableStream({
-      start(controller) { controller.enqueue(new Uint8Array(MAX_CHAT_IMAGE_BYTES + 1)); },
+      start(controller) { controller.enqueue(new Uint8Array(MAX_CHAT_IMAGE_INPUT_BYTES + 1)); },
       cancel() { cancelled = true; },
     }));
     await assert.rejects(readChatAsset(asset), /size/);

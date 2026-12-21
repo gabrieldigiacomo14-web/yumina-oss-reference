@@ -48,9 +48,9 @@ export function hasInlineCommunityImage(content: string | undefined): boolean {
 }
 
 /**
- * An announcement's pictures in its text (an update post shows each screenshot beside what it describes, and its
- * English translation shows the English ones): allowed only as markdown images whose every address is a picture on
- * this site's CDN (/cdn/..., relative or on this origin). No <img>, no [image:...], nothing from elsewhere.
+ * Pictures in a post's text (a thread or a reply, anyone's: a picture beside what it describes, as on other forums):
+ * allowed only as markdown images whose every address is a picture on this site's CDN (/cdn/..., relative or on
+ * this origin). No <img>, no [image:...], nothing from elsewhere.
  */
 export function inlineImagesAreOurs(content: string, origin = PUBLIC_ORIGIN): boolean {
   if (/<img\b|\[image:/i.test(content)) return false;

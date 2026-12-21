@@ -343,7 +343,7 @@ GAME INTERFACE — this is a SpireTalk card (Slay the Spire 2 mod, schema.spiret
   const customAis = worldbooks.filter((b) => b.station?.kind === "custom");
   const customBehaviors = (world.reactions ?? []).filter((r) => r.custom);
   if (customAis.length > 0 || customBehaviors.length > 0) {
-    parts.push(`\nCUSTOM SLOTS (自定义) — the creator declared these on the canvas for CODE to implement; its 📌 note (or a sticky note on it) says what it should do, and a custom AI's contract line says what it is called, handed and must answer — code to that shape. Implement a custom AI by calling api.ai.complete({ messages, context: "session", includeLorebook: "matched", worldbookIds: ["<module id>"] }) from the rootComponent (its entries become that call's lore). When the declared shape fits a worker station (write_worldbook station { kind: "worker", trigger: { on: "ui" }, task, sees, output, onError }, called with api.callAi("<name>", input), so the card holds its job and its answer is checked), say so and offer the swap; do not convert it yourself. Implement a custom behaviour by giving it \`code\` (write_behavior; ctx.get/set/add/push/toast/say/callAi) or by firing it from the interface with api.executeAction("<behavior id>"). Read the note first; keep the slot (do not change its kind) unless the creator says otherwise.`);
+    parts.push(`\nCUSTOM SLOTS (自定义) — the creator declared these on the canvas for CODE to implement. Each one's 📌 note (or a sticky note on it) says what it should do, and a custom AI's contract line says what it is called, handed and must answer: code to that shape. Implement a custom AI by calling api.ai.complete({ messages, context: "session", includeLorebook: "matched", worldbookIds: ["<module id>"] }) from the rootComponent (its entries become that call's lore). When the declared shape fits a worker station (write_worldbook station { kind: "worker", trigger: { on: "ui" }, task, sees, output, onError }, called with api.callAi("<name>", input), so the card holds its job and its answer is checked), say so and offer the swap; do not convert it yourself. Implement a custom behaviour by giving it \`code\` (write_behavior; ctx.get/set/add/push/toast/say/callAi) or by firing it from the interface with api.executeAction("<behavior id>"). Read the note first; keep the slot (do not change its kind) unless the creator says otherwise.`);
   }
   if (worldbooks.length > 0) {
     parts.push(`\nMODULES / WORLDBOOKS (${worldbooks.length}) — members with no book = always-on Core; an inactive module gates its entries AND variables AND behaviors:`);
@@ -354,6 +354,8 @@ GAME INTERFACE — this is a SpireTalk card (Slay the Spire 2 mod, schema.spiret
         actStr = `conditions(${act.conditionLogic}): ${act.conditions.map((c) => `${c.variableId} ${c.operator} ${c.value}`).join("; ") || "(none)"}`;
       } else if (act.mode === "greeting") {
         actStr = `greeting=[${act.greetingIds.join(", ")}]`;
+      } else if (act.mode === "keywords") {
+        actStr = `keywords=[${act.keywords.join(", ")}]${act.exclusive ? " exclusive" : ""}${act.leaveKeywords?.length ? ` leave=[${act.leaveKeywords.join(", ")}]` : ""}`;
       } else {
         actStr = act.mode; // always | manual
       }
@@ -371,7 +373,9 @@ GAME INTERFACE — this is a SpireTalk card (Slay the Spire 2 mod, schema.spiret
         : !st
         ? ""
         : st.kind === "worker"
-          ? " [WORKER station: background AI, never speaks to the player; its output is context for others]"
+          ? st.trigger?.on === "quiet" || st.trigger?.on === "ui"
+            ? " [WORKER station: background AI that can answer into the story when it runs]"
+            : " [WORKER station: background AI, never speaks to the player; its output is context for others, and its output fields routed to variables are written after the reply]"
           : ` [NARRATOR station: its own AI answers the player while active${st.onClose === "archive" ? "; on deactivation its span folds into a summary (副本)" : ""}${st.memoryPool ? `; memory pool "${st.memoryPool}" — remembers only the runs of modules in that pool` : ""}]`;
       parts.push(`  ${wb.id}: "${wb.name}" — activation=${actStr}; ${members.join(", ")}${off}${run}`);
       // A custom AI is a declared interface: what it is called, what it is
@@ -413,10 +417,14 @@ GAME INTERFACE — this is a SpireTalk card (Slay the Spire 2 mod, schema.spiret
                 : st.trigger.on === "after"
                   ? st.trigger.from === "core"
                     ? "right after the card's own AI answers the player"
+                    : st.trigger.from === "*"
+                    ? "right after any AI answers the player"
                     : `right after ${st.trigger.from}'s AI answers the player`
                 : st.trigger.on === "quiet"
-                  ? `after ${st.trigger.seconds}s with nothing happening — speaks into the story itself`
-                  : "on conditions"
+                  ? `after ${st.trigger.seconds}s with nothing happening, speaking into the story itself`
+                  : st.trigger.on === "ui"
+                    ? "when the card's screen calls it (api.callAi or a run-ai button)"
+                    : "when its conditions become true"
             : "NEVER (no trigger set — this worker will not run)";
           parts.push(`    runs: ${trig}`);
           parts.push(`    task: ${st.task ? st.task.slice(0, 200) : "NONE SET — this worker will not run"}`);
@@ -610,15 +618,6 @@ GAME INTERFACE — this is a SpireTalk card (Slay the Spire 2 mod, schema.spiret
       parts.push(`  ${img.id}: "${img.name}" — ${img.scene || "(no scene text yet)"}${img.url ? "" : " [no picture yet]"}${img.allowAiControl === false ? " [manual only]" : ""}`);
     }
   }
-
-  // Scene images — what the gameplay AI can show mid-story
-  if ((world.sceneImages ?? []).length > 0) {
-    parts.push(`\nSCENE IMAGES (${world.sceneImages!.length}) — the AI shows one with [image: id] when the story matches its scene:`);
-    for (const img of world.sceneImages!) {
-      parts.push(`  ${img.id}: "${img.name}" — ${img.scene || "(no scene text yet)"}${img.url ? "" : " [no picture yet]"}${img.allowAiControl === false ? " [manual only]" : ""}`);
-    }
-  }
-
 
   // Assets (user uploads)
   if (assets.length > 0) {

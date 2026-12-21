@@ -5,8 +5,8 @@ import { useEditorStore } from "@/stores/editor";
  *  silence), or code the creator has someone write against a declared shape.
  *  `script` is not a kind anyone picks: it is a call the interface code makes
  *  on its own, drawn on the board so it is not invisible. */
-export type AiType = "turn" | "ui" | "event" | "custom";
-export type AiRowType = AiType | "script" | "game" | "platform";
+import type { AiType } from "@yumina/engine";
+export type { AiRowType, AiType } from "@yumina/engine";
 
 /** Asks the board to add an AI of a kind to the card and open it: the card's
  *  own AI is always the one replying, so its type switch is the way to the

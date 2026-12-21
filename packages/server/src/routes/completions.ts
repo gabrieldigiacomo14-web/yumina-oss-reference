@@ -1,4 +1,5 @@
 import { cacheLiveWorldDef, cachePendingWorldDef, liveWorldDefCache, pendingWorldDefCache } from "../lib/world-def-cache.js";
+import { clubFilterDef } from "../lib/member-parts-gate.js";
 import { createHash } from "node:crypto";
 import { bodyLimit } from "hono/body-limit";
 import { decisionRoutes } from "./decisions.js";
@@ -265,7 +266,7 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
   // post-history zone) since side calls own their own message list.
   let generationSettings: Partial<GenerateParams> = {};
   if (body.context === 'session' && sessionSettings?.success) {
-    const worldDef = await loadWorldDef(session.worldId, currentUser.id);
+    const worldDef = await loadWorldDef(session.worldId, currentUser.id, sessionId);
     if (!worldDef) return c.json({ error: 'World not found' }, 404);
     const knownBooks = new Set(worldDef.worldbooks?.map(book => book.id));
     if (sessionSettings.data.worldbookIds?.some(id => !knownBooks.has(id))) {
@@ -283,6 +284,7 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
     session.worldId,
     providerMessages.map(m => ({ role: m.role, content: typeof m.content === "string" ? m.content : m.content.filter(p => p.type === "text").map(p => p.text).join("\n") })),
     currentUser.id,
+    sessionId,
     memoryCap === null ? Infinity : Math.max(0, memoryCap
       - Math.min(body.maxTokens ?? DEFAULT_MAX_TOKENS, MAX_MAX_TOKENS)
       - Math.ceil(imagePromptChars(providerMessages) / 3)),
@@ -516,10 +518,16 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
 /** Cache migration work, never the decision about which revision a viewer sees.
  * Probe current metadata on every call; keep approved and working copies apart.
  * Both caches are the process-wide ones in lib/world-def-cache.ts. */
-async function loadWorldDef(worldId: string, viewerId: string): Promise<WorldDefinition | null> {
-  const [meta] = await db.select({ updatedAt: worlds.updatedAt, status: worlds.status, creatorId: worlds.creatorId, viewerCanEdit: viewerCanEditSql(viewerId) })
+async function loadWorldDef(worldId: string, viewerId: string, sessionId: string): Promise<WorldDefinition | null> {
+  const [meta] = await db.select({ updatedAt: worlds.updatedAt, status: worlds.status, creatorId: worlds.creatorId, clubLocked: worlds.clubLocked, viewerCanEdit: viewerCanEditSql(viewerId) })
     .from(worlds).where(eq(worlds.id, worldId)).limit(1);
   if (!meta) return null;
+  const def = await loadCachedWorldDef(worldId, viewerId, meta);
+  // Entries kept for the creator's club stay out for a player below their rank (lib/member-parts.ts).
+  return def && clubFilterDef(def, { id: worldId, creatorId: meta.creatorId, clubLocked: meta.clubLocked }, viewerId, { team: meta.viewerCanEdit === true, sessionId });
+}
+
+async function loadCachedWorldDef(worldId: string, viewerId: string, meta: { updatedAt: Date | null; status: string; creatorId: string; viewerCanEdit: boolean | null }): Promise<WorldDefinition | null> {
   if (viewerSeesWorkingCopy(meta.status, meta.creatorId, viewerId, meta.viewerCanEdit === true)) {
     const [pending] = await db.select({ updatedAt: worldPendingEdits.updatedAt })
       .from(worldPendingEdits).where(eq(worldPendingEdits.worldId, worldId)).limit(1);
@@ -546,13 +554,14 @@ async function resolveLorebookSystemMessage(
   worldId: string,
   messages: Array<{ role: string; content: string }>,
   viewerId: string,
+  sessionId: string,
   /** Lore tokens left under the player's plan memory cap. */
   tokenBudget: number,
 ): Promise<string | null> {
   if (!mode) return null;
   const resolvedMode: "all" | "matched" = mode === "matched" ? "matched" : "all";
 
-  const worldDef = await loadWorldDef(worldId, viewerId);
+  const worldDef = await loadWorldDef(worldId, viewerId, sessionId);
   if (!worldDef) return null;
   const allEntries = worldDef.entries ?? [];
   if (allEntries.length === 0) return null;

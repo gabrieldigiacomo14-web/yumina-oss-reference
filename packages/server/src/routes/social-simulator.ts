@@ -8,6 +8,7 @@ import { playSessions, worlds } from "../db/schema.js";
 import { authMiddleware } from "../middleware/auth.js";
 import type { AppEnv } from "../lib/types.js";
 import { resolveSessionWorldSchema } from "../lib/pending-edit.js";
+import { clubFilterDef } from "../lib/member-parts-gate.js";
 import { completionRoutes } from "./completions.js";
 import { selectSocialGuidance, type SocialGuidanceEntry } from "../lib/social-reply-prompt.js";
 import { generateSocialReplies, readSocialCompletion } from "../lib/social-generation.js";
@@ -37,7 +38,8 @@ async function context(sessionId: string, userId: string) {
     const [world] = await db.select().from(worlds).where(eq(worlds.id, session.worldId));
     if (!world)
         throw new Error("World not found");
-    const schema = await resolveSessionWorldSchema(world, userId) as {
+    // Entries kept for the creator's club stay out for a player below their rank (lib/member-parts.ts).
+    const schema = await clubFilterDef(await resolveSessionWorldSchema(world, userId), world, userId, { sessionId }) as {
         variables?: Array<{
             id: string;
             defaultValue?: unknown;

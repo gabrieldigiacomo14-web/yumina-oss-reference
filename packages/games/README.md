@@ -54,7 +54,8 @@ Using a coding assistant? Point it at [`AGENTS.md`](AGENTS.md) in this package f
 | `signInWithLoopback(open)` | Node or Electron: the system browser and a local port |
 | `character(id, card).say(text, options)` | One turn: the line, replies, outputs, one checked action |
 | `character.report(turn, applied, note)` | Tell the character what your game did with its action |
-| `world(card).open()`, `.say(text, options)`, `.callAi(name, input)` | A whole card: every AI in it, shared values, AIs called by name |
+| `world(card).open()`, `.say(text, options)`, `.callAi(name, input, { signal })` | A whole card: every AI in it, shared values, AIs called by name. The card sets each AI's time limit and fallback line; `answer.timedOut` says the limit ran out, and aborting `signal` drops the call |
+| `world(card).addToMemory(memory, { who, text, data })` | Add a line to a memory the card lets your game write to; the card's AIs read its last lines. No model call |
 | `save()`, `load(saved)` | One object for your save file: characters' memory and every world's session |
 | `speak(text, { voice })`, `voices()` | Have a line read aloud |
 | `picture(prompt)`, `music(prompt)` | A picture or a piece of music, paid by the player and kept in their library (`media: true`) |

@@ -26,6 +26,9 @@ function routes() {
     "../lib/cover-preview.js": { createCoverPreviewService: () => ({ get: async (key: string) => {
       assert.equal(key, source); return { kind: "video", key: artifact };
     } }) },
+    // cdn.ts has imported this since 2026-11-06 (2951311bd3). It imports the real db/index.js, which
+    // starts an in-memory database nothing here closes, and the file then exits 99 with both tests passing.
+    "../lib/rig/characters.js": { publicRigCharacter: async () => null },
   };
   new Function("require", "module", "exports", transform(readFileSync(file, "utf8"), { transforms: ["typescript", "imports"] }).code)(
     (id: string) => mocks[id] ?? require(id), module, module.exports,

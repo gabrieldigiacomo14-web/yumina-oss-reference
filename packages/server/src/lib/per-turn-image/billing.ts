@@ -37,8 +37,12 @@ export interface TurnImageQuote {
 /** Pictures that count against the free allowance: draws minus refunded draws. */
 async function usedTurnImages(walletId: string, database: LedgerDatabase): Promise<number> {
   const rows = await database.select({ type: creditTransactions.type, n: count() }).from(creditTransactions)
-    // The predicate is written as a literal so the partial index credit_txn_wallet_turn_image_idx matches it.
-    .where(and(eq(creditTransactions.walletId, walletId), sql`${creditTransactions.referenceId} LIKE ${sql.raw(`'${REF_PREFIX}%'`)}`))
+    // Written as left(...) = prefix, not LIKE 'prefix%', on purpose. With LIKE the planner turned the prefix into a
+    // range on credit_txn_ref_idx and walked every account's turn-image rows to filter by wallet (173,000 rows and
+    // 0.65 to 1 s per price check on 2026-12-17, growing with every picture drawn), and never chose the partial index
+    // made for this on 2026-12-04. This form can only start from the wallet's own rows: about 1 ms for an ordinary
+    // wallet, about 0.1 s for the largest ones.
+    .where(and(eq(creditTransactions.walletId, walletId), sql`left(${creditTransactions.referenceId}, ${sql.raw(String(REF_PREFIX.length))}) = ${sql.raw(`'${REF_PREFIX}'`)}`))
     .groupBy(creditTransactions.type);
   const of = (type: string) => Number(rows.find((r) => r.type === type)?.n ?? 0);
   return Math.max(0, of("usage") - of("refund"));

@@ -27,9 +27,19 @@ const liveDownloadCount = sql<number>`COALESCE(
     worlds.download_count
   )`;
 
+// What the card shows: recorded downloads plus those carried over from outside Yumina
+// (worlds.carried_downloads, set by SQL). Ranking keeps reading liveDownloadCount, and
+// creator totals keep reading displayDownloadColumn, both without the carried part.
+const cardDownloadCount = sql<number>`COALESCE(
+    (SELECT SUM(w_agg.download_count + w_agg.carried_downloads)::int FROM worlds w_agg
+     WHERE w_agg.language_group_id IS NOT NULL
+       AND w_agg.language_group_id = worlds.language_group_id),
+    worlds.download_count + worlds.carried_downloads
+  )`;
+
 export const aggregatedCounters = {
   downloadCount: liveDownloadCount,
-  displayDownloadCount: liveDownloadCount,
+  displayDownloadCount: cardDownloadCount,
 
   messageCount: sql<number>`COALESCE(
     (SELECT SUM(w_agg.message_count)::int FROM worlds w_agg

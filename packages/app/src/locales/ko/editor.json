@@ -10,6 +10,8 @@
   },
   "twoTapConfirm": "한 번 더 눌러 확인하세요",
   "shell": {
+    "overviewInPrimary": "카드 설정은 메인 버전에서 편집해요.",
+    "openPrimary": "메인 버전 열기",
     "namePlaceholder": "이 카드의 이름을 지어주세요",
     "moreActions": "더보기",
     "importBundle": "리소스 팩 가져오기",
@@ -789,6 +791,9 @@
     "tagExistsError": "이미 있는 태그예요",
     "tagLengthError": "태그는 50자 이하여야 해요",
     "maxGalleryError": "갤러리 이미지는 최대 8장까지 추가할 수 있어요",
+    "galleryVideoAdd": "동영상",
+    "galleryVideoLimit": "동영상은 60MB 이하의 MP4여야 해요",
+    "galleryVideoRemoveFailed": "동영상을 삭제하지 못했어요",
     "saveWorldFirst": "먼저 월드를 저장해 주세요",
     "saveWorldForAssets": "에셋을 둘러보려면 먼저 월드를 저장해 주세요",
     "saveWorldForCover": "커버를 추가하려면 먼저 월드를 저장해 주세요",
@@ -842,7 +847,8 @@
     "deleteFailed": "이 버전을 삭제하지 못했어요",
     "createFailed": "버전을 만들지 못했어요",
     "setPrimaryFailed": "기본 버전으로 설정하지 못했어요",
-    "languageVersions": "언어 버전"
+    "languageVersions": "언어 버전",
+    "needsUpdate": "업데이트 필요"
   },
   "updateNotify": {
     "title": "플레이어에게 알릴까요?",
@@ -855,6 +861,46 @@
     "failed": "노트를 저장하지 못했어요. 작성한 내용은 그대로 있어요.",
     "heldDescription": "업데이트가 승인되면 게시돼요.",
     "heldNotify": "플레이어에게 보낼 노트 저장"
+  },
+  "submitGroup": {
+    "together": "다른 언어도 함께 제출",
+    "updateTranslations": "번역 업데이트 ({{count}})",
+    "inReview": "이미 심사 중: {{list}}",
+    "notPublished": "아직 공개되지 않아 여기서는 제출하지 않아요: {{list}}",
+    "draftsTitle": "아직 공개 안 된 언어도 함께 공개",
+    "otherNotices": "다른 언어 공지",
+    "otherNoticesHint": "번역해 두었어요. 확인한 뒤 제출하세요. 제목이 비어 있는 언어는 공지 없이 제출돼요.",
+    "otherNoticesHintNone": "이번에는 번역하지 못했어요. 언어마다 직접 쓰거나, 제목을 비워 두면 공지 없이 제출돼요.",
+    "retranslate": "다시 번역",
+    "translateFailed": "이 언어는 번역하지 못했어요. 직접 한 줄 쓰거나 비워 두면 공지 없이 제출돼요.",
+    "submitCount": "{{count}}개 언어 제출",
+    "submitCountWithNotice": "공지와 함께 {{count}}개 언어 제출",
+    "translateFirst": "공지 번역하고 확인하기",
+    "resultsTitle": "제출 결과",
+    "done": "확인",
+    "outcome": {
+      "submitted": "심사 제출됨",
+      "live": "공개됨",
+      "in_review": "이미 심사 중",
+      "no_changes": "새 변경 없음",
+      "not_published": "아직 공개 전, 제출 안 됨",
+      "failed": "제출되지 않았어요. 다시 시도해 주세요."
+,
+      "unpublished": "비공개됨",
+      "not_live": "공개 중 아님"
+    },
+    "versionCount": "{{count}}개 버전",
+    "versionNumber": "버전 {{n}}",
+    "issue": {
+      "LANGUAGE_REQUIRED": "언어 미설정",
+      "NAME_REQUIRED": "이름 필요",
+      "COVER_REQUIRED": "커버 필요",
+      "COVER_ART_REQUIRED": "커버 이미지 미설정",
+      "GAME_PATH_NOT_ALLOWED": "쓸 수 없는 게임 페이지",
+      "REMIX_SOURCE_NOT_PUBLIC": "원본이 발견에 없음",
+      "REMIX_NOT_ALLOWED": "원작자가 수정을 허용하지 않음",
+      "other": "아직 공개할 수 없음"
+    }
   },
   "submitUpdate": {
     "title": "업데이트 공지",
@@ -1290,7 +1336,8 @@
     "messageRendererOverwrite": "현재 메시지 렌더러를 교체해요",
     "messageRendererNew": "메시지 렌더러로 설정돼요",
     "unrecognizedFileFormat": "인식할 수 없는 파일 형식이에요",
-    "incompletePack": "이 팩 파일에 다음 항목이 없거나 형식이 잘못됐어요: {{fields}}. 아무것도 가져오지 않았어요.",
+    "incompletePack": "이 파일은 완전한 팩이 아니에요. 아무것도 가져오지 않았어요.",
+    "official": "Yumina 제작",
     "wholeCardFile": "이 파일은 팩이 아니라 카드 전체예요. 가져오면 이 카드의 내용이 모두 바뀌어요.",
     "keepThisCard": "이 카드 유지",
     "replaceThisCard": "이 카드 바꾸기",
@@ -1567,6 +1614,11 @@
       "blueprint": "캔버스"
     },
     "aiChat": {
+      "stopNotice": {
+        "duplicateWrite": "중지됨: 어시스턴트가 똑같은 수정을 두 번 연속으로 해서, 같은 자리를 맴돌지 않도록 멈췄어요. 첫 번째 수정은 저장됐어요. 결과를 확인한 뒤 아직 바꿀 부분을 알려 주세요.",
+        "playStall": "중지됨: 테스트 플레이가 몇 번 연속으로 진전이 없어서(플레이 모델이 거절했거나 미리보기에서 누를 수 없는 버튼이 있었어요) 버섯코인을 아끼려고 멈췄어요. 다른 플레이 모델을 고르거나, 어떤 모델로 테스트할지 어시스턴트에게 알려 주세요.",
+        "readSpiral": "중지됨: 어시스턴트가 「{{id}}」를 같은 방식으로 세 번 읽었고 매번 결과가 같았어요. 바꾸고 싶은 내용을 알려 주거나, 카드에 오류가 있는지 확인해 달라고 해 보세요."
+      },
       "imageProposal": {
         "title": "어시스턴트가 이미지를 생성하려고 해요",
         "promptLabel": "설명 (수정 가능)",
@@ -2053,6 +2105,7 @@
         "apply_changes": "여러 변경 사항",
         "edit_ui_doc": "인터페이스 수정",
         "read_ui_doc": "인터페이스 확인",
+        "read_map": "맵 보기",
         "read_entities": "카드 내용 둘러보기",
         "read_entity": "카드 내용 둘러보기",
         "grep_world": "카드 검색",
@@ -3756,6 +3809,14 @@
       "actionShort": "버튼",
       "open": "이번 턴에 일어난 일 펼치기",
       "title": "이번 턴",
+      "bg": {
+        "title": "백그라운드 AI",
+        "running": "실행 중…",
+        "waiting": "실행 안 됨",
+        "wrote": "변경함",
+        "nothing": "변경 없음",
+        "waitingWhy": "머쉬 사용을 허락하면 다음 턴부터 실행됩니다."
+      },
       "yourHint": "내가 쓴 내용: {{hint}}",
       "noHint": "이 수치가 언제 바뀌는지 아직 적지 않았어요.",
       "src": {
@@ -4256,6 +4317,7 @@
       "chipRejected": "반려됨",
       "chipHeldDraft": "게시되지 않은 변경 사항",
       "chipNotLive": "비공개",
+      "chipLive": "공개 중",
       "notLiveTitle": "이 버전은 아직 공개되지 않았어요",
       "notLiveBody": "이 초안은 나만 볼 수 있어요. 게시하면 검토로 제출돼요.",
       "publishBtn": "게시"
@@ -4282,6 +4344,19 @@
     "savePublish": "저장 및 공개"
   },
   "bundleEditor": {
+    "translations": {
+      "label": "번역",
+      "write": "직접 쓰기",
+      "waiting": "검토 대기 중",
+      "outdated": "원문이 바뀜",
+      "writtenIn": "원래 언어",
+      "translating": "번역 중…",
+      "done": "번역했어요 · {{count}} 버섯코인",
+      "failed": "번역 안 됨: {{languages}}.",
+      "afterReview": "검토를 통과하면 독자에게 보여요.",
+      "language": "언어",
+      "settings": "설정 양식"
+    },
     "namePlaceholder": "리소스 팩 이름",
     "descPlaceholder": "이 리소스 팩이 어떤 역할을 하는지 설명해 주세요...",
     "editTitle": "리소스 팩 편집",
@@ -4770,6 +4845,108 @@
     }
   },
   "blueprint": {
+    "cardMap": {
+      "canvas": "캔버스",
+      "move": {
+        "one": "카드로 옮기기",
+        "prompt": "{{where}}의 AI 호출을 카드로 옮겨 주세요. 할 일, 게임이 넘겨주는 것, 돌려주는 것을 적은 AI로 선언하고, 코드에서는 api.callAi로 이름으로 호출하게 해 주세요. 플레이어가 보는 내용은 그대로 두세요.",
+        "named": " 작성자가 캔버스에서 이 AI의 이름을 \"{{name}}\"(으)로 정했습니다. 카드의 AI도 이 이름으로 해 주세요."
+      },
+      "share": {
+        "with": "{{name}}에게 공유",
+        "stop": "공유 중지"
+      },
+      "entry": {
+        "copyOrMove": "복사 또는 이동",
+        "copyTo": "복사할 곳",
+        "moveTo": "이동할 곳",
+        "fewer": "접기"
+      },
+      "game": {
+        "cap": "게임",
+        "title": "게임",
+        "sub": "게임 자체 코드 · 이름으로 AI를 호출",
+        "subCode": "게임 자체 코드 · 코드 안에서 AI에게 직접 묻기",
+        "subBoth": "게임 자체 코드 · 이름으로 부르는 AI와 코드에서 직접 묻는 AI",
+        "copy": "호출 복사",
+        "copied": "복사됨"
+      },
+      "map": "맵",
+      "lorebooks": "로어북",
+      "variables": "변수",
+      "memory": "기억",
+      "whoActs": "움직이는 것",
+      "in": "받는 것",
+      "knows": "아는 것",
+      "out": "하는 일",
+      "gives": {
+        "reply": "답변",
+        "fields": "답변 항목: {{fields}}",
+        "notes": "노트",
+        "sets": "{{name}} 변경",
+        "setsVariables": "변수 변경",
+        "keptIn": "{{name}}에 기록",
+        "speaksLive": "실시간으로 말함"
+      },
+      "rules": "규칙",
+      "thisCard": "이 카드",
+      "aRule": "규칙",
+      "whenMentioned": "언급될 때",
+      "code": "카드 코드에 작성됨",
+      "nothingIn": "전달되는 것 없음",
+      "scope": {
+        "onlyDuring": "{{name}} 동안만",
+        "sometimes": "조건부로 켜짐",
+        "savedForNext": "다음까지 저장",
+        "perPlayer": "플레이어마다 따로"
+      },
+      "group": {
+        "title": "조건부 로어북",
+        "label": "{{n}}권 · 조건부로 켜짐",
+        "amount": "{{n}}권 · {{how}}",
+        "count": "{{n}}권"
+      },
+      "keeps": {
+        "conversation": "나눈 모든 말 · 오래된 장면은 요약으로 보관",
+        "pool": "그곳에서 일어난 일만",
+        "thread": "자신의 이전 호출",
+        "notes": "다른 AI에게 쓴 내용",
+        "transcript": "오간 말. 게임과 게임의 AI가 적어 넣음"
+      },
+      "memName": {
+        "conversation": "대화",
+        "pool": "{{name}}의 기억",
+        "thread": "{{name}}의 이전 대화",
+        "notes": "{{name}}의 노트"
+      },
+      "model": {
+        "player": "텍스트 · 플레이어의 모델",
+        "textNamed": "텍스트 · {{model}}",
+        "textBuiltIn": "텍스트 · 내장",
+        "speech": "음성 읽기 · 내장",
+        "listening": "받아쓰기 · 내장",
+        "video": "영상 · 내장",
+        "picture": "그림 · 내장",
+        "voiceLive": "음성 · 실시간"
+      },
+      "into": {
+        "line": "플레이어의 말",
+        "voice": "플레이어의 목소리",
+        "game": "게임이 넘기는 것",
+        "gameTakes": "게임이 넘기는 것: {{what}}"
+      },
+      "when": {
+        "called": "게임이 호출할 때",
+        "wholeCall": "통화 내내"
+      },
+      "amount": {
+        "all": "전부",
+        "allN": "{{n}}개",
+        "nOf": "{{total}}개 중 {{n}}개",
+        "alwaysSent": "매번 보내는 것만",
+        "whileOn": "켜졌을 때만"
+      }
+    },
     "folder": {
       "fileIn": "폴더에 넣기",
       "new": "새 폴더",
@@ -4877,7 +5054,7 @@
       "add": "여기에 AI 추가",
       "open": "설정 열기",
       "narratorStays": "카드의 AI가 여기서 이어서 말해요",
-      "narratorAway": "대신 아래 AI들이 여기서 답해요",
+      "narratorAway": "대신 이 시나리오의 AI들이 여기서 답해요",
       "keepNarrator": "카드의 AI도 참여",
       "dropNarrator": "카드의 AI 제외",
       "memAll": "메인 채팅의 모든 내용을 기억해요",
@@ -4895,7 +5072,7 @@
       "jobConditions": "백그라운드 · 값이 조건을 충족할 때",
       "jobClosed": "백그라운드 · 시나리오가 끝날 때",
       "jobBehind": "백그라운드",
-      "codeCallName": "인터페이스 코드 · {{file}}",
+      "codeCallName": "{{file}} 안의 AI",
       "jobFromCode": "인터페이스 코드에서 호출 · {{file}} {{line}}번째 줄",
       "jobFromCodeHere": "이 시나리오에서 인터페이스 코드가 호출해요",
       "memLoreMatched": "키워드로 항목을 읽어요",
@@ -5092,7 +5269,31 @@
       "makeOwn": "이 상황에 전용 AI 추가",
       "toPlace": "이 AI를 삭제하고 일반 상황으로 되돌리기",
       "addTyped": "카드에 {{type}} AI 추가",
-      "cardTypeHint": "카드 기본 AI가 플레이어에게 답하며 유형은 바꿀 수 없어요. 다른 유형을 고르면 새 AI가 추가돼요."
+      "cardTypeHint": "카드 기본 AI가 플레이어에게 답하며 유형은 바꿀 수 없어요. 다른 유형을 고르면 새 AI가 추가돼요.",
+      "alsoKnows": "함께 아는 것"
+    },
+    "aiBlock": {
+      "caption": "AI",
+      "unpin": "닫기",
+      "copyCall": "호출 복사",
+      "copied": "복사됨",
+      "knowsNothing": "없음",
+      "knowsHanded": "넘겨받은 것만",
+      "stopSharing": "공유 중지",
+      "rename": "이름 바꾸기"
+    },
+    "memoryBox": {
+      "adds": "적는 쪽",
+      "reads": "읽는 쪽",
+      "game": "게임",
+      "byCode": "코드가 적는 줄",
+      "says": "자기가 한 말",
+      "last": "최근 {{n}}줄"
+    },
+    "aiTouch": {
+      "knows": "알고 있음",
+      "changes": "바꿈",
+      "both": "알고 있음 · 바꿈"
     },
     "aiTable": {
       "view": "AI 역할 분담표",
@@ -5341,6 +5542,7 @@
       "triggerQuiet": "잠잠한 뒤에",
       "afterWho": "“{{name}}”이(가) 답한 뒤",
       "afterCard": "카드 자체 AI가 답한 뒤",
+      "afterAny": "어떤 AI든 답한 뒤",
       "afterPick": "플레이어에게 답하는 AI 선택",
       "triggerAfter": "다른 AI가 답한 직후",
       "quietSeconds": "아무도 말하지 않은 지",
@@ -5412,8 +5614,9 @@
       "code": "코드 (플레이 중 카드에서 실행)",
       "elseMessagePlaceholder": "골드가 부족해요, {param.price} 필요",
       "elseMessage": "조건이 맞지 않을 때 전할 말",
-      "formulaPlaceholder": "예: 기본 공격력 * (1 + 레벨 * 0.1)",
-      "formula": "수식 (자동 계산)",
+      "formulaPlaceholder": "예: 기본 공격력 + 레벨 * 2",
+      "formulaHint": "채우면 다른 변수를 따라 저절로 바뀌고 AI는 더 이상 바꾸지 않습니다. 레벨마다 공격력 +2라면: 기본 공격력 + 레벨 * 2",
+      "formula": "다른 변수로 계산하기",
       "sceneImageIntro": "그림을 업로드하고 언제 보여줄지 적어 주세요. 이야기가 그 장면에 이르면 저절로 나타나요.",
       "deleteSceneImageConfirm": "장면 이미지 \"{{name}}\"을(를) 삭제할까요? AI가 더 이상 이 이미지를 보여줄 수 없어요.",
       "name": "이름",
@@ -6312,7 +6515,10 @@
         "subtract": "빼기",
         "multiply": "곱하기",
         "toggle": "전환",
-        "append": "추가"
+        "append": "추가",
+        "merge": "병합",
+        "push": "목록에 넣기",
+        "delete": "삭제"
       }
     },
     "tray": {
@@ -6473,6 +6679,7 @@
       "wakeQuiet": "{{n}}초 동안 조용하면 · 말할지 스스로 결정해요",
       "wakeAfter": "“{{name}}”의 답변이 끝난 직후에 실행돼요",
       "wakeAfterCard": "카드 자체 AI가 답한 직후 실행",
+      "wakeAfterAny": "어떤 AI든 답한 직후에 실행",
       "doesInterject": "한마디 끼어들기 · 값 변경",
       "seesScene": "현장 · 플레이어 인터페이스가 알려줘요",
       "seesSceneHint": "카드의 인터페이스는 setScene을 사용해 화면에 무엇이 있는지 AI에게 알려줘요. 이 정보는 모든 호출에 함께 전송돼요.",
@@ -7558,6 +7765,7 @@
   "packUpdate": {
     "title": "“{{name}}” 업데이트",
     "versions": "현재 v{{from}}을 사용 중이에요. 마켓에는 v{{to}}가 올라와 있어요.",
+    "versionsOwn": "현재 v{{from}}을 사용 중이에요. 팩은 지금 v{{to}}예요.",
     "authorNote": "작성자가 적은 업데이트 내용",
     "added": "추가됨:",
     "changed": "변경 사항:",
@@ -7576,7 +7784,13 @@
     "applyShort": "업데이트",
     "done": "“{{name}}”이(가) v{{version}}으로 업데이트됐어요",
     "unavailable": "새 버전을 지금은 불러올 수 없어요.",
-    "badge": "v{{version}} 사용 가능"
+    "badge": "v{{version}} 사용 가능",
+    "interface": "인터페이스",
+    "nothingChanged": "항목, 변수, 동작, 인터페이스가 이 카드의 것과 같아요.",
+    "doneSame": "“{{name}}”을(를) 업데이트했어요",
+    "chooseSource": "새 버전을 골라 주세요.",
+    "chooseFile": "파일 선택",
+    "updateFrom": "새 버전으로 업데이트…"
   },
   "bundleVersion": {
     "newPack": "새 리소스 팩",
@@ -7692,6 +7906,7 @@
     "publishGo": "게시",
     "publishedToast": "광장에 게시했어요",
     "unpublishedToast": "광장에서 내렸어요",
+    "savedToast": "저장했어요",
     "samplesFailed": "샘플을 만들지 못했어요. 잠시 후 다시 시도해 주세요",
     "errors": {
       "family": "이 LoRA는 이 기본 모델과 맞지 않아요",
@@ -7746,7 +7961,8 @@
       "unavailable": "지금은 번역을 사용할 수 없어요. 나중에 다시 시도해 주세요.",
       "running": "이 언어는 이미 번역 중이에요.",
       "unknown": "문제가 발생했어요. 나중에 다시 시도해 주세요.",
-      "too_many": "동시에 2개까지 번역할 수 있어요. 하나가 끝나면 다시 시도해 주세요."
+      "too_many": "동시에 2개까지 번역할 수 있어요. 하나가 끝나면 다시 시도해 주세요.",
+      "nothing_changed": "지난 번역 이후 원본이 바뀌지 않았어요."
     },
     "fail": {
       "interrupted": "번역이 중단되었어요(서버 재시작).",
@@ -7754,11 +7970,13 @@
       "model_error": "AI 서비스 오류 또는 시간 초과로 대부분의 텍스트가 번역되지 않았어요. 다시 시도하면 보통 해결돼요.",
       "save_failed": "번역은 완료되었지만 초안을 저장하지 못했어요.",
       "not_found": "번역 중에 원본 카드가 삭제되었어요.",
-      "unavailable": "지금은 번역을 사용할 수 없어요. 나중에 다시 시도해 주세요."
+      "unavailable": "지금은 번역을 사용할 수 없어요. 나중에 다시 시도해 주세요.",
+      "source_changed": "가격을 보여준 뒤 원본이 바뀌어서 번역도 결제도 하지 않았어요. 업데이트를 다시 열어 새 가격을 확인하세요."
     },
     "notCharged": "버섯코인은 차감되지 않았어요.",
     "connectionLost": "연결이 불안정해요. 번역은 계속 진행 중이에요.",
     "changeLanguage": "카드 언어 설정",
+    "keptWords": "카드의 규칙이나 화면 코드가 이 단어로 판단하고 있어서 원문 그대로 두었어요:",
     "problem": {
       "refused": "AI가 번역을 거부해 원문 그대로 남았어요:",
       "missing": "번역되지 않아 원문 그대로 남았어요:",
@@ -7776,11 +7994,30 @@
       "entry": "항목",
       "variable": "변수",
       "behavior": "규칙",
-      "interface": "인터페이스"
+      "interface": "인터페이스",
+      "situation": "상황",
+      "media": "오디오·이미지",
+      "settings": "카드 설정"
     },
     "where": "{{field}} \"{{name}}\"",
     "listSep": ", ",
-    "openExisting": "열기"
+    "openExisting": "열기",
+    "changesLabel": "변경",
+    "changes": "{{count}}곳 변경",
+    "noChanges": "변경 없음",
+    "nothingChanged": "지난 번역 이후 원본이 바뀌지 않았어요. 업데이트할 것도, 낼 비용도 없어요.",
+    "wholeCard": "이번엔 카드 전체",
+    "updateAll": "모든 언어 버전 업데이트",
+    "notUpdatable": "여기서는 업데이트할 수 없어요",
+    "total": "합계",
+    "startAll": "{{count}}개 언어 업데이트",
+    "queueNote": "한 번에 최대 {{max}}개 언어까지 번역해요. 나머지는 기다렸다가 자동으로 시작해요.",
+    "queued": "대기 중",
+    "doneRow": "완료 · {{count}} 버섯코인",
+    "failedRow": "실패, 비용 없음",
+    "nothingDone": "업데이트할 부분이 없었어요. 비용은 청구되지 않았어요.",
+    "allUpToDate": "모든 언어 버전이 최신이에요.",
+    "backToLanguages": "언어 목록으로"
   },
   "collab": {
     "liveRestoredDeleted": "편집하는 사이 누군가 “{{label}}”을(를) 삭제했어요. 내 수정 내용은 그대로 유지돼요",

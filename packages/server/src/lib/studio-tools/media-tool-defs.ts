@@ -20,7 +20,7 @@ export const MEDIA_TOOL_BLURBS: Record<MediaToolId, string> = {
   "remove-bg": "cut the subject out of a picture onto transparency (PNG)",
   upscale: "enlarge a picture 2× or 4× with added detail",
   inpaint: "repaint the white area of a mask over a picture from a prompt",
-  expand: "extend a picture outward to another aspect ratio (outpainting)",
+  expand: "extend a picture outward to another aspect ratio (outpainting). Leave prompt empty for the cleanest continuation; with a prompt, a model that paints what it says draws the new parts",
   relight: "change a picture's lighting (sunset, neon, moonlight…)",
   "image-set": "a matching set of 4, 6 or 9 pictures of the character in a picture (an expression sheet, poses, outfits), each its own file, the face and framing kept; prompt lists what each picture is. `tier`: plain (default, cheapest, keeps the picture's framing, ~1 min), clear (same, finer detail), reframe (only when the whole set should change framing together, e.g. all full body; ~6 min, about 3.5× plain)",
   angles: "the same picture from another camera position: turn around the subject (front, 45°, side, back), look up or down, come closer or step back; keeps the character and place",
@@ -37,9 +37,10 @@ export const MEDIA_TOOL_BLURBS: Record<MediaToolId, string> = {
   song: "a song from a style prompt with optional lyrics ([verse]/[chorus] tags), 10–240 s, exact length (ElevenLabs Music v2.5)",
   "song-open": "a song from genre tags with optional lyrics, cheap (ACE-Step)",
   sfx: "a sound effect from a description, 1–30 s, can loop",
-  voice: "speak text in a chosen voice (ElevenLabs v3; inline tags like [whispers] work)",
+  voice: "speak text in a chosen voice (ElevenLabs v4 Turbo; inline tags like [whispers] work)",
+  "scene-audio": "a whole audio scene in one file (Seed Audio 1.5): several speakers acting their lines plus ambient sound and music, in any language. `prompt` says who speaks (voice, mood), each line in order, the place, the ambient sound and the music; `seconds` 10-120 is the length it aims at and is charged for (a shorter scene refunds the rest, a much longer one is cut). About 2-3 min",
   "voice-change": "re-voice a recording in a chosen voice, keeping its delivery",
-  "to-3d": "a 3D model (.glb) from one picture of ONE object or character. The picture decides the model: front view, the whole thing in frame and centred, plain background, nothing else in it (make that picture first if there is none). `model` picks the generator: hunyuan (default: the sharpest, about 4 minutes), rodin (richest colour), tripo (real-world size on its own), trellis (fastest, soft up close: drafts), meshy. `detail` is how much of it is kept: high (default: up to 200k triangles and 2K textures, 5-10 MB, for something the player looks at up close) or standard (50k triangles, 1K textures, 1-3 MB: use this for each of many props in one scene, or the card gets heavy). `heightM` is how tall the thing really is, in metres (a chair 0.9, a bookshelf 2.1, a bowl 0.08): give it whenever you know what the thing is, so it lands the right size, standing on its base. The file that lands is ready for a card: load it with loadThree() and parseGLB",
+  "to-3d": "a 3D model (.glb) from one picture of ONE object or character. The picture decides the model: front view, the whole thing in frame and centred, plain background, nothing else in it (make that picture first if there is none). `model` picks the generator: tripo (default: close to the best at a quarter of the price, smallest files), hunyuan36 (best faces and backs, costs more), meshy, hunyuan, rodin (richest colour), trellis (fastest, soft up close: drafts). `detail` is how much of it is kept: high (default: up to 200k triangles and 2K textures, 5-10 MB, for something the player looks at up close) or standard (50k triangles, 1K textures, 1-3 MB: use this for each of many props in one scene, or the card gets heavy). `heightM` is how tall the thing really is, in metres (a chair 0.9, a bookshelf 2.1, a bowl 0.08): give it whenever you know what the thing is, so it lands the right size, standing on its base. The file that lands is ready for a card: load it with loadThree() and parseGLB",
   "to-3d-character": "a 3D person who moves (.glb with a skeleton and motions), from one picture of ONE person: full body head to shoes, standing straight in an A-pose (arms a little away from the body, legs a little apart), straight-on front view, plain background (make that picture first). About 5 minutes. `motions` lists up to " + RIG_MAX_MOTIONS + " motions from the library by name, comma separated (idle is always included; list_media_tools lists them all); left empty it gets " + RIG_DEFAULT_MOTIONS.join(", ") + ". Each motion lands as an animation of that name in the one file, so a card plays it by name (in loadWorld, w.person plays idle / walk on its own and `play(name)` the rest). There is no talking motion: a person's head and the caption carry speech. `heightM` is the person's height in metres (default 1.65). Chibi figures and long hair work. A wide skirt flattens when sitting",
 };
 
@@ -113,7 +114,7 @@ export function listMediaToolsResult() {
   return {
     markup: MEDIA_TOOL_MARKUP,
     usdPerMushie: 0.001,
-    note: "mushies = ceil(providerUsd × markup / 0.001). providerUsd = max(minUsd, units × usd) with units from `per` (call, second, minute, megapixel, kchar = 1,000 characters), rounded up to `roundUp` first; `amount` says what is measured.",
+    note: "mushies = ceil(providerUsd × markup / 0.001). providerUsd = max(minUsd, units × usd) with units from `per` (call, second, minute, megapixel, kchar = 1,000 characters, usd = the amount is already the dollar price), rounded up to `roundUp` first; `amount` says what is measured. expand: the price comes from the picture's size, the shape asked for and whether a prompt is given, at most about $0.18.",
     tools: (MEDIA_TOOLS as readonly MediaTool[]).map((t) => ({
       id: t.id, group: t.group, output: t.output, what: MEDIA_TOOL_BLURBS[t.id as MediaToolId], aboutSeconds: t.seconds,
       inputs: t.inputs, price: t.price, amount: t.amount,

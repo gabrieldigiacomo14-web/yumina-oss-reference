@@ -61,7 +61,7 @@ export function diagnoseStation(
       // It waits for an AI that answers the player; anything else never does.
       // The card's own AI always answers, and is not a module to look up.
       const source = byId.get(station.trigger.from);
-      if (station.trigger.from !== CARD_AI && (!source || resolveStation(source)?.kind !== "narrator")) {
+      if (station.trigger.from !== CARD_AI && !isAnyModule(station.trigger.from) && (!source || resolveStation(source)?.kind !== "narrator")) {
         out.push({ level: "error", code: "trigger.afterNotAnAi" });
       }
     }

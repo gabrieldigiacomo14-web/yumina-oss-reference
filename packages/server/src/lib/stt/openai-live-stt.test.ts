@@ -20,6 +20,11 @@ test("session: VAD models get language + prompt + server VAD; live gets language
   const l = liveSttSession({ variant: "live", lang: "zh", prompt: "x" }) as any;
   assert.deepEqual(l.audio.input.transcription, { model: "gpt-live-transcribe", languages: ["zh"] });
   assert.equal(l.audio.input.turn_detection, null);
+  // gpt-transcribe takes the languages list, keeps the vocabulary prompt and turns on server VAD
+  const g = liveSttSession({ variant: "gpt", lang: "en", prompt: "Nvidia, H100", silenceMs: 600 }) as any;
+  assert.deepEqual(g.audio.input.transcription, { model: "gpt-transcribe", languages: ["en"], prompt: "Nvidia, H100" });
+  assert.equal(g.audio.input.turn_detection.type, "server_vad");
+  assert.equal(g.audio.input.turn_detection.silence_duration_ms, 600);
 });
 
 test("answers through the one-step call", async () => {

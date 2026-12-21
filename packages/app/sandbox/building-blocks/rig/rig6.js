@@ -148,6 +148,7 @@ class Rig {
     this.parts = R.parts.map((pt) => this._initPart(pt));
     this.byId = Object.fromEntries(this.parts.map((p) => [p.id, p]));
     this._sanity();
+    this._initEdgePins();
     // soft regions: each a 2D damped spring; an anchor vertex (the part vertex nearest the centre) tells where the
     // body carries it each frame
     this.springs = (R.springs || []).map((sp, si) => {
@@ -434,6 +435,64 @@ class Rig {
     for (const p of this.parts) if (p.phys) this._applyPhys(p);
     for (const p of this.parts) if (p.sw) this._applySprings(p);
     if (this.R && this.R.chains && this.R.chains.length) this._chains(dt);
+    if (this._edgePinned) this._applyEdgePins();
+  }
+
+  // ---- the picture's own edges -----------------------------------------------------------------------------------
+  // A close crop cuts the character at the picture's border: the layers end in one straight line there. When the body
+  // sways and the hair swings, each layer's cut moved its own way and the line broke into steps, with gaps between
+  // the layers (2026-12-12, Naman: "Disintegrated body"). Near such an edge a vertex keeps its rest position across
+  // the edge (up and down at the top and bottom, sideways at the left and right) and can still slide along it, so the
+  // crop stays one clean line. The arms are left free: a hand drawn on past the cut still waves.
+  // Where the picture's edges are: the build scales the picture to 6144 on its long side and a multiple of 32 on the
+  // short one, from 0. A layer's mesh is a grid, so its outermost row of vertices is a straight line whether or not
+  // the picture cut it; only a line on one of those edges, with vertices along a stretch of it, counts.
+  _initEdgePins() {
+    this._edgePinned = false; this.edgeCuts = [];
+    const U = this.R.anchors && this.R.anchors.unit;
+    if (!(U > 0) || !this.parts.length) return;
+    const LONG = 6144, tol = Math.max(1, U * 0.002), reach = 0.6 * U;
+    const body = this.parts.filter((p) => !p.arm);
+    let x1 = -Infinity, y1 = -Infinity;
+    for (const p of body) for (let i = 0; i < p.n; i++) { x1 = Math.max(x1, p.rest[2 * i]); y1 = Math.max(y1, p.rest[2 * i + 1]); }
+    const onGrid = (v) => Math.abs(v - Math.round(v / 32) * 32) <= tol;
+    const cut = (axis, at) => {
+      let n = 0, lo = Infinity, hi = -Infinity;
+      for (const p of body) for (let i = 0; i < p.n; i++) {
+        if (Math.abs(p.rest[2 * i + axis] - at) > tol) continue;
+        const a = p.rest[2 * i + 1 - axis]; n++; if (a < lo) lo = a; if (a > hi) hi = a;
+      }
+      return n >= 3 && hi - lo >= 0.3 * U;
+    };
+    const sides = [];
+    for (const axis of [0, 1]) {
+      if (cut(axis, 0)) sides.push([axis, 0]);
+      const far = axis ? y1 : x1;
+      const at = cut(axis, LONG) ? LONG : far < LONG - tol && onGrid(far) && cut(axis, far) ? far : null;
+      if (at != null) sides.push([axis, at]);
+    }
+    this.edgeCuts = sides.map(([axis, at]) => ({ axis, at }));
+    if (!sides.length) return;
+    for (const p of body) {
+      let any = false;
+      const w = new Float32Array(2 * p.n);     // per vertex: how firmly x, and y, keep their rest value
+      for (let i = 0; i < p.n; i++) for (const [axis, at] of sides) {
+        const d = Math.abs(p.rest[2 * i + axis] - at);
+        if (d >= reach) continue;
+        const t = d / reach, k = 1 - t * t * (3 - 2 * t);
+        if (k > w[2 * i + axis]) { w[2 * i + axis] = k; any = true; }
+      }
+      p.edgePin = any ? w : null;
+      if (any) this._edgePinned = true;
+    }
+  }
+
+  _applyEdgePins() {
+    for (const p of this.parts) {
+      const w = p.edgePin; if (!w) continue;
+      const O = p.out, R0 = p.rest;
+      for (let j = 0; j < 2 * p.n; j++) if (w[j] > 0) O[j] += (R0[j] - O[j]) * w[j];
+    }
   }
 
   // ---- chains: loose things that hang and swing (a hem, a sleeve, a ribbon, a tassel, an earring) ------------------

@@ -19,7 +19,7 @@ import { useState, useEffect, useRef, useMemo, type RefObject, type ReactNode } 
 import { ChevronUp, ChevronRight, Shuffle, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useYumina } from "../sandbox-context";
 import { makeChatT } from "./i18n";
-import { getComposerModelSummary, MIX_COLORS, BalanceTag, useMushieBalance } from "./model-picker-modal";
+import { getComposerModelSummary, localCourierStatus, MIX_COLORS, BalanceTag, useMushieBalance } from "./model-picker-modal";
 import { ContributionErrorBoundary, useToolMenuContributions } from "../extensions/registry";
 
 /**
@@ -114,9 +114,9 @@ export function ComposerToolMenu({
         mixMode: api.mixMode,
         modelPool: api.modelPool,
         language: api.language,
-        localBridgeStatus: api.localBridge?.status ?? null,
+        localBridgeStatus: localCourierStatus(api.localBridge, api.localRemoteOnline),
       }),
-    [api.selectedModel, api.preferredProvider, api.mixMode, api.modelPool, api.language, api.localBridge?.status],
+    [api.selectedModel, api.preferredProvider, api.mixMode, api.modelPool, api.language, api.localBridge?.status, api.localRemoteOnline],
   );
 
   // Esc closes the sheet (backdrop click is handled on the overlay element).

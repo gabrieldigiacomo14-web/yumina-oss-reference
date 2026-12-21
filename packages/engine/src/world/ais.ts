@@ -14,17 +14,22 @@
  * is still a `worldbooks` item, and an AI's longer instructions are still the
  * entries of the module with the AI's id. Only the definition of the AI moves.
  *
- * Going there and back gives the same card, except for these spellings, which
- * every reader already treats alike and which come back in the first form:
- *   - `history: "own"` beside a named pool    → left out (the pool already decides)
- *   - `history: "shared"`, `answer: "text"`  → left out (the defaults)
- *   - `answer: "json"` beside declared fields → left out (fields already mean it)
- *   - a `name` that is blank or the module's own name → left out
- *   - empty `sees: {}` / `onError: {}`        → left out
- *   - `runScoped` / `runSummaryPrompt` / `memorySubscriptions` → a `station`
- *   - a `trigger` on an AI that answers the player or is run by the card's code → dropped
- *   - an AI placed inside itself               → not placed (both are off)
- * `aiRoundTripDiff` lists what a given card would lose or respell.
+ * Going there and back gives the same card, exactly. An AI is written in one
+ * way (`WorldAi`), and a stored station can say the same thing in several:
+ *   - `history: "own"` beside a named pool, `history: "shared"`, `answer: "text"`,
+ *     `answer: "json"` beside declared fields, a blank `name` or the module's own
+ *   - empty `sees: {}` / `onError: {}`
+ *   - `runScoped` / `runSummaryPrompt` / `memorySubscriptions` in place of a station
+ *   - a `trigger` on an AI that answers the player or is run by the card's code
+ *   - an AI placed inside itself
+ * Where a station was spelled another way, the AI carries that spelling
+ * (`spelled`), and going back writes it out again as long as nobody has changed
+ * the AI since. `aiRoundTripDiff` lists what a given card would not get back.
+ *
+ * `worldForStorage(card)` is the shape a card is saved in: its AIs in `ais`,
+ * version 22. `migrateWorldDefinition` reads that back into the stations every
+ * reader still looks at, so `migrateWorldDefinition(worldForStorage(card))` is
+ * the card as it was.
  */
 import type {
   AiOnError, AiSees, ModuleContextInput, ModuleStation, WorkerTrigger, WorldAi, WorldAiSource, WorldAiWhen, Worldbook,
@@ -35,7 +40,7 @@ import { worldAiSchema } from "./schema.js";
 /** The id of the card's own AI, the one that answers the player. */
 export const STORY_AI = "story";
 
-/** The version a card is saved with once it stores `ais`. Nothing writes it yet. */
+/** The version a card is saved with once it stores `ais` (`worldForStorage`). */
 export const WORLD_AIS_VERSION = "22.0.0";
 
 /** The place name for the card itself, as `host` and `where` both spell it. */
@@ -43,6 +48,27 @@ const CARD = "card";
 const UNPLACED = "unplaced";
 
 type WithBooks = { worldbooks?: Worldbook[] };
+type Plain = Record<string, unknown>;
+
+const isPlain = (v: unknown): v is Plain => !!v && typeof v === "object" && !Array.isArray(v);
+/** The same JSON, whatever order its keys were written in. A key that holds `undefined` counts as absent. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => same(item, b[i]));
+  if (isPlain(a) && isPlain(b)) {
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[key], b[key])) return false;
+    return true;
+  }
+  return false;
+}
+/** A short mark of a value, the same for the same JSON in any key order. */
+function markOf(value: unknown): string {
+  const text = JSON.stringify(value, (_key, v: unknown) =>
+    isPlain(v) ? Object.fromEntries(Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => [k, v[k]])) : v) ?? "";
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36);
+}
 type Lifted<T> = Omit<T, "worldbooks" | "ais"> & { worldbooks?: Worldbook[]; ais: WorldAi[] };
 type Lowered<T> = Omit<T, "worldbooks" | "ais"> & { worldbooks?: Worldbook[] };
 
@@ -143,7 +169,9 @@ function aiOf(book: Worldbook, station: ModuleStation): WorldAi {
       memory: orNothing({ pool, own, limit: station.historyLimit, onLeave: station.onClose, archiveNote: station.archivePrompt }),
       sources: Array.isArray(station.inputs) ? station.inputs.map(toSource) : undefined,
       pieces: station.pieces,
+      memories: station.sees?.memories,
     }),
+    addsTo: station.addsTo,
     // an empty list is a real answer (it may change none), so it is kept as it is
     changes: Array.isArray(station.writes?.variables) ? { values: station.writes.variables } : undefined,
     makes,
@@ -157,15 +185,18 @@ function aiOf(book: Worldbook, station: ModuleStation): WorldAi {
     model: tidy({
       role: defaultAiRole({ when, makes }),
       pin: station.model, maxTokens: station.maxTokens, temperature: station.temperature,
+      fallback: station.onError?.fallbackModel,
     }),
   });
 }
 
 function stationOfAi(ai: WorldAi, book: Worldbook): ModuleStation {
   const kind = ai.run === "code" ? "custom" : ai.when.kind === "player-speaks" ? "narrator" : "worker";
-  const sees: AiSees | undefined = orNothing({ variables: ai.knows.values, history: ai.knows.recent, ownThread: ai.knows.thread, lore: ai.knows.books });
-  const onError: AiOnError | undefined = ai.onFail && orNothing({
-    timeoutSec: ai.onFail.timeoutSec, retries: ai.onFail.retries, fallback: ai.onFail.lines, randomChoice: ai.onFail.anyAllowed,
+  const sees: AiSees | undefined = orNothing({ variables: ai.knows.values, history: ai.knows.recent, ownThread: ai.knows.thread, lore: ai.knows.books, memories: ai.knows.memories });
+  // The fallback model is said with the model on an AI and with the failure settings on a station.
+  const onError: AiOnError | undefined = orNothing({
+    timeoutSec: ai.onFail?.timeoutSec, retries: ai.onFail?.retries, fallback: ai.onFail?.lines, randomChoice: ai.onFail?.anyAllowed,
+    fallbackModel: ai.model.fallback,
   });
   return tidy({
     kind,
@@ -183,6 +214,7 @@ function stationOfAi(ai: WorldAi, book: Worldbook): ModuleStation {
     name: ai.name !== book.name ? ai.name : undefined,
     takes: ai.takes,
     sees,
+    addsTo: ai.addsTo,
     writes: Array.isArray(ai.changes?.values) ? { variables: ai.changes.values } : undefined,
     pieces: ai.knows.pieces,
     output: ai.returns,
@@ -194,6 +226,54 @@ function stationOfAi(ai: WorldAi, book: Worldbook): ModuleStation {
     // A structured answer with no declared fields is the one thing `answer` still says.
     answer: ai.makes === "fields" && !ai.returns?.length ? ("json" as const) : undefined,
   } satisfies ModuleStation) as ModuleStation;
+}
+
+/** The module an AI is stored on, as its `WorldAi` alone says it. */
+function plainlyLowered(ai: WorldAi, book: Worldbook): Worldbook {
+  const host = ai.where === ai.id ? undefined : ai.where === null ? UNPLACED : ai.where;
+  return tidy({ ...book, station: stationOfAi(ai, book), host });
+}
+
+/** What a stored module says that `plainlyLowered` would write another way, or nothing. */
+function spellingOf(original: Worldbook, plain: Worldbook): WorldAi["spelled"] {
+  const before = original as unknown as Plain, after = plain as unknown as Plain;
+  const out: NonNullable<WorldAi["spelled"]> = { at: markOf({ station: plain.station, host: plain.host }) };
+  const book: Plain = {}, bookDrop: string[] = [];
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (key === "station" || same(before[key], after[key])) continue;
+    if (before[key] === undefined) bookDrop.push(key); else book[key] = before[key];
+  }
+  if (Object.keys(book).length) out.book = book;
+  if (bookDrop.length) out.bookDrop = bookDrop;
+  if (before.station === undefined) out.noStation = true;
+  else {
+    const was = before.station as Plain, is = (after.station ?? {}) as Plain;
+    const station: Plain = {}, drop: string[] = [];
+    for (const key of new Set([...Object.keys(was), ...Object.keys(is)])) {
+      if (same(was[key], is[key])) continue;
+      if (was[key] === undefined) drop.push(key); else station[key] = was[key];
+    }
+    if (Object.keys(station).length) out.station = station;
+    if (drop.length) out.drop = drop;
+  }
+  return Object.keys(out).length > 1 ? out : undefined;
+}
+
+/** The module an AI is stored on: as the AI says it, in the spelling the card had if the AI is unchanged since. */
+function lowered(ai: WorldAi, book: Worldbook): Worldbook {
+  const plain = plainlyLowered(ai, book);
+  const spelled = ai.spelled;
+  if (!spelled || spelled.at !== markOf({ station: plain.station, host: plain.host })) return plain;
+  const out = { ...plain } as unknown as Plain;
+  for (const key of spelled.bookDrop ?? []) delete out[key];
+  Object.assign(out, spelled.book);
+  if (spelled.noStation) delete out.station;
+  else if (spelled.station || spelled.drop) {
+    const station = { ...(out.station as Plain) };
+    for (const key of spelled.drop ?? []) delete station[key];
+    out.station = Object.assign(station, spelled.station);
+  }
+  return out as unknown as Worldbook;
 }
 
 /** The AIs a card's `ais` list holds that this engine can read. One it cannot read is skipped; the card still opens. */
@@ -217,18 +297,30 @@ export function readAis(list: unknown): WorldAi[] {
  * no story AI of its own, so pass `{ story: false }` for one. A card that
  * already has `ais` is returned as it is.
  */
-export function stationsToAis<T extends WithBooks>(card: T, opts: { story?: boolean } = {}): Lifted<T> {
+export function stationsToAis<T extends WithBooks>(card: T, opts: { story?: boolean; readable?: boolean } = {}): Lifted<T> {
   if (Array.isArray((card as { ais?: unknown }).ais)) return card as unknown as Lifted<T>;
   const ais: WorldAi[] = opts.story === false ? [] : [storyAi()];
   const books = card.worldbooks;
   if (!Array.isArray(books)) return { ...card, ais };
+  const taken = new Set<string>();
   const worldbooks = books.map((book) => {
     // "story" is the card's own AI; a module of that id keeps its station where it is.
     const station = book && typeof book === "object" && book.id !== STORY_AI ? stationOf(book) : null;
     if (!station) return book;
-    ais.push(aiOf(book, station));
-    const { station: _s, host: _h, runScoped: _r, runSummaryPrompt: _p, memorySubscriptions: _m, ...plain } = book;
-    return plain as Worldbook;
+    const { station: _s, host: _h, runScoped: _r, runSummaryPrompt: _p, memorySubscriptions: _m, ...rest } = book;
+    const plain = rest as Worldbook;
+    const ai = aiOf(book, station);
+    const spelled = spellingOf(book, plainlyLowered(ai, plain));
+    if (spelled) ai.spelled = spelled;
+    // For saving (`readable`): an AI the list could not give back (an id it cannot hold, a second
+    // module of the same id) stays on its module, where every reader still finds it.
+    if (opts.readable) {
+      const read = taken.has(ai.id) ? null : readAis([ai])[0];
+      if (!read || !same(lowered(read, plain), book)) return book;
+    }
+    taken.add(ai.id);
+    ais.push(ai);
+    return plain;
   });
   return { ...card, worldbooks, ais };
 }
@@ -256,18 +348,38 @@ export function aisToStations<T extends WithBooks>(card: T): Lowered<T> {
       const order = books.reduce((max, b) => Math.max(max, b?.order ?? 0), -1) + 1;
       at = books.push({ id: ai.id, name: ai.name, activation: { mode: "always" }, order }) - 1;
     }
-    const book = books[at]!;
-    const host = ai.where === ai.id ? undefined : ai.where === null ? UNPLACED : ai.where;
-    books[at] = tidy({ ...book, station: stationOfAi(ai, book), host });
+    books[at] = lowered(ai, books[at]!);
   }
   const out = rest as Lowered<T>;
   if (books.length || Array.isArray(card.worldbooks)) out.worldbooks = books;
   return out;
 }
 
-/** 21 → 22: the card's AIs move from its modules into `ais`. Not run on load yet. */
+/** 21 → 22: the card's AIs move from its modules into `ais`. */
 export function migrateV21ToV22<T extends WithBooks>(card: T): Lifted<T> & { version: string } {
   return { ...stationsToAis(card), version: WORLD_AIS_VERSION };
+}
+
+/** The version every loaded card is at; `migrateWorldDefinition` brings a card here. */
+const LOADED_VERSION = "21.0.0";
+
+/**
+ * The shape a card is saved in: every AI it can list in `ais`, and the version
+ * that says so. A card that already lists its AIs is returned as it is.
+ *
+ * `migrateWorldDefinition` turns this back into the stations every reader
+ * looks at and gives the card it was made from, so nothing an AI is sent or
+ * may change depends on which of the two shapes was saved. A pack has no story
+ * AI of its own, so pass `{ story: false }` for one.
+ *
+ * Only a card at the loaded version is given the new number: a card that has
+ * not been through `migrateWorldDefinition`, or carries a number of its
+ * author's own, keeps it, and is still read by the list it carries.
+ */
+export function worldForStorage<T extends WithBooks & { version?: string }>(card: T, opts: { story?: boolean } = {}): Lifted<T> {
+  if (Array.isArray((card as { ais?: unknown }).ais)) return card as unknown as Lifted<T>;
+  const lifted = stationsToAis(card, { story: opts.story, readable: true });
+  return card.version === LOADED_VERSION ? { ...lifted, version: WORLD_AIS_VERSION } : lifted;
 }
 
 function differences(a: unknown, b: unknown, path: string, out: string[]): void {
@@ -284,9 +396,9 @@ function differences(a: unknown, b: unknown, path: string, out: string[]): void 
 
 /**
  * What a card would not get back unchanged from `aisToStations(stationsToAis(card))`,
- * as paths (`worldbooks[2].station.trigger`). Empty means the card stores
- * nothing the new shape cannot say. For checking stored cards before any of
- * them is saved in the new shape.
+ * as paths (`worldbooks[2].station.trigger`). Empty means saving the card with
+ * `ais` and reading it back gives the same modules. For checking stored cards
+ * before any of them is saved in the new shape.
  */
 export function aiRoundTripDiff(card: WithBooks): string[] {
   const json = <V>(value: V): V => JSON.parse(JSON.stringify(value ?? null)) as V;

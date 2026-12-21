@@ -51,6 +51,10 @@ export interface MemoryName {
   id: string;
   name: string;
   note?: string;
+  /** "transcript": a memory the game writes to. The card's code and its AIs add
+   *  lines to it, and an AI reads the last lines by naming it (room/game-memory.ts).
+   *  Absent: a name for a memory a station field makes. */
+  kind?: "transcript";
 }
 
 export interface VariableSet {
@@ -712,6 +716,9 @@ export interface SealedMark {
   by: string;
   /** The card it was copied from. */
   from?: string;
+  /** Kept for the creator's club members from this rank up (server lib/member-parts.ts): sent blank to a
+   *  viewer below it, with the rank's name to show. */
+  club?: { rankId: string; rankName: string | null };
 }
 
 /** Binds a Custom UI LoreSlot placeholder to a lorebook entry + optional extra conditions. */
@@ -852,6 +859,9 @@ export interface ModuleStation {
   takes?: string;
   /** What it sees besides the card's always-sent lore and its own entries. */
   sees?: AiSees;
+  /** Memories the game writes to that its words are added to each time it
+   *  answers (`memories[].kind: "transcript"`), under its own name. */
+  addsTo?: string[];
   /** What it may change. `variables` names variables or whole variable sets
    *  (card.variableSets). Absent: the rules its kind of AI always had. Present:
    *  only these, and still only where those rules allow, so it can narrow and
@@ -900,6 +910,10 @@ export interface AiSees {
    *  none for a worker). Empty: its own entries only. Read by `loreFor`. Never
    *  read for the story AI, which is sent the lore in play. */
   lore?: string[];
+  /** Memories the game writes to (`memories[].kind: "transcript"`) that it is
+   *  handed the last lines of, in this order. `limit` is how many lines
+   *  (1 to 60; 20 when left out). Read for an AI the card calls. */
+  memories?: Array<{ id: string; limit?: number }>;
 }
 
 export interface AiPromptPiece {
@@ -931,10 +945,14 @@ export interface AiOutputField {
 }
 
 export interface AiOnError {
-  /** Seconds to wait for the model (default 25). */
+  /** Seconds one try may take (default 25). Fractions are allowed, down to 1.5. */
   timeoutSec?: number;
-  /** Retries when the answer is not the asked shape (default 1). */
+  /** Retries when the answer is not the asked shape (default 1, or 0 when `timeoutSec` is under 5:
+   *  an AI on a short clock is cut off once, not asked again). */
   retries?: number;
+  /** What to run on, once, when its own model cannot serve (retired, or no key for it): "player"
+   *  is the model the player's own AIs use. Not used for a refusal, a timeout or a bad answer. */
+  fallbackModel?: "player";
   /** Lines to use, one picked at random, when every try failed. */
   fallback?: string[];
   /** When every try failed, answer the fields anyway: a random allowed
@@ -1012,6 +1030,8 @@ export interface WorldAiKnows {
   sources?: WorldAiSource[];
   /** Instructions added only while their conditions hold. */
   pieces?: AiPromptPiece[];
+  /** Memories the game writes to that it is handed the last lines of. */
+  memories?: Array<{ id: string; limit?: number }>;
 }
 
 /** The roles every host maps to a model: the narrator answers the player, the
@@ -1047,6 +1067,8 @@ export interface WorldAi {
   /** The fields it answers with, and where each goes. */
   returns?: AiOutputField[];
   /** Where its words go: "story" (the default), "none", or a channel the interface listens to. */
+  /** Memories the game writes to that its words are added to each time it answers. */
+  addsTo?: string[];
   wordsTo?: string;
   /** What to do when the model is slow or answers in the wrong shape. */
   onFail?: {
@@ -1063,10 +1085,22 @@ export interface WorldAi {
   model: {
     /** The role a host picks its model by. */
     role: string;
+    /** What to run on, once, when the pinned model cannot serve. */
+    fallback?: "player";
     /** A model the author asks for by name. A host that cannot run it uses the role. */
     pin?: string;
     maxTokens?: number;
     temperature?: number;
+  };
+  /** How the stored module spelled what this AI says in one way, written back while the AI is
+   *  unchanged (`at` marks what it was). Kept by the converters in world/ais.ts; nothing else reads it. */
+  spelled?: {
+    at: string;
+    station?: Record<string, unknown>;
+    drop?: string[];
+    book?: Record<string, unknown>;
+    bookDrop?: string[];
+    noStation?: boolean;
   };
 }
 
@@ -1400,6 +1434,10 @@ export interface WorldDefinition {
   landscapeCoverPhoneCrop?: CoverCropSettings;
   entries: WorldEntry[];
   variables: Variable[];
+  /** Variables this copy of the definition holds back from its viewer (a club's member-only variables: server
+   *  lib/member-parts.ts). Never stored on a card. A state read against it keeps their values out of
+   *  `variables`, in `metadata.heldValues`, untouched; a definition that declares them again gets them back. */
+  heldVariables?: string[];
   /** Named groups of variables; a variable joins one with `setId`. Absent: one ungrouped list, as before. */
   variableSets?: VariableSet[];
   /** Names for what the card remembers (`memoriesOf` in room/memories.ts). Naming only: a memory exists because a station field makes it. */
@@ -1466,6 +1504,9 @@ export interface WorldDefinition {
    *  worlds/routes/scenes. Entries reference one via WorldEntry.worldbookId;
    *  entries with no worldbookId belong to the implicit always-on Core book. */
   worldbooks?: Worldbook[];
+  /** The card's AIs as one list: the shape a card is saved in (`worldForStorage`). A loaded card
+   *  (`migrateWorldDefinition`) has none: its AIs are back on `worldbooks[].station`. */
+  ais?: WorldAi[];
   /** Bundles imported into this world — registry for color-coding + Manage Bundles. */
   installedBundles?: InstalledBundle[];
   /** Which editor UI to use: "simple" (Quick Create) or "advanced" (full editor) */

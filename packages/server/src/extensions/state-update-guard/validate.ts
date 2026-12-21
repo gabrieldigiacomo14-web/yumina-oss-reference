@@ -1,5 +1,6 @@
 import { parseGuardedResponse, estimateTokens, stripStateReceipts, isAiReadable, isAiWritable, ThinkingTagFilter, type GuardedParseResult } from "@yumina/engine";
 import type { TurnOutputContext, ValidatedTurnOutput } from "../../lib/extension-hooks.js";
+import { allowsTransientFallback, getOfficialProviderFallbackModels, isFreeRouterFallback } from "../../lib/llm/fallback-models.js";
 import { LocalBridgeProvider } from "../../lib/llm/local-bridge.js";
 import { isJsonModeUnsupported, normalizeCorrectionJson, omitReadOnlyCorrectionWrites } from "./correction-format.js";
 
@@ -203,6 +204,10 @@ export async function guardTurnOutput(ctx: TurnOutputContext, limits: GuardLimit
               model: correction.model, singleAttempt: true, disableReasoning: true,
               ...(formatAttempt === 0 && { responseFormat: { type: "json_object" as const } }),
               maxTokens: 4096, signal: controller.signal,
+              // Yumina Free's shared daily pool is usually spent within hours. As in chat and
+              // story memory, the check then moves to the next model, still free to the player.
+              fallbackModels: getOfficialProviderFallbackModels(correction.model, correction.apiKeyTier === "byok"),
+              fallbackOnTransientErrors: allowsTransientFallback(correction.model, correction.apiKeyTier === "byok"),
               // Story-provider transport/cache overrides may not suit another model.
               stream: sameProvider ? ctx.stream : undefined,
               ...(sameProvider && ctx.cacheEnabled && { cacheBreakpoints: [0] }),
@@ -212,7 +217,8 @@ export async function guardTurnOutput(ctx: TurnOutputContext, limits: GuardLimit
               ],
             })) {
               if (controller.signal.aborted) throw new StateGuardError("correction_timeout");
-              if (chunk.model) servedModel = chunk.model;
+              // A check that moved off the spent free pool stays recorded as Yumina Free, like the chat turn.
+              if (chunk.model && !isFreeRouterFallback(correction.model, chunk.model)) servedModel = chunk.model;
               if (chunk.usage) { usage = chunk.usage; receivedResponse = true; }
               if (chunk.type === "error") throw new Error(chunk.content);
               receivedResponse = true;

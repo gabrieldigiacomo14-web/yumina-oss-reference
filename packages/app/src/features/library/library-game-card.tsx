@@ -1,3 +1,4 @@
+import { PlayerCapacityBadge } from "../story-room/player-capacity-badge";
 import { useDiscoverAccess } from "@/hooks/use-discover-access";
 import { selectWorldArtwork } from "@/lib/discover-world-artwork";
 import { Play, Heart, Trash2, Download, Pencil, Check, Loader2, Users, MoreHorizontal, Info } from "lucide-react";
@@ -120,11 +121,14 @@ export function LibraryGameCard({
           )}
         </div>
 
-        {item.isPublished && (item.visibility === "followers" || item.visibility === "unlisted") && (
-          <span className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-semibold text-white">
-            {t(item.visibility === "followers" ? "audience.followers" : "audience.unlisted")}
-          </span>
-        )}
+        <div className="pointer-events-none absolute bottom-2 left-2 right-2 z-20 flex flex-wrap items-center gap-1">
+          {item.isPublished && (item.visibility === "followers" || item.visibility === "unlisted") && (
+            <span className="rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-semibold text-white">
+              {t(item.visibility === "followers" ? "audience.followers" : "audience.unlisted")}
+            </span>
+          )}
+          <PlayerCapacityBadge seats={item.playerCapacity} />
+        </div>
         {hasUpdate && !selectable && (
           <div className="absolute top-2 right-2 z-20 h-3 w-3 rounded-full bg-blue-500 ring-2 ring-zinc-900" />
         )}

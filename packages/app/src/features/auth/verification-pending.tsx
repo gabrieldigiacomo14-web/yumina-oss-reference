@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { authClient } from "@/lib/auth-client";
 import { readSafeAuthReturnTo } from "@/lib/auth-return";
 import { oauthAuthorizeResumePath } from "@/lib/oauth-authorize";
+import { verifiedCallbackPath } from "@/lib/share-invite";
 import { AuthLayout } from "./auth-layout";
 
 interface VerificationPendingProps {
@@ -49,7 +50,7 @@ export function VerificationPending({ email }: VerificationPendingProps) {
       // "resent ✓" while nothing was sent.
       const result = await authClient.sendVerificationEmail({
         email,
-        callbackURL: returnTo ? `/verified?returnTo=${encodeURIComponent(returnTo)}` : "/verified",
+        callbackURL: verifiedCallbackPath(returnTo),
       });
       if (result.error) {
         setResendError(t("register.verification.resendFailed"));

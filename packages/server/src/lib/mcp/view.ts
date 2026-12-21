@@ -153,7 +153,7 @@ async function poll(s){
 function renderQuote(s){
   var usd = (Number(s.priceMushies)/1000).toFixed(2);
   root.innerHTML = '<div class="card"><div class="muted small">'+(s.tool==="generate_video"?T("生成视频","Video"):s.tool==="run_media_tool"?T("工具","Tool"):s.tool==="make_live_character"?T("动态立绘","Live character"):s.tool==="edit_live_character"?T("动态立绘 · 修改","Live character · change"):T("生成图片","Pictures"))+(s.model?' · '+esc(s.model):'')+(s.clip?' · '+esc(s.clip):'')+(s.pictures?' · '+Number(s.pictures)+T(" 张"," pictures"):'')+'</div>'
-    + '<div class="big">'+Number(s.priceMushies)+' <span class="small muted">'+T("蘑菇","mushies")+' · US$'+usd+'</span></div>'
+    + '<div class="big">'+Number(s.priceMushies)+' <span class="small muted">'+T("蘑菇币","mushies")+' · US$'+usd+'</span></div>'
     + (s.firstFree?'<div class="muted small">'+T("首个免费","Your first one is free")+(s.minutes?' · '+T("大约 "+Number(s.minutes)+" 分钟","about "+Number(s.minutes)+" min"):'')+'</div>':'')
     + (s.typicalWaitSeconds?'<div class="muted small">'+T("大约 "+Number(s.typicalWaitSeconds)+" 秒","About "+Number(s.typicalWaitSeconds)+" s")+'</div>':'')
     + (s.typicalMushies?'<div class="muted small">'+T("按实际用量收费,通常 "+Number(s.typicalMushies[0])+"-"+Number(s.typicalMushies[1])+",多的退回","Charged for what it uses, usually "+Number(s.typicalMushies[0])+"-"+Number(s.typicalMushies[1])+"; the rest comes back")+(s.minutes?' · '+T("大约 "+Number(s.minutes)+" 分钟","about "+Number(s.minutes)+" min"):'')+'</div>':'')
@@ -169,7 +169,7 @@ function renderQuote(s){
 
 function renderBalance(s){
   root.innerHTML = '<div class="card"><div class="muted small">'+T("余额","Balance")+' · '+esc(s.plan)+'</div>'
-    + '<div class="big">'+Number(s.mushies).toLocaleString()+' <span class="small muted">'+T("蘑菇","mushies")+'</span></div>'
+    + '<div class="big">'+Number(s.mushies).toLocaleString()+' <span class="small muted">'+T("蘑菇币","mushies")+'</span></div>'
     + '<div class="muted small">'+T("约 US$","≈ US$")+(Number(s.mushies)/1000).toFixed(2)+(s.renews?' · '+T("下次发放 ","renews ")+esc(String(s.renews).slice(0,10)):'')+'</div>'
     + '<div class="row"><button id="top" type="button">'+T("去充值","Top up")+'</button></div></div>';
   document.getElementById("top").onclick=function(){ open(s.topUp); };

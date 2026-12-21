@@ -49,6 +49,8 @@ export interface YuminaAPI {
   setVariable: (id: string, value: number | string | boolean | Record<string, unknown> | unknown[], options?: { scope?: string; targetUserId?: string }) => void;
   executeAction: (actionId: string) => void;
   executeActionAndWait?: (actionId: string) => Promise<{ applied: true; variables: Record<string, unknown>; firedIds: string[] }>;
+  /** A press carrying the card's variable writes from just before it, saved by the same request. Only a live session has it. */
+  executeActionWithWrites?: (actionId: string, params: Record<string, unknown> | undefined, writes: ReadonlyArray<readonly [string, unknown]>) => Promise<{ applied: true; variables: Record<string, unknown>; firedIds: string[] }>;
   navigateTo?: (path: string) => void;
   variables: Record<string, number | string | boolean | Record<string, unknown> | unknown[]>;
   globalVariables: Record<string, number | string | boolean | Record<string, unknown> | unknown[]>;
@@ -57,6 +59,8 @@ export interface YuminaAPI {
    *  when unset. Tracks cover changes — prefer this over re-uploading the
    *  cover as an @asset for avatars/headers. */
   worldCover?: string | null;
+  /** The player's standing in the card creator's club, as the server answered with the session (api.club). */
+  club?: import("../../../../sandbox/protocol").SandboxClubView | null;
   currentUser?: {
     id: string;
     name?: string;

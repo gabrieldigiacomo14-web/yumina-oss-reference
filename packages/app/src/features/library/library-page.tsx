@@ -15,7 +15,7 @@ import { LibraryBundlesTab, LibraryPromptsTab, TestingWorldsRow } from "@/editio
 import { useEdition } from "@/edition/edition";
 import { LibraryDetailPanel } from "./library-detail-panel";
 import { LibraryFavoritesView } from "./library-favorites-view";
-import { useLibrarySearchStore, type LibraryTab } from "@/stores/library-search";
+import { rememberedLibraryTab, useLibrarySearchStore, type LibraryTab } from "@/stores/library-search";
 import { Gamepad2, Hammer, Image, Package, ScrollText } from "lucide-react";
 import {
   captureStoryReturnContext,
@@ -32,6 +32,8 @@ export function LibraryPage() {
   const worlds = useWorldsStore(s => s.worlds);
   const linkedWorld = useWorldsStore(s => s.linkedWorld);
   const loading = useWorldsStore(s => s.loading);
+  const worldsFetchedAt = useWorldsStore(s => s.lastFetchedAt);
+  const worldsError = useWorldsStore(s => s.error);
   const fetchWorlds = useWorldsStore(s => s.fetchWorlds);
   const libraryLoading = useLibraryStore(s => s.loading);
   const libraryItems = useLibraryStore(s => s.items);
@@ -57,6 +59,7 @@ export function LibraryPage() {
   const setSearchQuery = useLibrarySearchStore((s) => s.setQuery);
   const activeTab = useLibrarySearchStore((s) => s.activeTab);
   const setActiveTab = useLibrarySearchStore((s) => s.setActiveTab);
+  const chooseTab = useLibrarySearchStore((s) => s.chooseTab);
   const { features } = useEdition();
   // Games (hub library) and Bundles are hosted tabs; without them My Projects is home.
   const hiddenTabs = new Set<LibraryTab>([
@@ -102,7 +105,9 @@ export function LibraryPage() {
   useEffect(() => {
     if (previousDefaultViewRequestId.current === defaultViewRequestId) return;
     previousDefaultViewRequestId.current = defaultViewRequestId;
-    setActiveTab(features.library ? "games" : "projects");
+    // The tab they last picked (Brad Q 12/13: a creator wants to come back to My Projects).
+    const remembered = rememberedLibraryTab();
+    setActiveTab(remembered === "games" && !features.library ? "projects" : remembered);
     setSelectedItem(null);
   }, [defaultViewRequestId, setActiveTab, features.library]);
 
@@ -265,7 +270,7 @@ export function LibraryPage() {
                 key={tab.key}
                 data-active={effectiveActiveTab === tab.key ? "true" : "false"}
                 onClick={() => {
-                  setActiveTab(tab.key);
+                  chooseTab(tab.key);
                   setSelectedItem(null);
                   setSearchQuery("");
                   navigate({
@@ -309,7 +314,9 @@ export function LibraryPage() {
           userId={userId}
           searchQuery={searchQuery}
           onSelectItem={handleSelectItem}
-          loading={loading}
+          // Until the first answer: the Library can open straight on My Projects now (the tab is remembered),
+          // and before the list had loaded it read "My Projects (0)" over an empty-state invitation.
+          loading={loading || (worldsFetchedAt === null && !worldsError)}
         />
       )}
 

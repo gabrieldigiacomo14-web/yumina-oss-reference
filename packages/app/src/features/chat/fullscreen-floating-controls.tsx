@@ -52,6 +52,8 @@ interface FullscreenFloatingControlsProps {
   onModel: () => void;
   onMemory: () => void;
   onFullscreen: () => void;
+  /** The time, when the player has it on and it has no place of its own over the story. */
+  clock?: React.ReactNode;
   onInteractionStart: () => void;
   onMenuOpenChange: (open: boolean) => void;
 }
@@ -82,6 +84,7 @@ export function FullscreenFloatingControls({
   onModel,
   onMemory,
   onFullscreen,
+  clock,
   onInteractionStart,
   onMenuOpenChange,
 }: FullscreenFloatingControlsProps) {
@@ -201,6 +204,7 @@ export function FullscreenFloatingControls({
           )}
         </>
       )}
+      {clock}
     </>
   );
 }

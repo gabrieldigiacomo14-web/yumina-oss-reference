@@ -1,3 +1,5 @@
+import { canonicalizeTag } from "./constants/tags.js";
+
 /**
  * A card's multiplayer setting (settings.multiplayer), normalised.
  * Off unless the author turned it on. Two modes:
@@ -100,4 +102,18 @@ export function normaliseMultiplayer(raw: unknown): MultiplayerSettings | null {
     realtimeFile: mode === "rules" ? str(m.realtimeFile, 200) : null,
     ai: { names, model: str(ai.model, 120) ?? str(m.aiModel, 120), ...(aiTokens ? { maxTokens: aiTokens } : {}) },
   };
+}
+
+/** Public listing metadata. Tagged legacy cards can advertise multiplayer without publishing a seat limit. */
+export type PlayerCapacity = Pick<MultiplayerSettings, "minSeats" | "maxSeats"> | "multiplayer";
+
+export function worldPlayerCapacity(settings: unknown, gamePath: string | null, tags: readonly string[] | null): PlayerCapacity | null {
+  const path = gamePath?.replace(/\/$/, "");
+  const moduleId = (settings as { moduleId?: unknown } | null)?.moduleId;
+  if (path === "/pvz") return { minSeats: 2, maxSeats: 2 };
+  if (path === "/krew" || moduleId === "krew") return { minSeats: 1, maxSeats: 250 };
+  if (moduleId === "avalon") return { minSeats: 5, maxSeats: 10 };
+  const mp = normaliseMultiplayer(settings);
+  if (mp) return { minSeats: mp.minSeats, maxSeats: mp.maxSeats };
+  return tags?.some(tag => canonicalizeTag(tag) === "联机") ? "multiplayer" : null;
 }

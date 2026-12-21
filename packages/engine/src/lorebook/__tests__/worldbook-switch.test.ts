@@ -110,4 +110,15 @@ describe("leaving a keyword module", () => {
   it("an enter word in the same message keeps it open", () => {
     expect(matchWorldbookSwitches([backroom], "从后仓出来又钻回后仓", { back: true }).off).toEqual([]);
   });
+  // The creator wrote the room's name into its way out: 「审讯」 opens it, 「离开审讯室」 leaves.
+  const interrogation: Worldbook = { id: "room", name: "审讯室", order: 0, activation: { mode: "keywords", keywords: ["审讯", "审问"], exclusive: true, leaveKeywords: ["离开审讯室"] } };
+  it("a leave phrase that holds the enter word still leaves", () => {
+    expect(matchWorldbookSwitches([interrogation], "我离开审讯室，去盐仓门口转了一圈", { room: true })).toEqual({ on: [], off: ["room"] });
+  });
+  it("said outside, that leave phrase does not open the room", () => {
+    expect(matchWorldbookSwitches([interrogation], "我离开审讯室，去盐仓门口转了一圈", {})).toEqual({ on: [], off: [] });
+  });
+  it("an enter word outside the leave phrase still keeps it open", () => {
+    expect(matchWorldbookSwitches([interrogation], "我离开审讯室，又马上回去接着审问", { room: true }).off).toEqual([]);
+  });
 });

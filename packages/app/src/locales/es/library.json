@@ -238,7 +238,8 @@
     "lastPlayed": "Última partida",
     "lastEdited": "Última edición",
     "created": "Creado",
-    "tokens": "Tokens",
+    "tokens": "Tokens de contenido",
+    "turnTokens": "Tokens por turno",
     "estTime": "Tiempo est.",
     "share": "Compartir",
     "inviteTesters": "Invitar a amigos a probar",
@@ -285,6 +286,7 @@
     "totalPlaytime": "Tiempo total",
     "openGallery": "Abrir galería ({{count}} imágenes)",
     "galleryImageAlt": "Imagen {{index}} de {{total}} de la galería",
+    "galleryVideoAlt": "Vídeo {{index}} de {{total}} de la galería",
     "updateHistory": "Historial de actualizaciones",
     "updateHistorySaveFirst": "Guarda esta obra para ver su historial de actualizaciones.",
     "updateHistoryLoading": "Cargando historial de actualizaciones...",
@@ -924,7 +926,7 @@
         "gptImage2": "Anterior · lento",
         "flux2Pro": "Buen precio",
         "flux2Max": "Más detalle",
-        "flux3": "El más nuevo · escenas ricas",
+        "flux31": "El más nuevo · escenas ricas",
         "qwenImage3": "Barato · lento",
         "qwenImage3Pro": "Más detalle · lento",
         "grokImagine": "El más barato · rápido",
@@ -1564,7 +1566,12 @@
           "hunyuan": {
             "name": "Hunyuan 3D 3.1 Pro",
             "maker": "Tencent",
-            "facts": "El más nítido de cerca · unos 4 minutos"
+            "facts": "Unos 4 minutos"
+          },
+          "hunyuan36": {
+            "name": "Hunyuan 3D 3.6",
+            "maker": "Tencent",
+            "facts": "Las caras más nítidas · unos 5 minutos"
           },
           "rodin": {
             "name": "Rodin Gen-2.5",
@@ -1582,7 +1589,7 @@
             "facts": "El más rápido, unos 40 segundos · borroso de cerca, bueno para un boceto"
           },
           "meshy": {
-            "name": "Meshy 7.1",
+            "name": "Meshy 7.5",
             "maker": "Meshy",
             "facts": "Unos 2 minutos"
           }
@@ -1652,6 +1659,11 @@
           "name": "Efecto de sonido",
           "desc": "Un sonido corto desde texto.",
           "placeholder": "P. ej. una puerta cruje"
+        },
+        "scene-audio": {
+          "name": "Escena sonora",
+          "desc": "Varias voces, sonido de fondo y música en un solo archivo.",
+          "placeholder": "Quién dice qué, dónde, sonido de fondo y música"
         },
         "voice": {
           "name": "Voz",
@@ -2145,6 +2157,7 @@
         "voice": "Voz",
         "music": "Música",
         "sfx": "Efectos",
+        "scene": "Escena sonora",
         "bgm": "Música de fondo",
         "song": "Canción con voz",
         "mine": "Mis voces",
@@ -2244,6 +2257,20 @@
       },
       "emptyStudio": "Aún no hay nada",
       "moreActions": "Más",
+      "own": {
+        "pin": "Fijar en el perfil",
+        "unpin": "Desfijar",
+        "hide": "Ocultar del perfil",
+        "show": "Mostrar en el perfil",
+        "remove": "Quitar de la plaza",
+        "pinned": "Fijada",
+        "hidden": "Oculta",
+        "pinnedProfile": "Fijada en el perfil",
+        "hiddenProfile": "Oculta en el perfil",
+        "removeTitle": "¿Quitar de la plaza?",
+        "removeBody": "Sus me gusta y comentarios se borran con ella. El archivo sigue en tu biblioteca de recursos.",
+        "removeBodyStory": "Sus me gusta y comentarios se borran con ella. La imagen sigue en su chat."
+      },
       "resizeSettings": "Arrastra para cambiar el ancho de los ajustes",
       "tools": "Herramientas",
       "copyRef": "Copiar referencia",
@@ -2475,6 +2502,7 @@
         },
         "engineTag": {
           "lyria": "Recomendado",
+          "lyria4": "Más nuevo",
           "bgm-mureka": "Pieza completa",
           "song-mureka": "Recomendado",
           "song": "Duración exacta",
@@ -2519,7 +2547,8 @@
         "empty": {
           "voice": "Aún no hay frases",
           "music": "Aún no hay música",
-          "sfx": "Aún no hay efectos"
+          "sfx": "Aún no hay efectos",
+          "scene": "Aún no hay escenas"
         },
         "emptyBody": "Escribe una frase a la izquierda para empezar",
         "kind": {
@@ -2614,6 +2643,8 @@
         "noSaved": "Nada guardado aún. Echa un vistazo a la plaza",
         "morePlaza": "Más voces en la plaza",
         "dramaHint": "Interpreta las indicaciones entre corchetes sin leerlas",
+        "per100": "{{count}} mushies / 100 caracteres",
+        "modelTag": { "s3": "Recomendado", "drama": "Más actuación" },
         "scenesLead": "Prueba",
         "scene": {
           "line": {
@@ -2642,6 +2673,8 @@
           }
         },
         "sfxPh": "Describe un sonido, p. ej. una vieja puerta de madera se abre crujiendo",
+        "scenePh": "Escribe quién dice qué, dónde, el sonido de fondo y la música. Por ejemplo:\nUna taberna de noche, el fuego crepita, suena un laúd.\nMara (ladrona, divertida): Siéntate antes de que alguien te apuñale.\nKael (joven caballero, nervioso): Eres más baja de lo que cuentan.",
+        "sceneRule": "Se cobra por la duración; si sale más corto, se devuelve la diferencia.",
         "loopOn": "En bucle",
         "loopOff": "Sin bucle",
         "sfxIdea": {
@@ -2890,8 +2923,7 @@
         "textOnly": "Solo texto",
         "seconds": "Hasta {{count}} s",
         "sound": "Con sonido",
-        "lastFrame": "Primer y último fotograma",
-        "wait": "Unos {{time}}"
+        "lastFrame": "Primer y último fotograma"
       },
       "connectAi": "Conectar una IA",
       "lora": {
@@ -3100,6 +3132,7 @@
       "assistant": {
         "free": "Gratis",
         "usedUp": "Agotado por hoy",
+        "copyAll": "Copiar todo",
         "perReply": "~{{low}}–{{high}} / respuesta",
         "newChat": "Nueva conversación",
         "view": "Ver en grande",

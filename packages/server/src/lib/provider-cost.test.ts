@@ -22,6 +22,10 @@ test("rejects missing or invalid OpenRouter usage costs", () => {
 test("converts provider dollars to Yumina credits with markup and safe rounding", () => {
   assert.equal(providerCostUsdToCredits(0.001234, 1.1), 1.4);
   assert.equal(providerCostUsdToCredits(0, 1.25), 0);
+  // an exact tenth stays exact (0.015 × 1.2 × 1000 is 18.000000000000004 in floating point), anything above rounds up
+  assert.equal(providerCostUsdToCredits(0.015, 1.2), 18);
+  assert.equal(providerCostUsdToCredits(0.0150001, 1.2), 18.1);
+  assert.equal(providerCostUsdToCredits(0.00001), 0.1);
 });
 
 test("a BYOK generation is billed what the provider charged, not OpenRouter's waived fee", () => {

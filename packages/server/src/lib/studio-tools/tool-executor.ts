@@ -22,6 +22,7 @@ import type {
   LoreUiBinding,
 } from "@yumina/engine";
 import type { EventPattern, EventMatchCondition, VariableActivation } from "@yumina/engine";
+import { describeCardMap } from "@yumina/engine";
 import { parseEntryLinks, removeLinksTo, linkedEntriesOf, isConceptKind, normalizeConceptData } from "@yumina/engine";
 import { AUTHOR_SAMPLING_LIMITS, STATION_MAX_TOKENS_LIMITS, STATION_TEMPERATURE_LIMITS, memoriesOf, deriveSectionDefaults, deriveSectionDefaultsForEntry, isVariableBoundEntry, estimateTokens, moduleStationSchema, uiKnobGroupsSchema, withPreciseTrackingDefault, worldDefinitionSchema } from "@yumina/engine";
 import { BACKGROUND_FALLBACK_MODEL, catalogModelError, lookupCatalogModel, planDisplayName } from "./model-catalog.js";
@@ -39,6 +40,7 @@ import { analyzeRootUiReachability, rootUiConnectionNote } from "./root-ui-reach
 import { RAW_AI_CALL_FIX, rawAiCallNote, undeclaredAiCalls } from "./raw-ai-call-note.js";
 import { hiddenChatBlocks } from "./hidden-chat-blocks.js";
 import { applyUiDocOps, compileUiDocInto, uiDocOwnedFileError } from "./ui-doc-tools.js";
+import { worldTurnTokenBreakdown } from "../world-turn-tokens.js";
 
 /** Find up to 3 IDs similar to the given ID (prefix or substring match) for error hints */
 function suggestSimilarIds(target: string, allIds: string[]): string {
@@ -553,6 +555,15 @@ function isSystemPath(path: string): boolean {
  *  - state:changed / state:crossed behaviors with no maxFireCount AND no cooldownTurns (warning — can fire every turn)
  *  - Missing greeting (warning — world opens with no first message)
  */
+/**
+ * read_map: the Studio's Map as text. The engine works the picture out (`cardMapOf`, the same call
+ * the canvas draws from) and writes it down; nothing about the card is decided here.
+ */
+export function executeReadMap(world: WorldDefinition, args: { focus?: unknown } = {}): { map: string } {
+  const focus = typeof args.focus === "string" && args.focus.trim() ? args.focus.trim().slice(0, 200) : undefined;
+  return { map: describeCardMap(world, { focus }) };
+}
+
 export function executeValidateWorld(world: WorldDefinition, options?: { skipTsx?: boolean }): ValidateWorldResult {
   const issues: ValidationIssue[] = [];
   const variableIds = new Set(world.variables.map((v) => v.id));
@@ -711,32 +722,6 @@ export function executeValidateWorld(world: WorldDefinition, options?: { skipTsx
         }
       }
     }
-
-    // Self-loop risk: state:changed / state:crossed where an effect writes to the SAME
-    // variable the trigger matches, and no maxFireCount or cooldown bounds the loop.
-    // Ignore cases where the effect writes to a different variable or a system @path —
-    // those can't re-trigger the same behavior. (Matches Tsubo sample's legit patterns.)
-    const eventType = when?.eventType;
-    const maxFire = (r as { maxFireCount?: number }).maxFireCount;
-    const cooldown = (r as { cooldownTurns?: number }).cooldownTurns;
-    if (eventType && (eventType === "state:changed" || eventType === "state:crossed") && !maxFire && !cooldown) {
-      const triggerVar = when?.match?.variableId?.value;
-      if (typeof triggerVar === "string") {
-        const selfLoop = effects.some((eff) =>
-          eff.type === "set" && typeof eff.path === "string" && !isSystemPath(eff.path) &&
-          eff.path.split(".")[0] === triggerVar,
-        );
-        if (selfLoop) {
-          issues.push({
-            severity: "warning",
-            code: "behavior-self-loop-risk",
-            entity: { type: "behavior", id: r.id },
-            message: `Behavior "${r.id}" triggers on "${eventType}" for variable "${triggerVar}" and its own effects write back to "${triggerVar}". Without maxFireCount or cooldownTurns, each write will re-trigger the behavior.`,
-            fix: "Add maxFireCount (one-shot) or cooldownTurns (rate-limit), or change the effect to target a different variable / system path.",
-          });
-        }
-      }
-    }
   }
 
   // ── Inline base64 data URIs (asset bloat) ──
@@ -749,8 +734,8 @@ export function executeValidateWorld(world: WorldDefinition, options?: { skipTsx
         severity: "warning",
         code: "inline-data-uri-in-tsx",
         entity: { type: "customUI", id: ui.id },
-        message: `Custom UI "${ui.id}" contains ${match.count} inline base64 data URI(s) totaling ~${Math.round(match.totalBytes / 1024)}KB. Base64 inflates binary size by 33% and ships on every load; the write path now rejects new base64 but legacy content stays until migrated.`,
-        fix: "Upload each embedded asset via the asset picker, then reference it as @asset:{assetId} and resolve at render time with useYumina().resolveAssetUrl(ref).",
+        message: `Custom UI "${ui.id}" contains ${match.count} inline base64 data URI(s) totaling ~${Math.round(match.totalBytes / 1024)}KB. They ship on every load.`,
+        fix: "Rewrite the file (write_custom_ui or edit_custom_ui): each data URI moves into the creator's library and becomes an @asset:<id> ref.",
       });
     }
   }
@@ -763,8 +748,8 @@ export function executeValidateWorld(world: WorldDefinition, options?: { skipTsx
           severity: "warning",
           code: "inline-data-uri-in-tsx",
           entity: { type: "customUI", id: filename },
-          message: `Root component file "${filename}" contains ${match.count} inline base64 data URI(s) totaling ~${Math.round(match.totalBytes / 1024)}KB.`,
-          fix: "Upload each embedded asset via the asset picker and replace the data URI with @asset:{assetId}.",
+          message: `Root component file "${filename}" contains ${match.count} inline base64 data URI(s) totaling ~${Math.round(match.totalBytes / 1024)}KB. They ship on every load.`,
+          fix: "Rewrite the file (write_custom_ui or edit_custom_ui): each data URI moves into the creator's library and becomes an @asset:<id> ref.",
         });
       }
     }
@@ -933,10 +918,15 @@ export interface TokenCostReport {
   keywordPoolTokens: number;
   /** Worst case lore injected in ONE turn = whole pool capped by the effective budget. */
   worstCaseInjection: number;
-  /** Always-send entry tokens (what the editor footer DOES count). */
+  /** Every-turn entry tokens: on the card, plus the heaviest situation that switches on and off. */
   alwaysSendTokens: number;
   /** Variable behaviorRules tokens (also counted by the footer). */
   behaviorRulesTokens: number;
+  pinnedNoteTokens: number;
+  /** The "current game state" lines at default values. */
+  stateTokens: number;
+  /** Everything a turn sends whatever the player types (worlds.turn_tokens, Discover's Light filter). */
+  turnTokens: number;
   recursionDepth: number;
   budgetCap: number;
   budgetPercent: number;
@@ -989,20 +979,11 @@ export function executeAnalyzeTokenCost(world: WorldDefinition): TokenCostReport
   // Worst-case lore injected in one turn = whole pool, capped by the effective budget.
   const worstCaseInjection = Math.min(keywordPoolTokens, effectiveBudget);
 
-  // The always-send footprint the editor footer DOES show, for contrast.
-  // Greetings default to alwaysSend=true in storage, but only seed message #0 on session start.
-  const alwaysSendTokens = world.entries
-    .filter((e) => {
-      const rec = e as { enabled?: boolean; alwaysSend?: boolean; role?: string };
-      return rec.enabled !== false && rec.role !== "greeting" && Boolean(rec.alwaysSend);
-    })
-    .reduce((sum, e) => sum + estimateTokens((e as { content?: string }).content ?? ""), 0);
-  const behaviorRulesTokens = world.variables
-    .filter((v) => {
-      const rec = v as { enabled?: boolean; aiAccess?: string; internal?: boolean };
-      return rec.enabled !== false && rec.aiAccess !== "none" && !rec.internal;
-    })
-    .reduce((sum, v) => sum + estimateTokens((v as { behaviorRules?: string }).behaviorRules ?? ""), 0);
+  // What every turn sends whatever the player types: the same count Discover's
+  // Light filter stores in worlds.turn_tokens (lib/world-turn-tokens.ts).
+  const perTurn = worldTurnTokenBreakdown(world);
+  const alwaysSendTokens = perTurn.coreEntryTokens + perTurn.situationEntryTokens;
+  const behaviorRulesTokens = perTurn.behaviorRulesTokens;
 
   const floodRisk =
     keywordPoolTokens >= LORE_FLOOD_TOKEN_THRESHOLD && worstCaseInjection >= LORE_FLOOD_TOKEN_THRESHOLD;
@@ -1021,10 +1002,10 @@ export function executeAnalyzeTokenCost(world: WorldDefinition): TokenCostReport
     fix =
       "In priority order: (1) set lorebookRecursionDepth to 0 unless chained reveals are essential; " +
       "(2) tighten keywords — fewer, more specific words, enable matchWholeWords for names that collide with common language, and add secondaryKeywords (AND_ANY) so broad words only fire with a co-occurring term; " +
-      "(3) set lorebookBudgetCap (e.g. 20000-30000) as a safety ceiling so a turn can never inject the whole pool. The cap is a backstop, not a substitute for tight keywords (it drops lowest-priority matches arbitrarily).";
+      "(3) set lorebookBudgetCap (e.g. 20000-30000) as a safety ceiling so a turn can never inject the whole pool. The cap is a backstop, not a substitute for tight keywords (it keeps matches in position order and cuts the rest).";
   }
 
-  const baseSentTokens = alwaysSendTokens + behaviorRulesTokens;
+  const baseSentTokens = perTurn.turnTokens;
   const summary = floodRisk
     ? `⚠ Lorebook flood risk: up to ~${worstCaseInjection} tokens of keyword lore per turn (pool ~${keywordPoolTokens} tokens across ${keywordEntries.length} entries), on top of ~${baseSentTokens} always-sent tokens.`
     : `Per-turn estimate: ~${baseSentTokens} always-sent tokens + up to ~${worstCaseInjection} tokens of keyword lore (pool ~${keywordPoolTokens} across ${keywordEntries.length} entries). No flood risk.`;
@@ -1035,6 +1016,9 @@ export function executeAnalyzeTokenCost(world: WorldDefinition): TokenCostReport
     worstCaseInjection,
     alwaysSendTokens,
     behaviorRulesTokens,
+    pinnedNoteTokens: perTurn.pinnedNoteTokens,
+    stateTokens: perTurn.stateTokens,
+    turnTokens: perTurn.turnTokens,
     recursionDepth: recursion,
     budgetCap,
     budgetPercent,
@@ -1668,6 +1652,7 @@ function applyVariableUpdates(variable: Variable, data: Record<string, unknown>)
   if (data.max !== undefined) variable.max = data.max as number;
   if (data.behaviorRules !== undefined) variable.behaviorRules = data.behaviorRules as string;
   if (data.scope !== undefined) variable.scope = data.scope as Variable["scope"];
+  if (data.internal !== undefined) variable.internal = data.internal === true ? true : undefined;
   if (data.aiAccess !== undefined) variable.aiAccess = normalizeAiAccess(data.aiAccess);
   if (data.persist !== undefined) variable.persist = data.persist === "player" ? "player" : undefined;
   if (data.perPlayer !== undefined) variable.perPlayer = data.perPlayer === true ? true : undefined;
@@ -1730,6 +1715,9 @@ function applyBehaviorChange(draft: WorldDefinition, action: string, id: string,
       worldbookId: normalizeWorldbookId(data.worldbookId),
       ...(typeof data.elseMessage === "string" && data.elseMessage.trim() ? { elseMessage: data.elseMessage.slice(0, 500) } : {}),
       ...(typeof data.code === "string" && data.code.trim() ? { code: data.code.slice(0, 20000) } : {}),
+      ...(data.custom === true ? { custom: true } : {}),
+      ...(data.stopConditions !== undefined ? { stopConditions: mapConditions(data.stopConditions) } : {}),
+      ...(typeof data.maxChainDepth === "number" ? { maxChainDepth: data.maxChainDepth } : {}),
     };
     draft.reactions.push(newBehavior);
     return { ...base, status: "success" };
@@ -1768,6 +1756,8 @@ function applyBehaviorUpdates(behavior: Reaction, data: Record<string, unknown>)
   if (data.elseMessage !== undefined) behavior.elseMessage = typeof data.elseMessage === "string" && data.elseMessage.trim() ? data.elseMessage.slice(0, 500) : undefined;
   if (data.custom !== undefined) behavior.custom = data.custom === true ? true : undefined;
   if (data.code !== undefined) behavior.code = typeof data.code === "string" && data.code.trim() ? data.code.slice(0, 20000) : undefined;
+  if (data.stopConditions !== undefined) behavior.stopConditions = Array.isArray(data.stopConditions) && data.stopConditions.length ? mapConditions(data.stopConditions) : undefined;
+  if (data.maxChainDepth !== undefined) behavior.maxChainDepth = typeof data.maxChainDepth === "number" ? data.maxChainDepth : undefined;
 }
 
 // ── Rule CRUD ──
@@ -1797,7 +1787,9 @@ function applyRuleChange(draft: WorldDefinition, action: string, id: string, dat
       priority: (data.priority as number) ?? 0,
       cooldownTurns: data.cooldownTurns as number | undefined,
       maxFireCount: data.maxFireCount as number | undefined,
+      chance: data.chance as number | undefined,
       enabled: data.enabled !== false,
+      worldbookId: normalizeWorldbookId(data.worldbookId),
     };
     draft.rules.push(newRule);
     return { ...base, status: "success" };
@@ -1830,7 +1822,9 @@ function applyRuleUpdates(rule: Rule, data: Record<string, unknown>): void {
   if (data.priority !== undefined) rule.priority = data.priority as number;
   if (data.cooldownTurns !== undefined) rule.cooldownTurns = data.cooldownTurns as number;
   if (data.maxFireCount !== undefined) rule.maxFireCount = data.maxFireCount as number;
+  if (data.chance !== undefined) rule.chance = data.chance as number;
   if (data.enabled !== undefined) rule.enabled = data.enabled as boolean;
+  if (data.worldbookId !== undefined) rule.worldbookId = normalizeWorldbookId(data.worldbookId);
 }
 
 // ── CustomUI CRUD ──
@@ -2823,7 +2817,7 @@ function normalizeStation(raw: unknown, selfId: string): Worldbook["station"] {
 function customStationParts(r: Record<string, unknown>): Partial<NonNullable<Worldbook["station"]>> {
   const shape = moduleStationSchema.shape;
   const out: Record<string, unknown> = {};
-  for (const key of ["sees", "writes", "pieces", "output", "say", "onError", "cooldownSec"] as const) {
+  for (const key of ["sees", "addsTo", "writes", "pieces", "output", "say", "onError", "cooldownSec"] as const) {
     if (r[key] === undefined) continue;
     const parsed = shape[key].safeParse(r[key]);
     if (parsed.success && parsed.data !== undefined) out[key] = parsed.data;
@@ -3019,11 +3013,22 @@ function applyLoreBindingChange(draft: WorldDefinition, action: string, id: stri
 
 function mapConditions(raw: unknown): Condition[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map((c: Record<string, unknown>) => ({
-    variableId: (c.variableId ?? c.variable_id ?? "") as string,
-    operator: c.operator as Condition["operator"],
-    value: c.value as Condition["value"],
-  }));
+  return raw.map((c: Record<string, unknown>) => {
+    const condition: Condition = {
+      variableId: (c.variableId ?? c.variable_id ?? "") as string,
+      operator: c.operator as Condition["operator"],
+      value: c.value as Condition["value"],
+    };
+    // Variable-vs-variable comparison. Dropping it left the literal in place, so
+    // the assistant saw "updated", read back the same rule and wrote it again.
+    const ref = c.valueRef ?? c.value_ref;
+    if (typeof ref === "string" && ref.trim()) {
+      condition.valueRef = ref.trim();
+      // The schema still wants a literal; the evaluator ignores it once valueRef is set.
+      if (condition.value === undefined) condition.value = "";
+    }
+    return condition;
+  });
 }
 
 function mapEventPattern(when: Record<string, unknown>): EventPattern {
@@ -3074,6 +3079,8 @@ function mapTrigger(t: Record<string, unknown>): Record<string, unknown> {
   if (t.keywords !== undefined) mapped.keywords = t.keywords;
   if (t.matchWholeWords !== undefined || t.match_whole_words !== undefined) mapped.matchWholeWords = t.matchWholeWords ?? t.match_whole_words;
   if (t.actionId !== undefined || t.action_id !== undefined) mapped.actionId = t.actionId ?? t.action_id;
+  if (t.secondaryKeywords !== undefined || t.secondary_keywords !== undefined) mapped.secondaryKeywords = t.secondaryKeywords ?? t.secondary_keywords;
+  if (t.secondaryKeywordLogic !== undefined) mapped.secondaryKeywordLogic = t.secondaryKeywordLogic;
   return mapped;
 }
 
@@ -3082,6 +3089,10 @@ function mapRuleAction(a: Record<string, unknown>): Record<string, unknown> {
   if (a.variableId !== undefined || a.variable_id !== undefined) mapped.variableId = a.variableId ?? a.variable_id;
   if (a.operation !== undefined) mapped.operation = a.operation;
   if (a.value !== undefined) mapped.value = a.value;
+  if (typeof (a.valueRef ?? a.value_ref) === "string") {
+    mapped.valueRef = a.valueRef ?? a.value_ref;
+    if (mapped.value === undefined) mapped.value = "";
+  }
   if (a.directiveId !== undefined || a.directive_id !== undefined) mapped.directiveId = a.directiveId ?? a.directive_id;
   if (a.content !== undefined) mapped.content = a.content;
   if (a.position !== undefined) mapped.position = a.position;
@@ -3094,6 +3105,9 @@ function mapRuleAction(a: Record<string, unknown>): Record<string, unknown> {
   if (a.enabled !== undefined) mapped.enabled = a.enabled;
   if (a.trackId !== undefined || a.track_id !== undefined) mapped.trackId = a.trackId ?? a.track_id;
   if (a.action !== undefined) mapped.action = a.action;
+  if (a.style !== undefined) mapped.style = a.style;
+  if (a.volume !== undefined) mapped.volume = a.volume;
+  if (a.fadeDuration !== undefined || a.fade_duration !== undefined) mapped.fadeDuration = a.fadeDuration ?? a.fade_duration;
   return mapped;
 }
 

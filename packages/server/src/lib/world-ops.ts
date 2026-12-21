@@ -34,6 +34,7 @@ import {
   executeApplyChanges,
   executeGrepWorld,
   executeReadEntities,
+  executeReadMap,
   executeValidateWorld,
   toolCallsToSchemaChanges,
 } from "./studio-tools/tool-executor.js";
@@ -155,7 +156,7 @@ function skillPages(content: string): string[] {
   });
 }
 
-const PICKED_READS = ["read_entities", "grep_world", "load_skill", "list_assets", "list_voices", "list_loras", "read_ui_doc", "validate_world", "analyze_token_cost", "simulate_behaviors", "check_rules"];
+const PICKED_READS = ["read_entities", "grep_world", "load_skill", "list_assets", "list_voices", "list_loras", "read_ui_doc", "read_map", "validate_world", "analyze_token_cost", "simulate_behaviors", "check_rules"];
 const PICKED_WRITES = [
   "write_entry", "write_variable", "write_behavior", "write_worldbook", "write_custom_ui", "edit_custom_ui",
   "edit_ui_doc", "set_ui_knobs", "write_ui_knob_groups", "write_audio", "write_scene_image", "update_settings",
@@ -754,6 +755,7 @@ async function runWorldOpUnguarded(args: { userId: string; worldId: string; name
       const r = executeGrepWorld(world, { query: input.query as string, scope: input.scope as never, id: input.id as string | undefined, context_lines: input.context_lines as number | undefined });
       return r.error ? { ok: false, error: r.error } : { ok: true, result: r };
     }
+    case "read_map": return { ok: true, result: executeReadMap(world, { focus: input.focus }) };
     case "read_ui_doc": return { ok: true, result: executeReadUiDoc(world, { page: input.page as never, parts: input.parts as never }) };
     case "validate_world": return { ok: true, result: executeValidateWorld(world) };
     case "analyze_token_cost": return { ok: true, result: executeAnalyzeTokenCost(world) };

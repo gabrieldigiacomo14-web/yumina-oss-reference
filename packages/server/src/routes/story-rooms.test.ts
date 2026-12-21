@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { afterEach, before, beforeEach, test } from "node:test";
 import { mock } from "node:test";
 import { Hono } from "hono";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { creditTransactions, creditWallets, follows, notifications, playSessions, usageLogs, storyRoomActions, storyRoomMembers, storyRooms, user, userBlocks, worlds } from "../db/schema.js";
+import { creditTransactions, creditWallets, follows, messages, notifications, playSessions, usageLogs, storyRoomActions, storyRoomMembers, storyRooms, user, userBlocks, worlds } from "../db/schema.js";
 import { auth } from "../lib/auth.js";
 import { OPEN_ROLES_GUIDE, ROSTER_GUIDE, markRoomTurnSent, resolveRoomTurn, roomWithholdsUnrestrict, touchOnline } from "../lib/story-rooms.js";
 import { isRoundRunning, registerStoryRoomRunner, stopStoryRoomRunner } from "../lib/story-room-runner.js";
@@ -165,12 +165,30 @@ test("a story room round: open, join, act, claim a turn, send it once", async ()
   const joinedData = (await json(joined)).data;
   assert.deepEqual(joinedData.me, { role: "player" });
   assert.equal(joinedData.members.find((m: any) => m.userId === ids.ann).roleId, null);
-  assert.equal((await call(`/api/sessions/${sessions.safe}/messages`, ids.ann)).status, 200, "members read the history");
+  // The host's note to the AI, and what a reply cost and left in their wallet, are on the rows a member reads too.
+  await db.insert(messages).values([
+    { id: `${p}-note-u`, sessionId: sessions.safe, role: "user", content: "I open the door", playerNote: "make it darker", createdAt: new Date("2026-01-01T00:00:00Z") },
+    { id: `${p}-note-a`, sessionId: sessions.safe, role: "assistant", content: "It creaks.", createdAt: new Date("2026-01-01T00:00:01Z"),
+      swipes: [{ content: "It creaks.", createdAt: "now", model: "m", creditCost: 12, creditBalanceAfter: 4321 }] },
+  ]);
+  const noted = (rows: any[]) => ({ user: rows.find((m) => m.id === `${p}-note-u`), reply: rows.find((m) => m.id === `${p}-note-a`) });
+  const memberPage = await call(`/api/sessions/${sessions.safe}/messages`, ids.ann);
+  assert.equal(memberPage.status, 200, "members read the history");
   const sessionView = await call(`/api/sessions/${sessions.safe}`, ids.ann);
   assert.equal(sessionView.status, 200);
   const sessionData = (await json(sessionView)).data;
   assert.equal(sessionData.roomMember, true);
   assert.equal(sessionData.userId, ids.host);
+  for (const [where, rows] of [["the older-messages page", (await json(memberPage)).data], ["the save", sessionData.messages]] as const) {
+    const seen = noted(rows);
+    assert.equal(seen.user.content, "I open the door", `${where}: the story is shared`);
+    assert.equal(seen.user.playerNote, null, `${where}: the host's note to the AI stays with the host`);
+    assert.deepEqual(seen.reply.swipes, [{ content: "It creaks.", createdAt: "now", model: "m" }], `${where}: no cost, no wallet balance`);
+  }
+  const own = noted((await json(await call(`/api/sessions/${sessions.safe}/messages`, ids.host))).data);
+  assert.equal(own.user.playerNote, "make it darker", "the host still reads their own note");
+  assert.deepEqual(own.reply.swipes, [{ content: "It creaks.", createdAt: "now", model: "m", creditCost: 12, creditBalanceAfter: 4321 }]);
+  await db.delete(messages).where(inArray(messages.id, [`${p}-note-u`, `${p}-note-a`]));
   assert.equal((await call(`/api/sessions/${sessions.safe}`, ids.dan)).status, 404);
   assert.equal((await call(`/api/sessions/${sessions.safe}`, ids.ann, "DELETE")).status, 404, "members never mutate the session");
 

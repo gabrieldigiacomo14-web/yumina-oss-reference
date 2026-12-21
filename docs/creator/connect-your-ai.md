@@ -116,7 +116,7 @@ Check the card for anything wired wrong and fix it.
 | Job | Tools |
 |---|---|
 | Find & manage drafts | `list_my_cards`, `create_card`, `delete_draft_card`, `translate_card` |
-| Read a card | `get_world`, `read_entities`, `grep_world`, `list_assets`, `view_asset`, `list_voices`, `list_loras`, `read_ui_doc`, `load_skill` |
+| Read a card | `get_world`, `read_entities`, `grep_world`, `read_map`, `list_assets`, `view_asset`, `list_voices`, `list_loras`, `read_ui_doc`, `load_skill` |
 | Check it, for free | `validate_world`, `analyze_token_cost`, `simulate_behaviors`, `check_rules` |
 | Write the story | `write_entry`, `write_variable`, `write_behavior`, `write_worldbook`, `write_audio`, `write_scene_image`, `write_lore_binding`, `write_note`, `sketch_concept`, `update_settings`, `set_card_name`, `delete_entities` |
 | Build the interface | `write_custom_ui`, `edit_custom_ui`, `edit_ui_doc`, `set_ui_knobs`, `write_ui_knob_groups` |

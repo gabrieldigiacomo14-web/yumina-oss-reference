@@ -52,6 +52,7 @@ Over HTTP it is `GET /api/ai/v1/capabilities`, with no token:
 | `memory`, `cards` | A character's memory; cards by id | yes | yes |
 | `worlds`, `worldStream` | A whole card, and streaming it | yes | yes |
 | `worldCallAi`, `worldQuiet` | An AI called by name; an AI that speaks up in a silence | yes | yes |
+| `worldMemory` | A memory the game writes to, read by the card's AIs | yes | yes |
 | `ownKey` | A key the player pasted into the game | yes | yes |
 | `playerAccount` | Sign in with Yumina; the player's balance pays | yes | no |
 | `chatCompletions`, `models` | Raw model calls in the OpenAI shape; the model list | yes | no |

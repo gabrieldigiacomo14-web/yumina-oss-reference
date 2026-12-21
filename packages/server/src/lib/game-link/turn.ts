@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { assetUrlsFor, clubStandingOf } from "../member-parts-gate.js";
+import { parseClubLocked, withheldCount, withheldFor, withoutClubLocked } from "../member-parts.js";
 import {
   GAME_CARD_MAX_BYTES, GameTurnError, applyVariables, buildTurnPrompt, defaultManifest, droppedTurns,
   finishTurn, gameCard, historyMessages, migrateWorldDefinition, recapApplies, recapEntry, refusedNote, replyLanguageEntry, resultsNote,
@@ -169,6 +171,7 @@ export async function hubWorld(cardId: string, gameId: string, caller?: TurnCall
   const [row] = await readPublic().select({
     id: worlds.id, creatorId: worlds.creatorId, schema: worlds.schema, isPublished: worlds.isPublished, visibility: worlds.visibility,
     ageRating: worlds.ageRating, isNsfw: worlds.isNsfw, updatedAt: worlds.updatedAt, allowCustomApi: worlds.allowCustomApi, status: worlds.status,
+    clubLocked: worlds.clubLocked,
   }).from(worlds).where(or(eq(worlds.id, cardId), eq(worlds.publicId, cardId))).limit(1);
   // Published as Discover means it: through review (status), not only flagged.
   if (!row || !row.isPublished || row.status !== "published" || row.visibility !== "public") throw new GatewayError(404, "card_not_found", "No published card with this id.");
@@ -187,8 +190,18 @@ export async function hubWorld(cardId: string, gameId: string, caller?: TurnCall
   if (caller && !caller.reviewed && !caller.team.includes(row.creatorId)) {
     throw new GatewayError(403, "app_not_reviewed", "Other authors' cards play in this game once Yumina has reviewed it. Until then, use your own cards.");
   }
+  // Entries kept for the creator's club play only for those at their rank (lib/member-parts.ts); the key names
+  // which of them this player gets, so nothing cached for one player serves another.
+  const standing = await clubStandingOf(row, userId ?? null);
+  const clubLocked = parseClubLocked(row.clubLocked);
+  const withheld = withheldFor(schema, clubLocked, standing);
+  // what this player misses, by kind and id: two players who miss the same parts share a cache entry
+  const missing = withheldCount(withheld)
+    ? [...withheld.books.keys(), ...withheld.entries.keys(), ...withheld.blanked.keys(), ...withheld.variables.keys(), ...withheld.behaviors.keys(), ...withheld.voices.keys(), ...withheld.assets.keys(), ...withheld.loras.keys()].sort().join(",")
+    : "";
   return {
-    world: migrateWorldDefinition({ ...(schema as unknown as WorldDefinition), id: row.id }), key: `hub:${row.id}:${row.updatedAt?.getTime() ?? 0}`,
+    world: withoutClubLocked(migrateWorldDefinition({ ...(schema as unknown as WorldDefinition), id: row.id }), clubLocked, standing, missing ? await assetUrlsFor(clubLocked) : {}),
+    key: `hub:${row.id}:${row.updatedAt?.getTime() ?? 0}${missing ? `:club-${createHash("sha256").update(missing).digest("hex").slice(0, 12)}` : ""}`,
     // An author who keeps the card on Yumina's models keeps its prompt off other providers (routes/messages.ts does the same).
     ownKeyAllowed: row.allowCustomApi !== false || row.creatorId === userId,
   };

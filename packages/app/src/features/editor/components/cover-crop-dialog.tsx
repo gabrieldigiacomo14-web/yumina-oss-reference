@@ -31,6 +31,8 @@ interface CoverCropDialogProps {
   initialCoverCrop?: CoverCropSettings | null;
   initialLandscapeCrop?: CoverCropSettings | null;
   fallbackLandscapeCrop?: CoverCropSettings | null;
+  /** The wide view the dialog opens on: the one the thing the creator clicked shows. */
+  initialDevice?: GalleryDevice;
   onCancel: () => void;
   onSave: (value: {
     activeMode: CropMode;
@@ -99,13 +101,14 @@ export function CoverCropDialog({
   initialCoverCrop,
   initialLandscapeCrop,
   fallbackLandscapeCrop,
+  initialDevice = "desktop",
   onCancel,
   onSave,
 }: CoverCropDialogProps) {
   const { t } = useTranslation(["editor", "coverEditor"]);
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   const [mode, setMode] = useState<CropMode>(initialMode);
-  const [galleryDevice, setGalleryDevice] = useState<GalleryDevice>("desktop");
+  const [galleryDevice, setGalleryDevice] = useState<GalleryDevice>(initialDevice);
   // Keep absent and explicit crops distinct, and never clamp an untouched view.
   const [coverCrop, setCoverCrop] = useState<CoverCropSettings | undefined>(initialCoverCrop ?? undefined);
   const [landscapeCoverCrop, setLandscapeCoverCrop] = useState<CoverCropSettings | undefined>(initialLandscapeCrop ?? undefined);

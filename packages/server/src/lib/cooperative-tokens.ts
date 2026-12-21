@@ -4,14 +4,21 @@ import { estimateTokens } from "@yumina/engine";
 /** Let sockets/timers run between CPU batches; promises alone only yield to
  * microtasks and still starve HTTP. Individual tokenizer pieces are bounded
  * by the engine; this bounds uninterrupted work over many messages. */
-export async function forEachCooperatively<T>(items: readonly T[], visit: (item: T) => void): Promise<void> {
+export function cooperativePause(): () => Promise<void> {
   let deadline = performance.now() + 8;
+  return async () => {
+    if (performance.now() < deadline) return;
+    await setImmediate();
+    deadline = performance.now() + 8;
+  };
+}
+
+/** The same, over a list. */
+export async function forEachCooperatively<T>(items: readonly T[], visit: (item: T) => void): Promise<void> {
+  const pause = cooperativePause();
   for (const item of items) {
     visit(item);
-    if (performance.now() >= deadline) {
-      await setImmediate();
-      deadline = performance.now() + 8;
-    }
+    await pause();
   }
 }
 

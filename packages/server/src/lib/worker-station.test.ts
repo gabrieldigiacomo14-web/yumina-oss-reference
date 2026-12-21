@@ -154,6 +154,19 @@ test("an after worker can follow the card's own AI", () => {
   assert.equal(run("wb-d1").length, 0);
 });
 
+test("an after worker set to any AI wakes whoever answered, the card's own or a situation's", () => {
+  const w = world([
+    dungeon,
+    chronicler({ id: "wb-echo", station: { kind: "worker", task: "接着写", trigger: { on: "after", from: "*" } } }),
+  ]);
+  const run = (answeredBy: string | null) =>
+    dueWorkers({ worldDef: w, prevState: state(), nextState: state(), closedRecords: [], answeredBy });
+  assert.deepEqual(run("core")[0]?.cause, { on: "after", bookId: "core" });
+  assert.deepEqual(run("wb-d1")[0]?.cause, { on: "after", bookId: "wb-d1" });
+  // Nobody answered (a button, a quiet tick): nothing to follow.
+  assert.equal(run(null).length, 0);
+});
+
 test("several workers can be due from one transition", () => {
   const w = world([
     dungeon,

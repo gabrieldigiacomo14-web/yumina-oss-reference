@@ -6,7 +6,7 @@ import { useYumina } from "../../sandbox-context";
 import { pickLang } from "../../chat/i18n";
 import { ModelPickerModal, ModelTrigger } from "../../chat/model-picker-modal";
 import { SandboxPlatformOverlay } from "../../platform-overlay-portal";
-import { MemoryOverviewBar, RecapSection, useMemoryOverview } from "../../chat/core-memory";
+import { LastPromptLine, MemoryOverviewBar, RecapSection, useMemoryOverview } from "../../chat/core-memory";
 
 const DEFAULT_CONTEXT_MODEL = "google/gemini-3.1-flash-lite";
 // The zero-cost play model (see @yumina/shared YUMINA_MODELS "Yumina Free").
@@ -1142,6 +1142,7 @@ export function SessionMemoryModal({ open, onClose }: SessionMemoryModalProps) {
             <div className="shrink-0 space-y-3 border-b border-play-ink/[0.06] px-4 py-3">
               <MemoryOverviewBar overview={coreOverview.overview} />
               <RecapSection overview={coreOverview.overview} onChanged={coreOverview.setOverview} onNavigate={onClose} />
+              <LastPromptLine overview={coreOverview.overview} />
             </div>
           )}
 

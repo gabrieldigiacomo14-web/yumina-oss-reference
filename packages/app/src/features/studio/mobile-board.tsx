@@ -23,6 +23,7 @@ import { useEditorStore } from "@/stores/editor";
 import { cn } from "@/lib/utils";
 import { BlueprintCanvasCore } from "./panels/blueprint-panel";
 import { BlueprintInspector, type InspectorTarget } from "./panels/blueprint/inspector";
+import { AiSummary } from "./panels/blueprint/ai-summary";
 import { resolveCanvasInspectorNode } from "./panels/blueprint/canvas-inspector-target";
 import { placeAis } from "./panels/blueprint/place-ais";
 import { LEARNING_PANEL_EVENT, LEARNING_PHONE_OPEN_EVENT } from "./learn/learning-catalog";
@@ -234,6 +235,7 @@ export function MobileBoard({ topInset = 0, bottomInset = 0, backRef, onPageChan
             onOpenMemory={(id) => open(blockId.context(id))}
             onOpenModule={(id) => open(`module:${id}`)}
             onOpenObject={open}
+            lead={page.startsWith("ai:") ? <AiSummary world={worldDraft} pageId={page} onOpenModule={(id) => open(`module:${id}`)} /> : undefined}
           />
         </div>
       )}

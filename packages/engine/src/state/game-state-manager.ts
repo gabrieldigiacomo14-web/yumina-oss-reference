@@ -37,9 +37,12 @@ export class GameStateManager {
   private worldId: string;
   private defaultVariables: Record<string, VariableValue>;
   private poisonSurvival: boolean;
+  /** Variables the definition holds back from this viewer (WorldDefinition.heldVariables). */
+  private held: Set<string>;
 
   constructor(world: WorldDefinition, existingState?: GameState) {
     this.poisonSurvival = world.systems?.includes(POISON_SYSTEM) === true;
+    this.held = new Set(Array.isArray(world.heldVariables) ? world.heldVariables : []);
     this.variables = new Map(world.variables.map((v) => [v.id, v]));
     this.nameToId = new Map(world.variables.map((v) => [v.name, v.id]));
     this.worldId = world.id;
@@ -869,7 +872,25 @@ export class GameStateManager {
   }
 
   private normalizeState(state?: Partial<GameState>): GameState {
-    const providedVariables = state?.variables ?? {};
+    let providedVariables = state?.variables ?? {};
+    // Held values (WorldDefinition.heldVariables): a held variable's value waits in metadata.heldValues; one the
+    // definition declares again comes back from there. A value neither declared nor held is let go, as any
+    // undeclared value is.
+    const metadata: Record<string, unknown> = { ...(state?.metadata ?? {}) };
+    const before = metadata.heldValues && typeof metadata.heldValues === "object" && !Array.isArray(metadata.heldValues)
+      ? metadata.heldValues as Record<string, VariableValue> : null;
+    if (before || this.held.size > 0) {
+      const heldValues: Record<string, VariableValue> = {};
+      const back: Record<string, VariableValue> = {};
+      for (const [id, value] of Object.entries(before ?? {})) {
+        if (this.held.has(id)) heldValues[id] = value;
+        else if (this.variables.has(id) && !(id in providedVariables)) back[id] = value;
+      }
+      for (const [id, value] of Object.entries(providedVariables)) if (this.held.has(id)) heldValues[id] = value;
+      if (Object.keys(back).length > 0) providedVariables = { ...providedVariables, ...back };
+      if (Object.keys(heldValues).length > 0) metadata.heldValues = heldValues;
+      else delete metadata.heldValues;
+    }
     const knownVariables = Object.fromEntries(
       Object.entries(providedVariables).filter(([variableId]) =>
         // Keep declared variables, plus the `__lore_{slotId}` flags that the
@@ -893,7 +914,7 @@ export class GameStateManager {
         typeof state?.turnCount === "number" && Number.isFinite(state.turnCount)
           ? state.turnCount
           : 0,
-      metadata: { ...(state?.metadata ?? {}) },
+      metadata,
       ruleState: this.cloneRuleState(state?.ruleState),
     };
 

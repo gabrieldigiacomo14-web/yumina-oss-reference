@@ -9,6 +9,7 @@ import { db } from "../db/index.js";
 import { playSessions, worlds } from "../db/schema.js";
 import { normalizeGameState } from "../lib/game-state.js";
 import { resolveSessionWorldSchema } from "../lib/pending-edit.js";
+import { clubFilterDef } from "../lib/member-parts-gate.js";
 import { draftAccessEnded, viewerCanEditSql, workingCopyViewerId } from "../lib/working-copy.js";
 import { loadUserPrompts } from "../lib/user-prompts.js";
 import type { AppEnv } from "../lib/types.js";
@@ -33,7 +34,7 @@ export const actorContextRoutes = new Hono<AppEnv>().post("/sessions/:sessionId/
   if (!parsed.success) return c.json({ error: "Invalid actor context request. Supply voice or director, an optional model, and at most 24 public messages (4000 characters each; 12000 total).", code: "INVALID_ACTOR_CONTEXT_REQUEST" }, 400);
   const currentUser = c.get("user");
   const sessionId = c.req.param("sessionId");
-  const [row] = await db.select({ state: playSessions.state, viewerCanEdit: viewerCanEditSql(currentUser.id), viewerIsTester: activeWorldTesterSql(currentUser.id), world: { id: worlds.id, creatorId: worlds.creatorId, status: worlds.status, schema: worlds.schema, allowCustomApi: worlds.allowCustomApi, sealedContent: worlds.sealedContent } })
+  const [row] = await db.select({ state: playSessions.state, viewerCanEdit: viewerCanEditSql(currentUser.id), viewerIsTester: activeWorldTesterSql(currentUser.id), world: { id: worlds.id, creatorId: worlds.creatorId, status: worlds.status, schema: worlds.schema, allowCustomApi: worlds.allowCustomApi, sealedContent: worlds.sealedContent, clubLocked: worlds.clubLocked } })
     .from(playSessions).innerJoin(worlds, eq(playSessions.worldId, worlds.id))
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id))).limit(1);
   if (!row) return c.json({ error: "Session not found", code: "SESSION_NOT_FOUND" }, 404);
@@ -47,7 +48,8 @@ export const actorContextRoutes = new Hono<AppEnv>().post("/sessions/:sessionId/
   if (world.sealedContent || (world.allowCustomApi === false && !isTeam)) return c.json({ error: "This world's instructions cannot be exposed to custom actors.", code: "ACTOR_CONTEXT_PROTECTED" }, 403);
   // No schema cache: creator/editor playtests see the current pending working copy;
   // other players see the current approved schema, exactly as session play does.
-  const definition = migrateWorldDefinition(await resolveSessionWorldSchema(world, workingCopyViewerId(world, currentUser.id, isTeam)) as WorldDefinition);
+  // Entries kept for the creator's club never reach someone below their rank (lib/member-parts.ts).
+  const definition = await clubFilterDef(migrateWorldDefinition(await resolveSessionWorldSchema(world, workingCopyViewerId(world, currentUser.id, isTeam)) as WorldDefinition), world, currentUser.id, { team: isTeam, sessionId });
   const state = normalizeGameState(definition, row.state);
   const model = parsed.data.model ?? DEFAULT_MODEL;
   const userPrompts = await loadUserPrompts(currentUser.id, { modelId: model, worldId: world.id });

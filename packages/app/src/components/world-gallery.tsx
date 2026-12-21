@@ -1,8 +1,8 @@
 import "./world-gallery.css";
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Images, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Images, Play, X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { cardImageUrl } from "@/lib/asset-url";
+import { cardImageUrl, isGalleryVideoUrl } from "@/lib/asset-url";
 import { GallerySwap } from "./gallery-swap";
 
 /**
@@ -10,6 +10,10 @@ import { GallerySwap } from "./gallery-swap";
  * (flip in place, click to open) and the full-screen viewer. Shared by the
  * Discover preview and the Library detail so both show the same pictures the
  * same way.
+ *
+ * `images` may also hold a video address (`isGalleryVideoUrl`): a card's
+ * trailer, listed before its pictures. A tile shows its first frame under a
+ * play mark; the viewer plays it with the browser's controls and its sound.
  */
 
 export interface WorldGalleryLabels {
@@ -17,14 +21,50 @@ export interface WorldGalleryLabels {
   open: string;
   /** Alt text for picture `index` (1-based) of `total`. */
   imageAlt: (index: number, total: number) => string;
+  /** The same for a video entry; the picture wording is used when absent. */
+  videoAlt?: (index: number, total: number) => string;
   previous: string;
   next: string;
   close: string;
 }
 
-/** A screenshot thumbnail: the resized copy first, the original if that fails. */
-function GalleryThumb({ src, width, className }: { src: string; width: number; className?: string }) {
+const itemAlt = (labels: WorldGalleryLabels, src: string, index: number, total: number) =>
+  (isGalleryVideoUrl(src) ? labels.videoAlt : undefined)?.(index, total) ?? labels.imageAlt(index, total);
+
+/** Safari paints nothing for a paused video at 0s; a media fragment makes it show a frame. */
+const firstFrame = (src: string) => (src.includes("#") ? src : `${src}#t=0.1`);
+
+/** A video's tile: its first frame, silent and still, under a play mark. The image resizer cannot read video. */
+function VideoThumb({ src, className }: { src: string; className?: string }) {
+  return (
+    <span className={`relative block bg-black/50 ${className ?? ""}`}>
+      <video src={firstFrame(src)} muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true"
+        className="pointer-events-none block h-full w-full object-cover" />
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
+        <span className="grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white">
+          <Play size={14} fill="currentColor" className="translate-x-px" />
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** The viewer's video: the browser's own controls, started by the viewer, never on its own. */
+function LightboxVideo({ src, label }: { src: string; label: string }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  // Flipping away or closing unmounts this frame; stop the sound with it.
+  useEffect(() => {
+    const video = ref.current;
+    return () => { video?.pause(); };
+  }, []);
+  return <video ref={ref} src={firstFrame(src)} controls playsInline preload="metadata" aria-label={label}
+    className="h-full w-full bg-black object-contain" />;
+}
+
+/** A gallery thumbnail: the resized copy first, the original if that fails. */
+export function GalleryThumb({ src, width, className }: { src: string; width: number; className?: string }) {
   const [attempt, setAttempt] = useState(0);
+  if (isGalleryVideoUrl(src)) return <VideoThumb src={src} className={className} />;
   if (attempt >= 2) return <span className={`block bg-black/50 ${className ?? ""}`} />;
   return <img alt="" src={(attempt === 0 ? cardImageUrl(src, width) : null) ?? src} loading="lazy" decoding="async"
     onError={() => setAttempt((n) => n + 1)} className={`block object-cover ${className ?? ""}`} />;
@@ -45,7 +85,11 @@ export function HeroGallery({ images, label, prevLabel, nextLabel, onOpen }: {
   // Warm the neighbours so a flip shows the picture, not an empty frame.
   useEffect(() => {
     if (count < 2) return;
-    for (const n of [i + 1, i - 1 + count]) { const img = new Image(); img.src = cardImageUrl(images[n % count]!, 360) ?? images[n % count]!; }
+    for (const n of [i + 1, i - 1 + count]) {
+      const src = images[n % count]!;
+      if (isGalleryVideoUrl(src)) continue;
+      const img = new Image(); img.src = cardImageUrl(src, 360) ?? src;
+    }
   }, [i, count, images]);
   const ring = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C9A25E]";
   const arrow = `absolute top-1/2 z-10 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white/85 opacity-60 backdrop-blur-sm transition-opacity hover:bg-black/70 hover:opacity-100 group-hover:opacity-90 focus-visible:opacity-100 ${ring}`;
@@ -95,6 +139,8 @@ export function GalleryLightbox({ images, index, direction, labels, returnFocusT
         onCloseAutoFocus={(event) => { event.preventDefault(); returnFocusTo?.current?.focus({ preventScroll: true }); }}
         onKeyDown={(event) => {
           if (index === null) return;
+          // Inside the video's own controls the arrows seek; anywhere else they flip.
+          if (event.target instanceof Element && event.target.closest("video")) return;
           if (event.key === "ArrowLeft") { event.preventDefault(); onFlip(-1); }
           if (event.key === "ArrowRight") { event.preventDefault(); onFlip(1); }
         }}
@@ -106,8 +152,10 @@ export function GalleryLightbox({ images, index, direction, labels, returnFocusT
         </div>
         {index !== null && (
           <GallerySwap index={index} direction={direction} className="min-h-0 w-full flex-1"
-            render={(n) => <img src={images[n]} alt={labels.imageAlt(n + 1, images.length)}
-              className="h-full w-full object-contain" />} />
+            render={(n) => isGalleryVideoUrl(images[n])
+              ? <LightboxVideo key={images[n]} src={images[n]!} label={itemAlt(labels, images[n]!, n + 1, images.length)} />
+              : <img src={images[n]} alt={labels.imageAlt(n + 1, images.length)}
+                className="h-full w-full object-contain" />} />
         )}
         <div className="flex shrink-0 justify-center gap-4 pb-1 text-white">
           <button type="button" disabled={index === 0} aria-label={labels.previous}
@@ -150,7 +198,7 @@ export function GalleryStrip({ images, labels, className }: { images: string[]; 
       <div className={`flex snap-x gap-3 overflow-x-auto scrollbar-hide ${className ?? ""}`}>
         {images.map((src, i) => (
           <button key={`${i}-${src}`} type="button" onClick={(e) => viewer.open(i, e.currentTarget)}
-            aria-label={labels.imageAlt(i + 1, images.length)}
+            aria-label={itemAlt(labels, src, i + 1, images.length)}
             className="shrink-0 snap-start overflow-hidden rounded-xl border border-white/10 transition-[border-color,transform] duration-150 hover:border-white/35 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C9A25E]">
             <GalleryThumb src={src} width={560} className="aspect-video w-[224px] md:w-[272px]" />
           </button>

@@ -33,7 +33,7 @@ export interface FrontendAiCall {
    *  variable, the shorthand `{ worldbookIds }`) — the call picks its module
    *  per call. */
   dynamicWorldbookIds: boolean;
-  /** For a dynamic id written as a template (\`still-${who}\`): the fixed
+  /** For a dynamic id written as a template (`still-${who}`): the fixed
    *  part before the first hole. A reader can match it against the card's
    *  worldbook ids to say which modules the call CAN pick. */
   worldbookIdPrefixes: string[];
@@ -81,6 +81,11 @@ export interface FrontendAiCall {
   tags?: string[];
   /** The fields its JSON answer must have. */
   returns?: string[];
+  /** The function of the card's own code this AI is asked from (`senatorTurn`): set by
+   *  `aiCallsByFunction`, where every call made in one function is one AI. */
+  fn?: string;
+  /** How many calls in the code that one AI stands for (its retries, its backups). */
+  sites?: number;
 }
 
 /** How far before a call its arguments are looked for when they are built
@@ -439,12 +444,22 @@ function scanSource(file: string, source: string, text: string, code: string, al
     }
     const at = positions(source, found.map((f) => f.index));
 
-    found.forEach(({ open, kind }, n) => {
-      const [a, b] = firstArgumentSpan(code, open);
+    found.forEach(({ index, open, kind }, n) => {
+      calls.push(buildCall(file, source, text, code, index, kind, at[n]!, firstArgumentSpan(code, open)));
+    });
+  }
+  return calls;
+}
+
+/** One call's record, read off its argument (`span`, in `code`'s indices). */
+function buildCall(file: string, source: string, text: string, code: string, index: number, kind: FrontendAiCallKind,
+  pos: { line: number; column: number }, span: Range): FrontendAiCall {
+  {
+      const [a, b] = span;
       const arg = text.slice(a, b);
       const argCode = code.slice(a, b);
       const call: FrontendAiCall = {
-        file, line: at[n]!.line, column: at[n]!.column, kind,
+        file, line: pos.line, column: pos.column, kind,
         worldbookIds: [], dynamicWorldbookIds: false, worldbookIdPrefixes: [],
         sessionContext: /^["']session["']/.test(afterKey(argCode, arg, "context") ?? ""),
         json: /\bresponseFormat\s*:/.test(argCode),
@@ -483,7 +498,7 @@ function scanSource(file: string, source: string, text: string, code: string, al
       }
       const modelRaw = afterKey(argCode, arg, "model");
       const model = /^["']([^"']+)["']/.exec(modelRaw ?? "");
-      const lead = Math.max(0, found[n]!.index - LEAD);
+      const lead = Math.max(0, index - LEAD);
       if (model) call.model = model[1]!;
       else if (modelRaw !== null || /[{,]\s*model\s*(?=[,}])/.test(argCode)) {
         call.dynamicModel = true;
@@ -494,7 +509,7 @@ function scanSource(file: string, source: string, text: string, code: string, al
         if (last) call.modelVariable = last;
       }
       if (READS_ENTRIES.test(code.slice(lead, b))) call.picksEntries = true;
-      if (CALLS_AI.test(code.slice(lead, found[n]!.index))) call.fallbackOfCallAi = true;
+      if (CALLS_AI.test(code.slice(lead, index))) call.fallbackOfCallAi = true;
       for (const key of ["temperature", "maxTokens"] as const) {
         const raw = afterKey(argCode, arg, key);
         if (raw === null) {
@@ -505,16 +520,14 @@ function scanSource(file: string, source: string, text: string, code: string, al
         if (num) call[key] = Number(num[1]);
         else call.dynamicSampling = true;
       }
-      const label = labelOf(source, found[n]!.index);
+      const label = labelOf(source, index);
       if (label) call.label = label;
-      Object.assign(call, describeCallAt(source, found[n]!.index));
+      Object.assign(call, describeCallAt(source, index));
       // Fields it must answer with: a JSON answer, though the format is set in
       // the builder rather than in the call's own argument.
       if (call.returns?.length) call.json = true;
-      calls.push(call);
-    });
+      return call;
   }
-  return calls;
 }
 
 /** A message the code shows when this AI fails ("The referee timed out.",
@@ -534,9 +547,10 @@ function labelOf(source: string, at: number): string | undefined {
 }
 
 /** An instruction telling a model who it is or what to do. */
-const INSTRUCTION = /["'`}]\s*((?:You |Your job|Write |Reply |Return |你是|你要|请你)[^"'`$]{30,}?[.。!?！？])/;
+// A full stop after one capital ("U.S.", "J. Smith") does not end the sentence.
+const INSTRUCTION = /["'`}]\s*((?:You |Your job|Write |Reply |Return |Translate |Summari[sz]e |你是|你要|请你)(?:[^"'`$.。!?！？]|(?<=(?:^|[^A-Za-z])[A-Z])\.|\.(?=[A-Za-z\d])|(?<=[A-Za-z])'(?=[a-z])){30,}?(?<!(?:^|[^A-Za-z])[A-Z])[.。!?！？](?![A-Za-z\d]))/;
 /** The whole instruction text, up to the end of its literal. */
-const INSTRUCTION_TEXT = /["'`}]\s*((?:You |Your job|Write |Reply |Return |你是|你要|请你)[^"'`]{30,})/;
+const INSTRUCTION_TEXT = /["'`}]\s*((?:You |Your job|Write |Reply |Return |Translate |Summari[sz]e |你是|你要|请你)[^"'`]{30,})/;
 /** A function that builds what is sent to a model, not just text for it. */
 const BUILDS_MESSAGES = /\bmessages\s*:|role\s*:\s*["']system["']|\binstructions\s*:/;
 const CALLED = /(?<![\w$.])([A-Za-z_$][\w$]{0,40})\s*\(/g;
@@ -730,6 +744,517 @@ export function liveVoiceCalls(files: Record<string, string>): LiveVoiceCall[] {
       }
       out.push({ file, line, ...described });
     }
+  }
+  return out;
+}
+
+
+// ── one AI per function ──
+
+/** A hand-written file: a bundle's lines run to thousands of characters, and
+ *  its function names are a minifier's, so it is read call by call. */
+const HAND_WRITTEN_LINE = 300;
+/** A closure shorter than this (a retry, a racer, `onDelta`) is part of the
+ *  function around it, not an AI of its own. */
+const SMALL_FUNCTION = 700;
+/** Names a function gets for being a try, not for what it does. */
+const MINIFIED_NAME = /^[\w$]{1,2}$|^(?=[\w$]*[A-Z\d$])[\w$]{3}$/;
+const GENERIC_NAME = /^(?:once|go|run|ask|attempt|try\w*|retry|again|call|fire|send|request|doIt|exec|work|step|inner|write|fn|cb|handler|callback|f|g|h)$/i;
+const NOT_A_NAME = /^(?:if|for|while|switch|catch|function|return|typeof|await|new|do|else|try|with|super|constructor|render|get|set|static|async)$/;
+const HEADERS = [
+  // function name(…) {
+  /(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/g,
+  // const name = function (…) {   /   const name = async (…) => {   /   const name = x => {
+  /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]{0,80})?=\s*(?:async\s+)?(?:function\b[^(]*\(|\(|[A-Za-z_$][\w$]*\s*=>)/g,
+  // a method: name(…) {
+  /(?:^|[\s,{;])(?:async\s+)?([A-Za-z_$][\w$]*)\s*\(([^()]*)\)\s*(?::[^{;=\n]{0,80})?\{/g,
+];
+
+interface CodeFunction {
+  name: string; start: number; open: number; end: number; params: string[];
+  /** Written as an object's method (`post(path, body) {`): called as `x.post(…)`. */
+  method?: boolean;
+}
+
+/** Each `{`'s matching `}` in literal-free code, in one pass. */
+function braces(code: string): Map<number, number> {
+  const out = new Map<number, number>();
+  const stack: number[] = [];
+  for (let i = 0; i < code.length; i++) {
+    const ch = code.charCodeAt(i);
+    if (ch === 123) stack.push(i);
+    else if (ch === 125 && stack.length) out.set(stack.pop()!, i);
+  }
+  return out;
+}
+
+/** The parameter names in `(…)` from `open`: `(api, opts = {}, { a, b })` gives api, opts, a, b. */
+function paramsAt(code: string, open: number): { names: string[]; close: number } {
+  let depth = 0;
+  let i = open;
+  for (; i < code.length && i < open + 600; i++) {
+    const ch = code[i];
+    if (ch === "(") depth++;
+    else if (ch === ")" && --depth === 0) break;
+  }
+  const inner = code.slice(open + 1, i);
+  const names = [...inner.matchAll(/(?:^|[,{(\s])\.{0,3}([A-Za-z_$][\w$]*)\s*(?=[,=:})]|$)/g)].map((m) => m[1]!).filter((n) => !NOT_A_NAME.test(n));
+  return { names: [...new Set(names)], close: i };
+}
+
+/** The named functions of a file with a body in braces, from literal-free code. */
+function functionsOf(code: string): CodeFunction[] {
+  const match = braces(code);
+  const out: CodeFunction[] = [];
+  const seen = new Set<number>();
+  HEADERS.forEach((re, kind) => {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(code)) !== null) {
+      const name = m[1]!;
+      if (NOT_A_NAME.test(name)) continue;
+      const nameAt = m.index + m[0].indexOf(name);
+      if (afterDot(code, nameAt)) continue;
+      const head = m[0];
+      const one = /([A-Za-z_$][\w$]*)\s*=>$/.exec(head);
+      let params: string[] = [];
+      let after = m.index + head.length;
+      if (one) params = [one[1]!];
+      else {
+        const paren = code.indexOf("(", nameAt + name.length);
+        if (paren < 0 || paren > m.index + head.length) continue;
+        const p = paramsAt(code, paren);
+        params = p.names;
+        after = p.close + 1;
+      }
+      const rest = /^\s*(?::[^{;=\n]{0,80})?(?:=>\s*)?\{/.exec(code.slice(after, after + 120));
+      if (!rest) continue;
+      const open = after + rest[0].length - 1;
+      const end = match.get(open);
+      if (end === undefined || seen.has(open)) continue;
+      seen.add(open);
+      out.push({ name, start: m.index, open, end, params, ...(kind === 2 ? { method: true } : {}) });
+    }
+  });
+  return out.sort((x, y) => x.start - y.start);
+}
+
+/** The innermost function in `fns` around `at` that passes `ok`. */
+function around(fns: CodeFunction[], at: number, ok: (f: CodeFunction) => boolean = () => true): CodeFunction | undefined {
+  let best: CodeFunction | undefined;
+  for (const f of fns) if (f.open < at && at < f.end && ok(f) && (!best || f.open > best.open)) best = f;
+  return best;
+}
+
+/** The arguments of the call whose `(` is at `open`: each one's span. */
+function argumentSpans(code: string, open: number, limit = 6000): Range[] {
+  const out: Range[] = [];
+  let depth = 0;
+  let from = open + 1;
+  const end = Math.min(code.length, open + limit);
+  for (let i = open; i < end; i++) {
+    const ch = code[i]!;
+    if (ch === "(" || ch === "{" || ch === "[") depth++;
+    else if (ch === ")" || ch === "}" || ch === "]") {
+      depth--;
+      if (depth === 0) { if (code.slice(from, i).trim()) out.push([from, i]); return out; }
+    } else if (ch === "," && depth === 1) { out.push([from, i]); from = i + 1; }
+  }
+  return out;
+}
+
+/** Names a function builds from its parameters (`var first = Object.assign({…}, opts)`). */
+function derived(code: string, f: CodeFunction): Set<string> {
+  const names = new Set(f.params);
+  const body = code.slice(f.open, Math.min(f.end, f.open + 12000));
+  const decl = /(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]{1,300})/g;
+  let m: RegExpExecArray | null;
+  for (let pass = 0; pass < 2; pass++) {
+    decl.lastIndex = 0;
+    while ((m = decl.exec(body)) !== null) if ([...names].some((n) => new RegExp(String.raw`(?<![\w$.])${escapeId(n)}(?![\w$])`).test(m![2]!))) names.add(m[1]!);
+  }
+  return names;
+}
+
+/** `text` names one of `names` itself: `opts`, `...opts`, not `x.opts`. */
+const usesAny = (text: string, names: Set<string>) => [...names].some((n) => {
+  for (const m of text.matchAll(new RegExp(String.raw`(?<![\w$])${escapeId(n)}(?![\w$])`, "g"))) {
+    const before = text.slice(Math.max(0, m.index - 3), m.index);
+    if (!/[^.]\.\s*$|^\.$/.test(before) || before.endsWith("...")) return true;
+  }
+  return false;
+});
+/** Writes the messages itself: what it sends is decided here, so it is an AI, not a pass-through. */
+const WRITES_PROMPT = /\brole\s*:\s*["'](?:system|user)["']|\bmessages\s*:\s*\[/;
+
+/** A short name from what an AI is asked, for a call with no name of its own: "You score one answer
+ *  at a satirical hearing." gives "Score one answer". */
+export function nameOfPurpose(purpose: string): string {
+  let text = purpose.replace(/^(?:You are |You |Your job is to |Your job: )/, "").replace(/[.。!?！？…\s]+$/, "");
+  const cut = /(?:[,:;，：；（(]| (?:at|in|for|on|about|after|where|when|that|into|from|with|as|so|and|who|which) )/g;
+  let m: RegExpExecArray | null;
+  while ((m = cut.exec(text)) !== null) if (m.index >= 12) { text = text.slice(0, m.index); break; }
+  // "Translate this line" is "Translate line"; "the voice of…" is "Voice of…": a title, not a sentence
+  text = text.replace(/^(\S+ )(?:this|the|a|an) /i, "$1").replace(/^(?:the|a|an) /i, "");
+  // a few words, cut between two of them
+  if (text.length > 36) text = text.slice(0, 37).replace(/\s+\S*$/, "");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** A function name a reader can read: none of its words a two-letter shorthand ("flVerify", "trTitle"). */
+export function readableFunctionName(fn: string): boolean {
+  const words = fn.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_$]+/g, " ").trim().toLowerCase().split(/\s+/);
+  return words.every(readableWord);
+}
+const readableWord = (w: string) => w.length > 2 || /^(?:ai|ui|tv|to|in|on|up|of|my|go|do|be|by|is|it|at|as|or|me|we|no|ok)$/.test(w);
+/** A word for a function's name: `rateRiderRaw` gives "Rate rider", `aiDecide` "AI decide". */
+export function nameOfFunction(fn: string): string {
+  const words = fn.replace(/(?:Raw|Fn|Impl|Inner)$/, "").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_$]+/g, " ").trim().toLowerCase().split(/\s+/);
+  // a two-letter shorthand ("fl" in flVerify) is left out when something is left
+  const kept = words.filter(readableWord);
+  const text = (kept.length ? kept : words).map((w) => (w === "ai" ? "AI" : w)).join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * The card's code AIs, one per function that asks the model.
+ *
+ * Cards rarely call `api.ai.complete` where the work is decided: they write a
+ * `complete(api, opts)` or `hedged(…)` of their own (a second model when the
+ * first fails, a racer after three seconds) and call that from `driverTurn`,
+ * `rateRider`, `weekEnding`. Read call by call, Ubar's Map was seven boxes
+ * named brain.tsx:60 to brain.tsx:162, every one a retry inside the same
+ * helper, and the driver himself nowhere. Here a function that only passes on
+ * what it is handed is seen through to where it is called, and the calls made
+ * in one function (its retries and backups) are one AI, named after it and
+ * described by the instructions it writes.
+ *
+ * Bundles (lines thousands of characters long, a minifier's names) are read
+ * call by call as before.
+ */
+export function aiCallsByFunction(files: Record<string, string>): FrontendAiCall[] {
+  const hit = grouped.get(files);
+  if (hit) return hit as FrontendAiCall[];
+  const raw = extractAiCallsFromFiles(files);
+  const out: FrontendAiCall[] = [];
+  const texts = new Map<string, { source: string; text: string; code: string; fns: CodeFunction[] }>();
+  const read = (file: string) => {
+    let r = texts.get(file);
+    if (!r) {
+      const source = files[file]!;
+      const { comments, literals } = lexSpans(source);
+      const text = blank(source, comments);
+      const code = blank(source, [...comments, ...literals].sort((a, b) => a[0] - b[0]));
+      r = { source, text, code, fns: functionsOf(code) };
+      texts.set(file, r);
+    }
+    return r;
+  };
+  const handWritten = (file: string) => {
+    const source = files[file];
+    if (typeof source !== "string") return false;
+    const lines = source.split("\n").length;
+    return source.length / lines < HAND_WRITTEN_LINE;
+  };
+  const byFile = new Map<string, FrontendAiCall[]>();
+  for (const call of raw) byFile.set(call.file, [...(byFile.get(call.file) ?? []), call]);
+  // every file that asks the model, or might call a helper that does
+  const scanned = Object.keys(files).filter((f) => handWritten(f) && typeof files[f] === "string");
+  for (const [file, calls] of byFile) if (!handWritten(file)) out.push(...calls);
+
+  // 1. pass-through helpers: a function whose model call sends what it was handed, and writes no prompt
+  const helpers = new Map<string, { file: string; fn: CodeFunction }>();
+  /** A helper is called from its own file, or from one that imports it by name from there:
+   *  Ubar's index.tsx has a `once` of its own that has nothing to do with brain.tsx's. */
+  const reaches = (file: string, name: string) => {
+    const h = helpers.get(name);
+    if (!h) return false;
+    if (h.file === file) return true;
+    const base = h.file.replace(/\.[jt]sx?$/, "");
+    return new RegExp(String.raw`import\s*\{[^}]*(?<![\w$])${escapeId(name)}(?![\w$])[^}]*\}\s*from\s*["'][./]*${escapeId(base)}(?:\.[jt]sx?)?["']`).test(files[file]!);
+  };
+  for (let pass = 0; pass < 4; pass++) {
+    let grew = false;
+    for (const file of scanned) {
+      const { source, text, code, fns } = read(file);
+      const sites: Array<{ at: number; open: number }> = [];
+      for (const call of byFile.get(file) ?? []) {
+        const at = offsetOf(source, call.line, call.column);
+        const open = code.indexOf("(", at);
+        if (open >= 0) sites.push({ at, open });
+      }
+      for (const [name, h] of helpers) if (reaches(file, name)) for (const s of callSitesOf(code, name, h.fn.method)) sites.push(s);
+      for (const { at, open } of sites) {
+        const f = around(fns, at);
+        if (!f || helpers.has(f.name)) continue;
+        if (WRITES_PROMPT.test(text.slice(f.open, Math.min(f.end, f.open + 20000)))) continue;
+        const args = argumentSpans(code, open).map(([a, b]) => code.slice(a, b)).join(",");
+        // the closure a helper races its calls in (`go`, `own`) belongs to the helper around it
+        const outer = f.end - f.open < SMALL_FUNCTION ? around(fns, f.start, (g) => g.end - g.open >= SMALL_FUNCTION) : undefined;
+        const fn = outer && !WRITES_PROMPT.test(text.slice(outer.open, Math.min(outer.end, outer.open + 20000))) ? outer : f;
+        if (helpers.has(fn.name)) continue;
+        if (usesAny(args, derived(code, fn)) || usesAny(args, derived(code, f))) { helpers.set(fn.name, { file, fn }); grew = true; }
+      }
+    }
+    if (!grew) break;
+  }
+  const insideHelper = (file: string, at: number) => {
+    for (const { file: hf, fn } of helpers.values()) if (hf === file && fn.open < at && at < fn.end) return true;
+    return false;
+  };
+
+  // 2. where the work is asked: model calls outside the helpers, and every call of a helper
+  const groups = new Map<string, FrontendAiCall>();
+  /** Groups asked inside a `say` method: an SDK character's turn, when the file builds characters. */
+  const inSay = new Set<string>();
+  const addSite = (file: string, at: number, made: () => FrontendAiCall) => {
+    const { code, fns } = read(file);
+    if (insideHelper(file, at)) return;
+    // the function the work is asked in: past the closures a call races in (`go`, `onDelta`), and when
+    // nothing that size is around it, the small named one it is in (`gradeAnswer`)
+    // the innermost named function it is asked in; past the closures a call is raced or retried in (`go`, `once`)
+    let fn = around(fns, at, (g) => !helpers.has(g.name));
+    // `var once = async function (note) {…}` inside `errandOutcome`: the name that says what it is, is the one around it
+    // (a short one-word closure, `hedge` or `own`, is one of those too)
+    while (fn && (GENERIC_NAME.test(fn.name) || (fn.end - fn.open < SMALL_FUNCTION && /^[a-z]+$/.test(fn.name)))) {
+      const out = around(fns, fn.start, (g) => !helpers.has(g.name) && g.end - g.open < 40000);
+      if (!out) break;
+      fn = out;
+    }
+    const key = fn ? `${file}#${fn.name}#${fn.open}` : `${file}@${at}`;
+    if (around(fns, at, (g) => g.name === "say")) inSay.add(key);
+    const had = groups.get(key);
+    if (had) { had.sites = (had.sites ?? 1) + 1; return; }
+    const call = made();
+    // A minifier's name (`FI`) says nothing: the AI is named by what it is asked instead.
+    if (fn && !MINIFIED_NAME.test(fn.name)) call.fn = fn.name;
+    call.sites = 1;
+    describeFunction(files, read, file, fn, code, call);
+    groups.set(key, call);
+  };
+  for (const file of scanned) {
+    const { source, text, code } = read(file);
+    for (const call of byFile.get(file) ?? []) {
+      const at = offsetOf(source, call.line, call.column);
+      addSite(file, at, () => ({ ...call }));
+    }
+    for (const name of helpers.keys()) {
+      if (!reaches(file, name)) continue;
+      for (const { at, open } of callSitesOf(code, name, helpers.get(name)!.fn.method)) {
+        addSite(file, at, () => {
+          const spans = argumentSpans(code, open);
+          const span = spans.find(([a, b]) => /^\s*\{/.test(code.slice(a, b)) && /\bmessages\b/.test(code.slice(a, b)))
+            ?? spans.find(([a, b]) => /^\s*\{/.test(code.slice(a, b))) ?? spans[0] ?? [open + 1, open + 1];
+          return buildCall(file, source, text, code, at, "complete", positions(source, [at])[0]!, span);
+        });
+      }
+    }
+  }
+  // A character the game builds with the SDK (`yumina.character(id, Card.inline({ name, entries }))`)
+  // answers through `say`: the character is the AI, and the card's own `say` only carries it.
+  const characters = scanned.flatMap((file) => charactersIn(file, read(file)));
+  if (characters.length) for (const key of inSay) groups.delete(key);
+  // A sentence every AI of the card is sent (Ubar's "You play a rideshare driver…", its shared opening)
+  // says nothing about any one of them: each says the first of its own instead, or nothing.
+  const asked = [...groups.values()];
+  const count = new Map<string, number>();
+  for (const call of asked) for (const c of new Set([...(CANDIDATES.get(call) ?? []), ...(call.purpose ? [call.purpose] : [])])) count.set(c, (count.get(c) ?? 0) + 1);
+  // A role cut short by what is joined to it ("You play GreenCore chairman Chairman Qian …") says
+  // nothing of the work, and how to answer ("Reply with the English line only.") is said last.
+  const cut = (c: string) => /^(?:You play|You are|You voice|你是|你扮演)\b/.test(c) && /…$/.test(c);
+  const format = (c: string) => /^(?:Reply|Return|Output|Answer) /.test(c);
+  for (const call of asked) {
+    const own = (CANDIDATES.get(call) ?? [])
+      .filter((c) => (asked.length === 1 || (count.get(c) ?? 0) < 2) && !cut(c))
+      .sort((x, y) => Number(format(x)) - Number(format(y)));
+    if (own.length) call.purpose = own[0];
+    else if (asked.length > 1 || (call.purpose && cut(call.purpose))) delete call.purpose;
+  }
+  out.push(...asked, ...characters);
+  out.sort((x, y) => (x.file === y.file ? x.line - y.line || x.column - y.column : x.file < y.file ? -1 : 1));
+  grouped.set(files, out);
+  return out;
+}
+const grouped = new WeakMap<Record<string, string>, readonly FrontendAiCall[]>();
+
+/** Where `name(` is called in literal-free code: not its definition, not a method of something else. */
+function callSitesOf(code: string, name: string, method = false): Array<{ at: number; open: number }> {
+  const out: Array<{ at: number; open: number }> = [];
+  const re = new RegExp(String.raw`(?<![\w$])${escapeId(name)}\s*\(`, "g");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(code)) !== null) {
+    const before = code.slice(Math.max(0, m.index - 30), m.index);
+    if (/function\s*\*?\s*$/.test(before) || /(?:const|let|var)\s+$/.test(before)) continue;
+    // `api.ai.complete(` is the platform's own call, counted already; `x.complete(` of another object is not ours
+    // A method of the card's own (`yumina.post(…)` of the object it builds) is called on that object.
+    if (afterDot(code, m.index) && !method && !/\b(?:this|self)\s*\.\s*$/.test(before)) continue;
+    if (method && /\b(?:api|ai|fetch|axios|http|client|window|document|console|Promise|JSON|Math|Object|Array)\s*\.\s*$/.test(before)) continue;
+    // a method definition: `complete(options, signal) {`
+    const open = m.index + m[0].length - 1;
+    const { close } = paramsAt(code, open);
+    if (/^\s*(?::[^{;=\n]{0,80})?\{/.test(code.slice(close + 1, close + 90)) && !/[=(,:?]\s*$/.test(before) && !/\breturn\s*$|\bawait\s*$/.test(before)) continue;
+    out.push({ at: m.index, open });
+  }
+  return out;
+}
+
+/** A sentence that asks for the work, wherever it sits in a literal: "Now rate the passenger and write your review." */
+const OWN_ASK = /(?:["'`]|[.!?]\s)\s*((?:Now (?:rate|write|score|judge|decide|pick|choose|grade|check|review|translate|summari[sz]e|describe|tell|give|generate|reply|answer|return)|You (?:play|are|write|read|score|judge|decide|pick|choose|rate|review|translate|summari[sz]e|narrate|voice|run|turn|check|grade|referee)|Your job|Write|Rate|Score|Judge|Decide|Pick|Choose|Grade|Check|Review|Translate|Summari[sz]e|Describe|Tell|Give|Generate|Create|Classify|Answer|Reply|Return|你是|你要|请你|你扮演)\b(?:[^"'`$.。!?！？]|(?<=(?:^|[^A-Za-z])[A-Z])\.|\.(?=[A-Za-z\d])|(?<=[A-Za-z])'(?=[a-z])|\\["']){12,}?(?<!(?:^|[^A-Za-z])[A-Z])[.。!?！？](?![A-Za-z\d]))/g;
+
+/** The instruction sentences a grouped AI is sent, for telling it apart from the others. */
+const CANDIDATES = new WeakMap<FrontendAiCall, string[]>();
+
+/** How an instruction that says what the AI is opens; a line of it that only says what to avoid does not. */
+const STRONG_INSTRUCTION = /^(?:You are|You play|You write|You read|You score|You judge|You decide|You run|You voice|You narrate|You speak|You turn|You translate|You pick|You referee|Your job|你是|你扮演|你要扮演)/;
+
+/** What a function asks the model, when the call itself did not say: the
+ *  instructions it writes, or those of the functions and constants it hands over. */
+function describeFunction(files: Record<string, string>, read: (file: string) => { source: string; code: string; fns: CodeFunction[] },
+  file: string, fn: CodeFunction | undefined, code: string, call: FrontendAiCall): void {
+  if (!fn) return;
+  const { source } = read(file);
+  const body = source.slice(fn.start, Math.min(fn.end + 1, fn.start + 30000));
+  const define = (n: string): string | undefined => {
+    // its own `var sys = …` first: another function's `sys` is not what this one sends
+    const own = new RegExp(String.raw`(?:function\s+${escapeId(n)}\s*\(|(?:const|let|var)\s+${escapeId(n)}\s*=)`).exec(body);
+    if (own) return body.slice(own.index, own.index + 6000);
+    for (const [, text] of Object.entries(files)) {
+      if (typeof text !== "string" || text.length > 3_000_000 || !text.includes(n)) continue;
+      const def = new RegExp(String.raw`(?:function\s+${escapeId(n)}\s*\(|(?:const|let|var)\s+${escapeId(n)}\s*=)`).exec(text);
+      if (def) return text.slice(def.index, def.index + 6000);
+    }
+    return undefined;
+  };
+  // What the system message is made of comes first (`content: SYSTEM`, `content: rulesFor(who)`),
+  // then the other constants and functions it names, in any file.
+  const first = [...new Set([...body.matchAll(/\b(?:content|system|instructions)\s*:\s*\(?\s*([A-Za-z_$][\w$]{2,40})/g)].map((m) => m[1]!))];
+  const named = [...new Set([...code.slice(fn.open, Math.min(fn.end, fn.open + 30000)).matchAll(/(?<![\w$.])([A-Za-z_$][\w$]{2,40})\b/g)].map((m) => m[1]!))]
+    .filter((n) => !NOT_A_BUILDER.test(n) && n !== fn.name && !first.includes(n)).slice(0, 200);
+  // Near: the function and what its messages are made of, one step further for the constants those
+  // are made of (`promptWithHint` is `${BOT_PROMPT}` and a hint). Then whatever else it names.
+  const near: string[] = [body];
+  for (const n of first) { const d = define(n); if (d) near.push(d); }
+  for (const p of near.slice(1)) {
+    for (const n of new Set(p.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) ?? [])) {
+      const d = define(n);
+      if (d) near.push(d);
+    }
+  }
+  const places: string[] = [...near];
+  for (const n of named) {
+    const d = define(n);
+    if (d) places.push(d);
+    if (places.length > near.length + 24) break;
+  }
+  {
+    // Every instruction sentence it is sent, in order: `aiCallsByFunction` skips the ones all its AIs share.
+    const all: string[] = [];
+    // first the asks written in the function itself and what its messages are made of ("Now rate the passenger…")
+    const said = (text: string) => tidy(text.split(/\\n|\n/)[0]!.replace(/\\(["'])/g, "$1").replace(/^Now /, "").replace(/[:：]\s*$/, "").replace(/^./, (c) => c.toUpperCase()));
+    for (const p of near) for (const m of p.matchAll(OWN_ASK)) all.push(said(m[1]!));
+    // and who it plays, when that is all its own words say ("You play Mr. Leather's wife: " + …)
+    const plays = /["'`]\s*((?:You play|You are|你是|你扮演)\s(?:\\["']|[^"'`\\]|\\(?!["'])){4,}?)(?:["'`]|$)/.exec(places[0]!)?.[1];
+    if (plays) {
+      const one = plays.split(/(?<=[a-z\d)"'][.!?。！？])\s/)[0]!;
+      all.push(one === plays ? said(plays.replace(/[\s:：,，]+$/, "")) + " …" : said(one));
+    }
+    for (const p of near) for (const m of p.matchAll(new RegExp(INSTRUCTION.source, "g"))) all.push(tidy(m[1]!));
+    if (call.purpose) all.unshift(call.purpose);
+    if (all.length) CANDIDATES.set(call, [...new Set(all)]);
+  }
+  if (!call.purpose) {
+    let any: string | undefined;
+    for (const p of places) {
+      for (const m of p.matchAll(new RegExp(INSTRUCTION.source, "g"))) {
+        const sentence = m[1]!;
+        if (STRONG_INSTRUCTION.test(sentence)) { any = sentence; break; }
+        any ??= sentence;
+      }
+      if (any && STRONG_INSTRUCTION.test(any)) break;
+    }
+    // A strong opening cut short by what is joined to it (`"You play Coco: " + persona`) still beats a weak whole sentence.
+    if (!any || !STRONG_INSTRUCTION.test(any)) {
+      for (const p of places) {
+        const open = /["'`]\s*((?:You play|You are|You write|You read|You score|You judge|You decide|You run|You voice|You narrate|你是|你扮演)[^"'`]{6,})/.exec(p)?.[1];
+        if (open) { any = open.replace(/\\+$/, "").trim().replace(/[:：,，]$/, "") + (/[.。!?！？]$/.test(open.trim()) ? "" : " …"); break; }
+      }
+    }
+    if (any) call.purpose = tidy(any);
+  }
+  if (!call.instructions) for (const p of places) { const s = INSTRUCTION_TEXT.exec(p)?.[1]; if (s) { call.instructions = tidyText(s); break; } }
+  if (!call.returns?.length) {
+    for (const p of places) {
+      if (!/json/i.test(p)) continue;
+      const keys = [...p.matchAll(/\\?["']([a-z][a-z_]{1,24})\\?["']\s*:\s*(?:\\?["'\[{<\d-]|true|false|null|integer|number|string)/gi)].map((m) => m[1]!)
+        .filter((k) => !/^(?:role|content|type|model|messages|name|json_object|json_schema)$/i.test(k));
+      if (keys.length >= 2) { call.returns = [...new Set(keys)].slice(0, 8); call.json = true; break; }
+    }
+  }
+  if (!call.label) {
+    const label = labelOf(source, fn.open);
+    if (label) call.label = label;
+  }
+}
+
+
+/** SDK characters a file builds (`Card.inline({ name: "Senator " + who.name, entries: [...] })`):
+ *  one AI per place they are built, named by the literal part of their name, with what each turn
+ *  hands them (the keys of `say(…, { inputs: {…} })`). */
+function charactersIn(file: string, { source, text, code, fns }: { source: string; text: string; code: string; fns: CodeFunction[] }): FrontendAiCall[] {
+  const out: FrontendAiCall[] = [];
+  const match = braces(code);
+  const seen = new Set<number>();
+  const re = /\.inline\s*\(\s*\{/g;
+  let m: RegExpExecArray | null;
+  // what every turn is handed: the inputs of the file's `.say(` calls
+  const inputs = new Set<string>();
+  const says = /\.say\s*\(/g;
+  while ((m = says.exec(code)) !== null) {
+    const at = code.indexOf("inputs", m.index);
+    if (at < 0 || at > m.index + 1500) continue;
+    const open = code.indexOf("{", at);
+    const end = match.get(open);
+    if (end === undefined || open - at > 20) continue;
+    const body = code.slice(open + 1, end);
+    let depth = 0, from = 0;
+    for (let i = 0; i <= body.length; i++) {
+      const ch = body[i];
+      if (ch === "{" || ch === "[" || ch === "(") depth++;
+      else if (ch === "}" || ch === "]" || ch === ")") depth--;
+      if (i === body.length || (ch === "," && depth === 0)) {
+        const key = /^\s*(?:\.\.\.[^]*|([A-Za-z_$][\w$]*)\s*:?)/.exec(body.slice(from, i))?.[1];
+        if (key) inputs.add(key);
+        from = i + 1;
+      }
+    }
+  }
+  re.lastIndex = 0;
+  while ((m = re.exec(code)) !== null) {
+    const open = m.index + m[0].length - 1;
+    const end = match.get(open);
+    if (end === undefined) continue;
+    const obj = code.slice(open, end);
+    if (!/\bname\s*:/.test(obj) || !/\bentries\s*:/.test(obj)) continue;
+    const fn = around(fns, m.index);
+    const where = fn?.open ?? m.index;
+    if (seen.has(where)) continue;
+    seen.add(where);
+    const nameAt = open + obj.search(/\bname\s*:/);
+    const nameEnd = (() => { let depth = 0; for (let i = nameAt; i < end; i++) { const ch = code[i]; if (ch === "(" || ch === "[" || ch === "{") depth++; else if (ch === ")" || ch === "]" || ch === "}") depth--; if ((ch === "," && depth === 0) || depth < 0) return i; } return end; })();
+    const name = [...text.slice(nameAt, nameEnd).matchAll(/["'`]([^"'`]*)["'`]/g)].map((x) => x[1]!).join(" ").replace(/\s+/g, " ").trim();
+    const entries = source.slice(open, end);
+    const sentence = INSTRUCTION.exec(entries)?.[1];
+    const opening = /["'`]((?:You |你是|你扮演)[^"'`]{4,})["'`]/.exec(entries)?.[1];
+    const pos = positions(source, [m.index])[0]!;
+    const call: FrontendAiCall = {
+      file, line: pos.line, column: pos.column, kind: "complete",
+      worldbookIds: [], dynamicWorldbookIds: false, worldbookIdPrefixes: [], sessionContext: false, json: false,
+      sites: 1,
+      ...(name ? { label: name } : fn && !MINIFIED_NAME.test(fn.name) ? { fn: fn.name } : {}),
+      ...(sentence ? { purpose: tidy(sentence) } : opening ? { purpose: tidy(opening.trim() + " …") } : {}),
+      ...(inputs.size ? { inputs: [...inputs] } : {}),
+    };
+    out.push(call);
   }
   return out;
 }

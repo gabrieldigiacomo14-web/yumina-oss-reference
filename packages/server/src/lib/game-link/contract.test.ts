@@ -37,6 +37,8 @@ test("the features a v1 game may ask about are all still named, on both kinds of
   for (const name of ["turns", "turnStream", "memory", "cards", "worlds", "worldStream", "worldCallAi", "worldQuiet", "ownKey"]) {
     assert.equal(own.features[name as keyof typeof own.features], true, `a self-hosted server lost "${name}"`);
   }
+  // Added after v1: a memory the game writes to, on both kinds of host.
+  assert.deepEqual([yumina.features.worldMemory, own.features.worldMemory], [true, true]);
 });
 
 test("a character turn as a v1 game sends it is still accepted", () => {

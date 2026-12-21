@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { Hono } from "hono";
 import { eq, inArray } from "drizzle-orm";
-import { db } from "../db/index.js";
+import { db, ensureWorldTagsConstraint } from "../db/index.js";
 import { user, worlds, worldReviewSubmissions, worldVersions } from "../db/schema.js";
 import { auth } from "../lib/auth.js";
 import { worldRoutes } from "./worlds.js";
@@ -123,3 +123,43 @@ for (const action of ["withdraw-review", "status", "refresh-review"] as const) {
     assert.equal(decision?.decision, action === "refresh-review" ? "pending" : "withdrawn");
   });
 }
+
+test("existing live cards are reconciled once without resurfacing them or touching drafts", async t => {
+  const f = await fixture(t);
+  const live = { status: "published", isPublished: true };
+  const solo = await f.seed({ ...live, tags: [" Online Multiplayer ", "Fandom", "マルチプレイ"] });
+  const game = await f.seed({ ...live, schema: { game: { path: "/krew" } } });
+  const story = await f.seed({ ...live, schema: { settings: { multiplayer: { enabled: true } } } });
+  const draft = await f.seed({ tags: ["Multiplayer"] });
+  const load = async (id: string) => (await db.select().from(worlds).where(eq(worlds.id, id)))[0]!;
+  assert.deepEqual(story.tags, []);
+  await ensureWorldTagsConstraint();
+  assert.deepEqual(await load(solo.id), { ...solo, tags: ["Fandom"] });
+  assert.deepEqual(await load(story.id), { ...story, tags: ["联机"] });
+  assert.deepEqual(await load(game.id), { ...game, tags: ["联机"] });
+  assert.deepEqual(await load(draft.id), draft);
+  const [edited] = await db.update(worlds).set({ tags: ["Multiplayer", "Custom"] }).where(eq(worlds.id, solo.id)).returning();
+  assert.deepEqual(edited!.tags, ["Custom"]);
+});
+
+test("publishing stores Multiplayer once, preserving other tags and the single-player sibling", async t => {
+  await ensureWorldTagsConstraint();
+  const f = await fixture(t);
+  const { approveGroup } = await import("../lib/approve-review.js");
+  const make = (multiplayer: object, tags: string[]) => f.seed({
+    status: "pending_review", tags, schema: { settings: { multiplayer } },
+  });
+  const story = await make({ enabled: true }, ["Roleplay"]);
+  const legacy = await make({ mode: "rules" }, ["Multiplayer", "連線"]);
+  const solo = await make({ enabled: false, mode: "rules" }, ["Fandom", "Multijugador"]);
+  const ordinary = Array.from({ length: 49 }, (_, i) => `Topic ${i}`);
+  const full = await f.seed({ status: "pending_review", targetAudience: "female", tags: [...ordinary, "女性向"],
+    schema: { settings: { multiplayer: { enabled: true } } } });
+  await approveGroup(story.languageGroupId!, { reviewerId: f.creatorId, source: "manual" });
+  const loadTags = async (id: string) =>
+    (await db.select({ tags: worlds.tags }).from(worlds).where(eq(worlds.id, id)))[0]!.tags;
+  assert.deepEqual(await loadTags(story.id), ["联机", "Roleplay"]);
+  assert.deepEqual(await loadTags(legacy.id), ["联机"]);
+  assert.deepEqual(await loadTags(solo.id), ["Fandom"]);
+  assert.deepEqual(await loadTags(full.id), ["联机", ...ordinary.slice(0, 48), "女性向"]);
+});

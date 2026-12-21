@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { VoicePickerPopover } from "./voice-picker-popover";
 import { InfoTip } from "@/components/ui/info-tip";
 import type { VoiceAbout } from "./voice-design-panel";
+import { ClubLockButton } from "@/edition/slots";
+import { useEditorStore } from "@/stores/editor";
 
 /**
  * The voice a character (or the card's narrator) is read in when the player
@@ -37,6 +39,7 @@ export function VoiceField({
   const { t } = useTranslation("editor");
   const { t: ts } = useTranslation("settings");
   const [open, setOpen] = useState(false);
+  const serverWorldId = useEditorStore((s) => s.serverWorldId);
 
   const id = value ? resolveTtsVoiceAlias(value) : undefined;
   const known = id ? TTS_VOICES.find((v) => v.id === id) : undefined;
@@ -98,6 +101,7 @@ export function VoiceField({
             {t("voiceField.clear")}
           </button>
         )}
+        {value && <ClubLockButton worldId={serverWorldId} kind="voices" id={value} />}
       </div>
       {picker}
     </div>

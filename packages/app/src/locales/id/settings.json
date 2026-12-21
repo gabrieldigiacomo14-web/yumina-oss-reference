@@ -111,6 +111,9 @@
       "errors": {
         "confirmationMismatch": "Teks konfirmasi tidak cocok dengan akunmu.",
         "pendingEarnings": "Pendapatan kreator masih menunggu penyelesaian. Hubungi dukungan sebelum menghapus akunmu.",
+        "clubOpen": "Klubmu masih buka. Tutup dulu; setelah waktu berbayar anggotamu habis, kamu bisa menghapus akunmu.",
+        "clubPaidUntil": "Klubmu sedang ditutup. Waktu berbayar anggota terakhirmu habis pada {{time}}; setelah itu kamu bisa menghapus akunmu.",
+        "clubPaid": "Klubmu sedang ditutup. Setelah waktu berbayar anggota terakhirmu habis, kamu bisa menghapus akunmu.",
         "billing": "Layanan pembayaran tidak bisa membatalkan langganan, jadi penghapusan dihentikan. Coba lagi nanti; kalau masih terjadi, hubungi dukungan untuk memeriksa langgananmu.",
         "creatorAccount": "Akun pembayaran kreatormu tidak bisa ditutup. Hubungi dukungan sebelum menghapus akunmu.",
         "notReady": "Penghapusan akun sedang disiapkan. Coba lagi beberapa menit lagi.",
@@ -131,13 +134,13 @@
         "request": "Permintaan konfirmasi tidak valid. Muat ulang halaman lalu coba lagi."
       },
       "preflight": {
+        "rewardYumeLost": "Kamu punya {{count}} Yume dari hadiah acara. Yume ini akan hilang bersama akunmu.",
         "title": "Masalah yang harus diselesaikan sebelum menghapus akunmu",
         "loading": "Memeriksa persyaratan penghapusan…",
         "failed": "Tidak bisa memeriksa persyaratan penghapusan. Coba lagi sebelum melanjutkan.",
         "retry": "Periksa lagi",
+        "closeClub": "Tutup klub",
         "emailAllowed": "Masalah ini menghalangi penghapusan akhir, tapi kamu tetap bisa menerima email konfirmasi. Mengirim email tidak menghapus akunmu atau membatalkan langganan.",
-        "emailBlocked": "Selesaikan masalah di atas sebelum meminta email konfirmasi. Akunmu tetap bisa dipakai.",
-        "scope": "Ini masalah yang terdeteksi sejauh ini. Konfirmasi akhir akan memeriksa lagi, termasuk langganan dan pembayaran di layanan pembayaran.",
         "records": "Catatan terkait ditemukan: {{records}}. Catatan saja tidak berarti ada langganan aktif atau pengaturan pembayaran yang sudah selesai.",
         "recordKinds": {
           "customer": "pelanggan pembayaran",
@@ -319,7 +322,8 @@
       "title": "Tampilan bermain",
       "description": "Pilih gelap atau terang untuk tampilan bermain default. Disimpan di browser ini.",
       "dark": "Gelap",
-      "light": "Terang"
+      "light": "Terang",
+      "showClock": "Tampilkan jam"
     },
     "turnImages": {
       "title": "Ilustrasi cerita",
@@ -447,6 +451,10 @@
     "halloween": {
       "title": "Dekorasi hari raya",
       "description": "Saat Halloween, mushie dan logo berdandan, dan seekor kelelawar kecil sesekali melintas. Tampilan dunia tidak akan diubah."
+    },
+    "christmas": {
+      "title": "Dekorasi Natal",
+      "description": "Selama minggu Natal, Santa terbang melintasi layar saat kamu membuka situs, salju turun perlahan, dan lampu serta hiasan tergantung di atas. Layar kartu tidak pernah diubah."
     },
     "thanksgiving": {
       "title": "Dekorasi hari raya",

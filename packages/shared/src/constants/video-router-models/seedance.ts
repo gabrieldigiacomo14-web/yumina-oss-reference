@@ -70,6 +70,7 @@ export const SEEDANCE_VIDEO_MODELS: readonly VideoModelSpec[] = [
   },
   {
     id: "seedance-1.0-pro-fast", name: "Seedance 1.0 Pro Fast", provider: "comfy-router", family: "seedance", routerModel: "byteplus/seedance-1-0-pro-fast-251015",
+    retired: "2026-12-13: 58% of runs refused by the partner's filter (12/12 audit); a request naming it is made with Wan 2.2 (RETIRED_VIDEO_STAND_INS)",
     resolutions: ["480p", "720p", "1080p"], defaultResolution: "1080p",
     durations: { min: 2, max: 12 }, defaultDuration: 5,
     frames: { first: true, last: false, both: false }, maxReferences: 0, aspectFromFrame: true, cameraFixed: true,

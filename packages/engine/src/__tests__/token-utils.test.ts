@@ -34,6 +34,34 @@ it("handles oversized whitespace and multibyte pieces without losing Unicode bou
   expect(performance.now() - start).toBeLessThan(2_000);
 });
 
+it("counts exactly what js-tiktoken counts, in Chinese, Japanese, Korean, Cyrillic, code and emoji", async () => {
+  const { Tiktoken } = await import("js-tiktoken/lite");
+  const { default: cl100k } = await import("js-tiktoken/ranks/cl100k_base");
+  const exact = new Tiktoken(cl100k);
+  const texts = [
+    "她把那盏旧灯提到窗边，雨声顺着瓦檐滴落，谁也没有先开口。", "山那头的路早被雪封住只剩一座没人守的桥",
+    "그녀는 낡은 등불을 창가로 옮겼다.", "彼女は古いランプを窓辺に運んだ。誰も口を開かなかった。", "Она поднесла старую лампу к окну.",
+    "const x = {a: [1, 23, 4567]};\n\n  return x?.a ?? null;", "🙂👩‍👩‍👧 ñandú l’été don't", "   \n\n\t  x", "aaaaaaaaaaaaaaaaaaaaaaaaa",
+  ];
+  for (let i = 1; i < 60; i++) texts.push(texts[0]!.slice(i % 20) + texts[i % 9]! + texts[1]!.slice(0, i % 18));
+  for (const text of texts) expect(estimateTokens(text), text).toBe(exact.encode(text).length);
+});
+
+it("stays bounded on text that looks like, or spells, a special token", () => {
+  const start = performance.now();
+  expect(estimateTokens("<|" + "A".repeat(20_000))).toBeLessThanOrEqual(20_002);
+  expect(estimateTokens("<|endoftext|>" + "A".repeat(20_000))).toBe(Math.ceil(20_013 / 3)); // the heuristic, as before
+  expect(performance.now() - start).toBeLessThan(500);
+});
+
+it("counts Chinese story text without redoing the whole merge at every step", () => {
+  // 200 KB in runs of 60: 1.6 s before, about 0.2 s now.
+  const line = "她把那盏旧灯提到窗边雨声顺着瓦檐滴落谁也没有先开口过了很久他才低声说了一句明天就走吧山那头的路早被雪封住只剩一座没人守";
+  const start = performance.now();
+  for (let i = 0; i < 80; i++) estimateTokens(`${i}。` + `${line}。`.repeat(40));
+  expect(performance.now() - start).toBeLessThan(1_500);
+});
+
 describe("estimateTokens", () => {
   describe("default (no model)", () => {
     it("returns 0 for empty string", () => {

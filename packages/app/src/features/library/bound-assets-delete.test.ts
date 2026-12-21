@@ -28,7 +28,8 @@ for (const deleted of [true, false]) {
       "@/lib/asset-upload-policy": {},
       "@/lib/auth-client": { useSession: () => ({ data: { user: { id: "owner" } } }) },
       "@/edition/edition": { useFeature: () => false },
-      "@/edition/slots": { GenerationPanel: empty },
+      // ClubLockButton: each tile's members-only lock (2026-12-16), a hosted slot; nothing is locked here.
+      "@/edition/slots": { GenerationPanel: empty, ClubLockButton: empty },
       "react-i18next": { useTranslation: () => ({ t: (key: string) => key }) },
       "@/lib/feedback": { feedback: { error: noop } },
       "@/hooks/use-copy-feedback": { useCopyFeedback: () => ({ copy: noop }) },

@@ -217,6 +217,11 @@ async function lineupFor(language: string, audience: FeaturedPoolAudience, tab: 
   return { lineup, changed: ids.length !== studioPicks.length || ids.some((id, index) => id !== studioPicks[index]) };
 }
 
+/** The worlds the pool and the admin's decisions put on a tab now, without the studio's hand-picked lineup (the weekly digest's candidates). */
+export async function featuredPoolLineupIds(language: string, audience: FeaturedPoolAudience, tab: string): Promise<string[]> {
+  return (await lineupFor(language, audience, tab, [])).lineup.map(entry => entry.worldId);
+}
+
 /** Whether players in this language get a tab that has no hand-picked lineup (Rising, Multiplayer): it needs a full row of its own. */
 export async function poolOnlyTabShows(language: string, audience: FeaturedPoolAudience, tab: string): Promise<boolean> {
   if (!FEATURED_POOL_ONLY_TABS.includes(tab) || !(await featuredRollingEnabled())) return false;

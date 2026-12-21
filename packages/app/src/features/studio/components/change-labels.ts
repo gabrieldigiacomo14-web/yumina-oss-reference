@@ -23,7 +23,7 @@ const KINDS = new Set([
 const TOOLS = new Set([
   "write_entry", "write_variable", "write_behavior", "write_custom_ui", "edit_custom_ui", "write_ui_knob_groups",
   "set_ui_knobs", "write_audio", "write_scene_image", "write_worldbook", "write_lore_binding", "write_note", "sketch_concept", "delete_entities",
-  "apply_changes", "edit_ui_doc", "read_ui_doc", "read_entities", "read_entity", "grep_world", "validate_world",
+  "apply_changes", "edit_ui_doc", "read_ui_doc", "read_map", "read_entities", "read_entity", "grep_world", "validate_world",
   "update_settings", "load_skill", "list_assets", "view_asset", "screenshot_ui", "set_cover", "list_voices", "browse_assets", "compile_tsx", "generate_image", "generate_images",
   "ask_user", "analyze_token_cost", "validate_ui_blueprint", "list_templates", "list_loras", "web_search", "read_web_page",
 ]);

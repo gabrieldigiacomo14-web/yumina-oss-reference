@@ -1,4 +1,5 @@
 import { historicalStateGuard, loadHistoricalState, type HistoricalState } from "./continuity-guards.js";
+import { runWhenQuiet } from "./quiet-timer.js";
 import { NARRATIVE_EVIDENCE_RULES, stripNarrativeReasoning } from "./narrative-evidence.js";
 import { usageObservation } from "./usage-observation.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -1325,6 +1326,24 @@ export function discardQueuedSessionMemoryUpdates(sessionId: string): void {
 }
 
 /** Coalesced with normal updates and subject to their entitlement/retry cap. */
+/** How long the chat must stay unchanged before an automatic repair starts.
+ *  MEMORY_REPAIR_QUIET_MS overrides it (the isolated test launcher sets 0). */
+export function memoryRepairQuietMs(): number {
+  const raw = Number(process.env.MEMORY_REPAIR_QUIET_MS);
+  return Number.isFinite(raw) && raw >= 0 && process.env.MEMORY_REPAIR_QUIET_MS !== "" && process.env.MEMORY_REPAIR_QUIET_MS !== undefined ? raw : 60_000;
+}
+
+/**
+ * The repair after a player changes or deletes an older message. Changes come
+ * in runs (deleting back several messages, fixing a few), and every repair is a
+ * paid re-read, so it starts once the chat has been left alone for
+ * memoryRepairQuietMs(). The memory is marked stale meanwhile and stays out of
+ * the prompt; a turn sent before then repairs it on its own.
+ */
+export function scheduleSessionMemoryRepairWhenQuiet(sessionId: string, waitMs = memoryRepairQuietMs()): void {
+  runWhenQuiet(`memory-repair:${sessionId}`, waitMs, () => scheduleSessionMemoryRepair(sessionId));
+}
+
 export async function scheduleSessionMemoryRepair(sessionId: string): Promise<void> {
   const [row] = await db.select({ userId: playSessions.userId, stale: playSessions.sessionMemoryStaleAt })
     .from(playSessions).where(eq(playSessions.id, sessionId));

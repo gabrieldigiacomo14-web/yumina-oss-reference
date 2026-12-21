@@ -734,5 +734,10 @@
       "body": "이 스토리가 {{name}} 파일을 기기에 저장하려고 해요.",
       "confirm": "저장"
     }
+  },
+  "clock": {
+    "reading": "{{duration}}째",
+    "hours": "{{count}}시간",
+    "hoursMinutes": "{{h}}시간 {{m}}분"
   }
 }

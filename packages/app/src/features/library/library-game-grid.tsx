@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { feedback } from "@/lib/feedback";
 import type { WorldItem } from "@/stores/worlds";
 import { useWorldsStore } from "@/stores/worlds";
-import { useLibraryStore, type LibraryItem } from "@/stores/library";
+import { libraryGamesCount, useLibraryStore, type LibraryItem } from "@/stores/library";
 import { useLibrarySearchStore } from "@/stores/library-search";
 import { useFavoritesStore } from "@/edition/slots.state";
 import { useEdition } from "@/edition/edition";
@@ -98,6 +98,7 @@ export function LibraryGameGrid({
   const worlds = useWorldsStore((s) => s.worlds);
   const libraryItems = useLibraryStore((s) => s.items);
   const hasMore = useLibraryStore((s) => s.hasMore);
+  const listedTotals = useLibraryStore((s) => s.listedTotals);
   const libraryPageLoading = useLibraryStore((s) => s.loading);
   const fetchMore = useLibraryStore((s) => s.fetchMore);
   const removeFromLibrary = useLibraryStore((s) => s.removeFromLibrary);
@@ -381,6 +382,7 @@ export function LibraryGameGrid({
       downloadCount: li.worldDownloadCount ?? 0,
       messageCount: li.worldMessageCount ?? 0,
       tags: li.worldTags,
+      playerCapacity: li.playerCapacity,
       announcement: null,
       totalTokens: li.worldTotalTokens ?? null,
       approxTime: li.worldApproxTime ?? null,
@@ -393,6 +395,7 @@ export function LibraryGameGrid({
       languageGroupId: li.worldLanguageGroupId ?? null,
       // The card's creation date; `addedAt` is when this player saved it.
       createdAt: li.worldCreatedAt ?? li.addedAt,
+      publishedAt: li.worldPublishedAt ?? null,
       updatedAt: li.lastPlayedAt ?? li.addedAt,
     };
   }
@@ -490,7 +493,7 @@ export function LibraryGameGrid({
           <div className="flex flex-wrap items-center gap-3">
             <div className="h-6 w-1.5 rounded-full bg-primary" />
             <h2 className="library-list-title text-2xl font-black tracking-tight text-foreground">
-              {t("games.title")} <span className="text-muted-foreground text-lg font-bold ml-1">{t("games.count", { count: sorted.length })}</span>
+              {t("games.title")} <span className="text-muted-foreground text-lg font-bold ml-1">{t("games.count", { count: libraryGamesCount(sorted.length, { unfiltered: gameFilter === "all" && !searchQuery, hasMore, showNsfw: !!showNsfw, listedTotals }) })}</span>
             </h2>
             <div className="library-filter-chips" role="group" aria-label={t("filter.label")}>
               {filterOptions.map((option) => (

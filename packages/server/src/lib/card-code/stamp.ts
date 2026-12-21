@@ -17,10 +17,11 @@
  */
 import { Worker } from "node:worker_threads";
 import { sql } from "drizzle-orm";
-import { COMPILED_FORMAT_VERSION } from "@yumina/shared";
+import { COMPILED_FORMAT_VERSION, MINIFIER_VERSION } from "@yumina/shared";
 import { db } from "../../db/index.js";
 import type { CompileJob, CompileOutcome } from "./worker.js";
 import type { CompiledRoot } from "@yumina/shared/card-code";
+import { externalEnabled, externalizeServerCompiled, shouldExternalize } from "./store.js";
 
 /** Queued rows hold their files (a few MB each on the heaviest cards), so the
  *  queue stays short; a card that misses it is queued by its next player. */
@@ -104,8 +105,10 @@ function compileInWorker(job: Omit<CompileJob, "id">): Promise<CompileOutcome | 
 }
 
 /** Writes a stamp only while the row's code is still exactly what was compiled
- *  and has no current stamp of its own. */
+ *  and has no current stamp of its own, or (for a stamp on the CDN) while its
+ *  current stamp is the same compile still held inline. */
 function writeStamp(worldId: string, entryFile: string, compiled: CompiledRoot, filesJson: string) {
+  const onCdn = !!(compiled as { codeRef?: unknown }).codeRef;
   return db.execute(sql`
     UPDATE worlds
        SET schema = jsonb_set(schema, '{rootComponent,compiled}', ${JSON.stringify(compiled)}::jsonb, true)
@@ -113,8 +116,25 @@ function writeStamp(worldId: string, entryFile: string, compiled: CompiledRoot, 
        AND schema->'rootComponent'->'files' = ${filesJson}::jsonb
        AND coalesce(nullif(schema->'rootComponent'->>'entryFile', ''), 'index.tsx') = ${entryFile}
        AND ((schema->'rootComponent'->'compiled'->>'compilerVersion') IS DISTINCT FROM ${String(COMPILED_FORMAT_VERSION)}
-         OR (schema->'rootComponent'->'compiled'->>'filesHash') IS DISTINCT FROM ${compiled.filesHash})
+         OR (schema->'rootComponent'->'compiled'->>'filesHash') IS DISTINCT FROM ${compiled.filesHash}
+         OR ((schema->'rootComponent'->'compiled'->>'minified') = 'true'
+           AND (schema->'rootComponent'->'compiled'->>'minifier') IS DISTINCT FROM ${String(MINIFIER_VERSION)})
+         OR (${onCdn} AND (schema->'rootComponent'->'compiled') ? 'code'
+           AND (schema->'rootComponent'->'compiled'->>'minified') IS DISTINCT FROM 'true'))
   `);
+}
+
+/**
+ * A compile the server just made, stored on the row: a big one goes to the
+ * CDN first (store.ts) and the row keeps the signed ref. Returns how many rows
+ * changed (0 or 1).
+ */
+export async function storeServerStamp(worldId: string, entryFile: string, compiled: CompiledRoot, filesJson: string): Promise<number> {
+  const stored = await externalizeServerCompiled(compiled);
+  const written = await writeStamp(worldId, entryFile, stored, filesJson);
+  // node-postgres says rowCount; PGlite (the local edition, tests) says affectedRows.
+  const result = written as { rowCount?: number | null; affectedRows?: number | null };
+  return Number(result.rowCount ?? result.affectedRows ?? 0);
 }
 
 async function drain(): Promise<void> {
@@ -132,8 +152,7 @@ async function drain(): Promise<void> {
           }
           continue;
         }
-        const written = await writeStamp(item.worldId, item.entryFile, outcome.compiled, outcome.filesJson);
-        const count = (written as { rowCount?: number | null }).rowCount ?? 0;
+        const count = await storeServerStamp(item.worldId, item.entryFile, outcome.compiled, outcome.filesJson);
         if (count > 0) console.info(`[card-code] stamped ${item.worldId} (${outcome.ms}ms)`);
         // No row: the code changed meanwhile (its new version gets its own key),
         // another instance stamped it, or the guard can never match this row.
@@ -243,7 +262,8 @@ export function compileKeptNow(world: { id: string; updatedAt: Date | string | n
            AND coalesce(nullif(schema->'rootComponent'->>'entryFile', ''), 'index.tsx') = ${entryFile}
            AND ((schema->'rootComponent'->'compiled'->>'compilerVersion') IS DISTINCT FROM ${String(COMPILED_FORMAT_VERSION)}
              OR (schema->'rootComponent'->'compiled'->>'filesHash') IS DISTINCT FROM ${kept.filesHash}
-             OR (schema->'rootComponent'->'compiled'->>'minified') IS DISTINCT FROM 'true')
+             OR (schema->'rootComponent'->'compiled'->>'minified') IS DISTINCT FROM 'true'
+             OR (schema->'rootComponent'->'compiled'->>'minifier') IS DISTINCT FROM ${String(MINIFIER_VERSION)})
       `);
       if (((written as { rowCount?: number | null }).rowCount ?? 0) > 0) console.info(`[card-code] stamped kept ${world.id} (${outcome.ms}ms)`);
     } catch (err) {
@@ -254,4 +274,28 @@ export function compileKeptNow(world: { id: string; updatedAt: Date | string | n
   })().finally(() => compilingNow.delete(key));
   compilingNow.set(key, job);
   return job;
+}
+
+// ── Moving compiled code already in rows to the CDN ─────────────────────────
+//
+// Rows stamped before store.ts (or saved by an older editor) still carry their
+// compiled code inline, and nobody can tell whether the server or a browser
+// made it. So a play read of such a row does not upload what is there: it
+// compiles the card's source again (the queue above) and the server's own
+// output goes to the CDN, replacing the inline copy (writeStamp's guard lets a
+// signed ref replace inline code built from the same files). A slow, bounded
+// trickle; scripts/card-code-to-cdn.mts does the rest. A row never reached
+// keeps working: inline code is still read.
+
+const MOVE_WHEN_QUEUE_BELOW = 2;
+
+/** A play read of a row whose big plain stamp is still inline queues a server compile to replace it. */
+export function moveCodeToCdnLater(world: { id: string; updatedAt: Date | string | null; schema: unknown }): void {
+  if (disabled() || !externalEnabled()) return;
+  const compiled = (world.schema as { rootComponent?: { compiled?: unknown } } | null)?.rootComponent?.compiled;
+  if (!shouldExternalize(compiled)) return;
+  // A trickle: only while the compile queue is nearly empty, so moves never
+  // hold up stamps a save or a changed card is waiting for.
+  if (queue.length >= MOVE_WHEN_QUEUE_BELOW) return;
+  stampCompiledLater(world, { stale: true });
 }

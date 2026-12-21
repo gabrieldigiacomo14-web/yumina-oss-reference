@@ -154,11 +154,14 @@ function reasoningOffByDefault(model: string): boolean {
  *  quarter more, scored no better (2026-11-20 blind test 7.05 vs 7.75) and once spent a whole 4,096-token
  *  turn thinking with no reply, since no effort means no reasoning headroom.
  *  GLM 5.4 must think; at low it tied its own default on 16/16 replayed turns (2026-12-07), started in 1.4 s
- *  instead of 9.8 s and thought 97% less, and its default left 4 of 240 blind-test turns empty. */
+ *  instead of 9.8 s and thought 97% less, and its default left 4 of 240 blind-test turns empty.
+ *  Muse Ember 1.1 must think; at minimal it played the 2026-12-17 blind test (240 turns, no empty reply,
+ *  first word 1.1 s median against 2.5-5 s at low or its default). */
 const DEFAULT_REASONING_EFFORT: Readonly<Record<string, string>> = {
   "thinkingmachines/inkling-2-small": "low",
   "google/gemini-4-neon": "low",
   "z-ai/glm-5.4": "low",
+  "meta/muse-ember-1.1": "minimal",
 };
 function withDefaultEffort(params: GenerateParams): GenerateParams {
   const effort = DEFAULT_REASONING_EFFORT[params.model];
@@ -275,8 +278,26 @@ const EMPTY_REPLY_HOSTS: Record<string, readonly string[]> = {
  *  Skip the first four; prefer Wafer, which is also the cheapest endpoint for
  *  both SKUs, and let OpenRouter fall back to the rest. */
 const GLM53_MODELS: ReadonlySet<string> = new Set(["z-ai/glm-5.3", "z-ai/glm-5.3-flash"]);
-const GLM53_PROVIDER_ORDER = ["wafer"];
+/** Wafer runs two lines of each SKU. 2026-12-18, Flash: `wafer/us` $0.042/$0.184
+ *  per M, `wafer/nvfp4` $0.065/$0.24 (faster, ~1.7x tokens/s), and OpenRouter
+ *  sent ~5% of turns to the dear one, so a player saw the same card cost ~40%
+ *  more per token from one turn to the next. The US line first, then the rest
+ *  of Wafer, then everyone else. */
+const GLM53_PROVIDER_ORDER = ["wafer/us", "wafer"];
 const GLM53_DRIFTING_HOSTS = ["primeintellect", "coreweave", "inference-net", "open-inference"];
+
+/** Cheapest host first, for every model whose route we do not pin for another
+ *  reason (Claude first-party, Gemini AI Studio, GLM 5.3's tested host). Players
+ *  pay what the turn cost, and OpenRouter's default balancing trades price for
+ *  speed: GLM 5.2 2026-12-13, the same 30k-token reply cost 4.8 mushies one day
+ *  and 52.3 another. 2026-12-18, last 7 days of platform turns: Kimi K3 cost 2.05x
+ *  what its cheapest host would have charged, DeepSeek V4 Pro 0813 1.72x, Kimi
+ *  K3.1 Pro 2.82x, V4.1 Flash 2.12x, ~$440 a week across models. Cheaper hosts
+ *  are often slower to start; the rest stay as fallbacks when one fails.
+ *  OpenRouter's own routers (`openrouter/...`) pick the model themselves. */
+function sortsByPrice(model: string): boolean {
+  return !model.startsWith("openrouter/") && !isClaudeModel(model) && !isGeminiModel(model) && !GLM53_MODELS.has(model);
+}
 
 /** Build the `provider` routing preferences for one request attempt, merging
  *  the static per-model rules (Claude first-party pin, Bedrock cache_control
@@ -299,6 +320,7 @@ export function providerRoutingFor(
   const ignore = new Set<string>(excludeProviders);
   for (const host of EMPTY_REPLY_HOSTS[model] ?? []) ignore.add(host);
   let order: string[] | undefined;
+  const sort = sortsByPrice(model) ? "price" : undefined;
 
   if (shouldPinAnthropicFirstParty(model)) {
     order = CLAUDE_PROVIDER_ROUTING.order;
@@ -314,9 +336,10 @@ export function providerRoutingFor(
     }
   }
 
-  if (!order && ignore.size === 0) return undefined;
+  if (!order && !sort && ignore.size === 0) return undefined;
   return {
     ...(order && { order, allow_fallbacks: true }),
+    ...(sort && { sort }),
     ...(ignore.size > 0 && { ignore: [...ignore] }),
   };
 }

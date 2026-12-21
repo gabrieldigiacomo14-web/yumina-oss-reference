@@ -748,5 +748,10 @@
       "body": "This story wants to save {{name}} to your device.",
       "confirm": "Save"
     }
+  },
+  "clock": {
+    "reading": "{{duration}} in",
+    "hours": "{{count}} h",
+    "hoursMinutes": "{{h}} h {{m}} min"
   }
 }

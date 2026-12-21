@@ -1,4 +1,5 @@
 import { worldAudienceCondition } from "./world-publication-access.js";
+import { localizeBundleRow } from "./bundle-translations.js";
 import { eq, or, and, isNull, desc } from "drizzle-orm";
 import { getKrewPublicPath, KREW_PREVIEW_IMAGE, parseProfileAddress, parseWorldAddress, profileAddressPath, TAG_PAGE_PREFIX, tagPageTitle } from "@yumina/shared";
 import { readPublic } from "../db/index.js";
@@ -44,6 +45,7 @@ import { edition } from "../edition/index.js";
 import { ATELIER_APP_PATH, ATELIER_PATH, atelierMeta, atelierPage, atelierPaths } from "./atelier-public.js";
 import { looksLikeContactHandle } from "./handle-privacy.js";
 import { findLandingPage, landingMeta, landingPaths } from "./landing-public.js";
+import { CAREERS_PATH, careersPaths } from "./careers-public.js";
 import { PRICING_PATH, pricingMeta } from "./pricing-public.js";
 import { breadcrumbLd } from "./public-page-parts.js";
 import {
@@ -674,7 +676,7 @@ async function forumMeta(slug: string): Promise<PageMeta | null> {
 }
 
 /** A resource pack: its name, the author's words, its cover. */
-async function bundleMeta(path: string, bundleId: string): Promise<PageMeta | null> {
+async function bundleMeta(path: string, bundleId: string, sharedLang?: string | null): Promise<PageMeta | null> {
   const [bundle] = await readPublic()
     .select({
       name: bundles.name,
@@ -682,7 +684,9 @@ async function bundleMeta(path: string, bundleId: string): Promise<PageMeta | nu
       coverImage: bundles.coverImage,
       isPublic: bundles.isPublic,
       reviewStatus: bundles.reviewStatus,
+      ageRating: bundles.ageRating,
       language: bundles.language,
+      translations: bundles.translations,
       creatorName: user.name,
     })
     .from(bundles)
@@ -691,18 +695,23 @@ async function bundleMeta(path: string, bundleId: string): Promise<PageMeta | nu
     .limit(1);
   if (!bundle) return null;
   if (!bundle.isPublic || bundle.reviewStatus !== "approved") return hiddenMeta(path);
+  // A Limitless pack shows nothing to a logged-out reader or a crawler, as a Limitless card.
+  if (bundle.ageRating !== "all") return hiddenMeta(path);
 
+  // A link shared with ?lang= previews in the language the sharer read the pack in, when the pack
+  // has it (lib/bundle-translations.ts); the address stays the one listing's.
+  const shown = localizeBundleRow(bundle, sharedLang);
   const image = resolveImageCdn(bundle.coverImage) ?? undefined;
   const fallback = bundle.creatorName
     ? `A resource pack by ${bundle.creatorName}.`
     : "A resource pack on Yumina.";
   return {
-    title: bundle.name,
-    description: summarizeText(stripLeadingTitle(bundle.description, bundle.name)) || fallback,
+    title: shown.name,
+    description: summarizeText(stripLeadingTitle(shown.description, shown.name)) || fallback,
     url: `${SITE_URL}${path}`,
     image,
-    imageAlt: image ? `${bundle.name} cover` : undefined,
-    lang: pageLang(bundle.language),
+    imageAlt: image ? `${shown.name} cover` : undefined,
+    lang: pageLang(shown.language),
   };
 }
 
@@ -748,6 +757,8 @@ async function eventMeta(eventId: string): Promise<PageMeta | null> {
   };
 }
 
+/** Whether this edition is the hosted site, which is where the careers page lives. */
+export const hasCareersPage = () => edition.info().features.hub;
 /** Whether this edition has the plans page (hosted) and so a public pricing page. */
 export const hasPricingPage = () => edition.info().features.billing;
 /** Whether this edition has the Atelier (hosted image generation) and so its public pages. */
@@ -893,7 +904,7 @@ async function resolveMeta(rawPath: string, query: PageQuery): Promise<PageMeta>
     // Resource pack: /app/hub/bundles/:bundleId
     const bundleMatch = path.match(/^\/app\/hub\/bundles\/([^/]+)$/);
     if (bundleMatch && UUID_RE.test(bundleMatch[1]!)) {
-      return (await bundleMeta(path, bundleMatch[1]!)) ?? defaultMeta(path);
+      return (await bundleMeta(path, bundleMatch[1]!, query.lang)) ?? defaultMeta(path);
     }
 
     // Old world link: /app/hub/:worldId (normally forwarded before reaching here)
@@ -1277,9 +1288,9 @@ export async function generateSitemaps(): Promise<SitemapFiles> {
   }
 
   // The public intro pages.
-  const introPaths = [...(hasPricingPage() ? [PRICING_PATH] : []), ...(hasAtelierPages() ? atelierPaths() : [])];
+  const introPaths = [...(hasPricingPage() ? [PRICING_PATH] : []), ...(hasCareersPage() ? careersPaths() : []), ...(hasAtelierPages() ? atelierPaths() : [])];
   for (const introPath of introPaths) {
-    pages.push({ xml: urlBlock(`${SITE_URL}${introPath}`, `    <changefreq>weekly</changefreq>\n    <priority>${introPath === PRICING_PATH || introPath === ATELIER_PATH ? "0.8" : "0.5"}</priority>\n`) });
+    pages.push({ xml: urlBlock(`${SITE_URL}${introPath}`, `    <changefreq>weekly</changefreq>\n    <priority>${introPath === PRICING_PATH || introPath === ATELIER_PATH || introPath === CAREERS_PATH ? "0.8" : "0.5"}</priority>\n`) });
   }
 
   // The genre pages. Their lists follow what is played, so they change daily.

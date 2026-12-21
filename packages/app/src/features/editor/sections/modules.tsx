@@ -13,7 +13,7 @@ import { DraftNumberInput } from "../components/condition-editor";
 import { ModuleActivationEditor } from "../components/module-activation-editor";
 import { ModuleContents } from "../components/module-contents";
 import { ModuleNoteField } from "../components/module-note-field";
-import { ShareModuleButton } from "@/edition/slots";
+import { ClubLockButton, ShareModuleButton } from "@/edition/slots";
 import { moduleActivationBadge } from "../lib/module-badge";
 import { DOCS_URLS } from "@/lib/docs-urls";
 
@@ -190,6 +190,7 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
   const addWorldbook = useEditorStore((s) => s.addWorldbook);
   const updateWorldbook = useEditorStore((s) => s.updateWorldbook);
   const removeWorldbook = useEditorStore((s) => s.removeWorldbook);
+  const serverWorldId = useEditorStore((s) => s.serverWorldId);
   const pendingFocus = useEditorStore((s) => s.pendingFocus);
   const clearPendingFocus = useEditorStore((s) => s.clearPendingFocus);
 
@@ -437,8 +438,9 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
           ) : !selected ? null : (
             <div className={cn("min-h-0 flex-1 overflow-y-auto", compact ? "px-4 py-3" : "px-6 py-4")}>
               <div className="mx-auto max-w-3xl space-y-5">
-                {/* Name row: what it is called, on or off, share, delete. */}
-                <div className="flex items-center gap-3">
+                {/* Name row: what it is called, on or off, members only, share, delete. In a narrow column the controls
+                    move under the name rather than squeezing it away. */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   {!isMobile && (
                     <button
                       type="button"
@@ -453,12 +455,14 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
                     value={selected.name}
                     onCommit={(v) => updateWorldbook(selected.id, { name: v })}
                     placeholder={t("modules.namePlaceholder")}
-                    className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-1 py-1 text-base font-extrabold text-foreground hover:border-border focus:border-primary/50 focus:bg-background focus:outline-none"
+                    className="min-w-[10rem] flex-1 rounded-lg border border-transparent bg-transparent px-1 py-1 text-base font-extrabold text-foreground hover:border-border focus:border-primary/50 focus:bg-background focus:outline-none"
                   />
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <div className="ml-auto flex shrink-0 items-center gap-3">
+                  <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
                     {t("modules.enable")}
                     <Switch on={selected.enabled !== false} onClick={() => updateWorldbook(selected.id, { enabled: !(selected.enabled !== false) })} />
                   </label>
+                  <ClubLockButton worldId={serverWorldId} kind="worldbooks" id={selected.id} />
                   <ShareModuleButton book={selected} className="px-2 py-1.5" />
                   <TwoTapDeleteButton
                     onConfirm={() => { removeWorldbook(selected.id); setSelectedId(CARD); }}
@@ -468,6 +472,7 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
                   >
                     <Trash2 className="h-4 w-4" />
                   </TwoTapDeleteButton>
+                  </div>
                 </div>
                 <div className="-mt-3 pl-1">
                   <ModuleNoteField book={selected} onChange={(note) => updateWorldbook(selected.id, { note })} />

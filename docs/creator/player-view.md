@@ -151,7 +151,7 @@ Use a live playtest to try it. Opening Settings keeps the scene mounted. Picking
 The default chat's input box gives players two tools:
 
 - **Write for me** (in the + menu): with the box empty, the AI writes the player's next move; with text in it, it expands that line into a fuller message. It writes only the player's own character, never other characters, and never moves the plot on. The result only fills the box, so the player edits and sends it. It runs on the player's chosen model and costs one call.
-- **Note to the AI** (in the + menu): a direction for the next reply only, like "slow down, let her speak first". It is not story text and never goes into the recap or memory. A small line on the player's message shows it.
+- **Note to the AI** (in the + menu): a direction for the next reply, like "slow down, let her speak first". The player can pin it to send it with every turn of that chat. It is not story text and never goes into the recap or memory. A small line on the player's message shows it.
 
 For cards where the player's own wording is the game (riddles, passwords), click the card on the canvas and turn **Write for me** off under **Player input**. In your own interface code, use `api.composeAssist()` and `api.sendMessage(text, attachments, { note })`; see the [API reference](/creator/advanced/08-api-reference).
 

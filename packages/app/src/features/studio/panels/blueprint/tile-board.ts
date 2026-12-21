@@ -53,6 +53,15 @@ export const TILE_TARGET_RATIO = 1.5;
  *  surface divided by hairlines, not as cards floating in a frame. */
 export const TILE_GAP = -1;
 
+/**
+ * Boxes: each block of a tile is a sheet of its own, with air round it (owner, 12/14: the lore, the
+ * variables and the memory read as one lump when they were regions of one sheet). The tile keeps
+ * every block where it was and in the same order; only the hairline between them becomes a gap, and
+ * the tile's edge an inset.
+ */
+export const BOX_GAP = 10;
+export const BOX_PAD = 10;
+
 /** A block's height at a given width. Widths matter: rows go two abreast in
  *  a wide block, chips wrap, previews scale. */
 export type HeightAt = (block: Block, width: number) => number;
@@ -66,6 +75,8 @@ export interface TileSlotOptions {
    *  worked on is laid out, and its block carries the switch between them.
    *  Unset (or no match) means the first. */
   openingId?: string;
+  /** Each block a sheet of its own (BOX_GAP between them, BOX_PAD inside the tile's edge). */
+  boxes?: boolean;
 }
 
 /**
@@ -176,34 +187,36 @@ export function tileSections(blocks: readonly Block[], opts: TileSlotOptions = {
 }
 
 /** Lay one frame's sections out as a tile at the given outer width. */
-function tileAt(width: number, sections: TileSection[], heightAt: HeightAt, headerH = FRAME_HEADER_H): Pick<FrameBox, "blocks" | "height"> {
-  // Edge to edge: the module's border IS the stack's border. A gutter here
-  // would put the parts back in a box and undo the point of butting them.
-  const inner = width;
-  const half = Math.ceil((inner - TILE_GAP) / 2);
+function tileAt(width: number, sections: TileSection[], heightAt: HeightAt, headerH = FRAME_HEADER_H, boxes = false): Pick<FrameBox, "blocks" | "height"> {
+  // Butted, edge to edge: the module's border IS the stack's border. As boxes, each block stands a
+  // little inside the tile's edge and apart from the next.
+  const pad = boxes ? BOX_PAD : 0;
+  const gap = boxes ? BOX_GAP : TILE_GAP;
+  const inner = width - pad * 2;
+  const half = boxes ? Math.floor((inner - gap) / 2) : Math.ceil((inner - TILE_GAP) / 2);
   const blocks: FrameBox["blocks"] = {};
   let y = headerH;
   let laid = 0;
 
   const layRow = (row: Block[]) => {
     const w = row.length > 1 ? half : inner;
-    let x = 0;
+    let x = pad;
     let rowH = 0;
     for (const block of row) rowH = Math.max(rowH, heightAt(block, w));
     for (const block of row) {
       // Both halves take the row's height: a ragged bottom edge reads as a
       // bug once the blocks touch.
       blocks[block.id] = { x, y, w, h: rowH };
-      x += w + TILE_GAP;
+      x += w + gap;
     }
-    y += rowH + TILE_GAP;
+    y += rowH + gap;
     laid++;
   };
 
   for (const section of sections) layRow(section.blocks);
 
-  const contentH = laid ? y - TILE_GAP - headerH : 0;
-  return { blocks, height: headerH + contentH + FRAME_RAIL_H };
+  const contentH = laid ? y - gap - headerH : 0;
+  return { blocks, height: headerH + contentH + (boxes && laid ? pad : 0) + FRAME_RAIL_H };
 }
 
 /**
@@ -228,11 +241,11 @@ export function tileFrame(
   let best: { width: number; layout: ReturnType<typeof tileAt> } | null = null;
   let bestScore = Infinity;
   for (const width of widths) {
-    const layout = tileAt(width, sections, heightAt, opts.headerH);
+    const layout = tileAt(width, sections, heightAt, opts.headerH, opts.boxes);
     const score = layout.height > 0 ? Math.abs(Math.log(width / layout.height / TILE_TARGET_RATIO)) : 0;
     if (score < bestScore) { best = { width, layout }; bestScore = score; }
   }
-  const chosen = best ?? { width: widths[0] ?? BLOCK_W, layout: tileAt(widths[0] ?? BLOCK_W, sections, heightAt, opts.headerH) };
+  const chosen = best ?? { width: widths[0] ?? BLOCK_W, layout: tileAt(widths[0] ?? BLOCK_W, sections, heightAt, opts.headerH, opts.boxes) };
   return { id: frame.id, width: chosen.width, height: chosen.layout.height, x: 0, y: 0, blocks: chosen.layout.blocks, open: true };
 }
 

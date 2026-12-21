@@ -62,6 +62,8 @@ const reactionEvaluator = new ReactionEvaluator();
 
 export type QuietTickResult =
   | { ran: false; reason: "none" | "not-due" | "busy" }
+  /** The AI the screen called is kept for the creator's club above this player's rank (lib/ai-call.ts). */
+  | { ran: false; reason: "club_only"; ai: { id: string }; rankId: string; rankName: string | null }
   | { ran: true; spoke: false; speaker: { id: string; name: string } }
   | {
       ran: true;

@@ -198,7 +198,7 @@ export function PlaytestRuntimeLog({ sessionId, overlay = false, desk }: {
 
   const varButton = (rootId: string, suffix = "") => {
     const v = variable(rootId);
-    return <span className={cn("truncate", v ? "text-sky-300" : "text-muted-foreground")}>{v?.name ?? rootId}{suffix}</span>;
+    return <span className={cn("max-w-[45%] shrink-0 truncate", v ? "text-sky-300" : "text-muted-foreground")}>{v?.name ?? rootId}{suffix}</span>;
   };
   const hintLine = (v: Variable | undefined) => {
     const hint = changeHint(v);
@@ -408,6 +408,27 @@ export function PlaytestRuntimeLog({ sessionId, overlay = false, desk }: {
             </div>
             {sourceWhy(c.source, c.rootId)}
           </Item>)}
+        </Group>}
+        {/* The background AIs this turn woke: they answer after the reply, so
+            this fills in while the column is open. */}
+        {current?.background && <Group title={t("studio.why.bg.title", { defaultValue: "后台 AI" })}>
+          <Item>
+            <div data-why-background={current.background.status} className="flex items-baseline gap-1.5 text-xs">
+              <span className="min-w-0 truncate text-foreground">{current.background.ais.map((a) => a.name).join("、")}</span>
+              <span className={cn("ml-auto shrink-0 text-[11px]", current.background.status === "waiting" ? "text-amber-300" : "text-muted-foreground")}>
+                {current.background.status === "running" ? t("studio.why.bg.running", { defaultValue: "在跑…" })
+                  : current.background.status === "waiting" ? t("studio.why.bg.waiting", { defaultValue: "没跑" })
+                  : current.background.changes.length > 0 ? t("studio.why.bg.wrote", { defaultValue: "改了" })
+                  : t("studio.why.bg.nothing", { defaultValue: "没改数" })}
+              </span>
+            </div>
+            {current.background.status === "waiting" && <p className="text-[11.5px] leading-relaxed text-foreground/80">
+              {t("studio.why.bg.waitingWhy", { defaultValue: "要先同意它扣蘑菇币，下回合才会跑。" })}</p>}
+            {current.background.changes.map((c) => <div key={c.variableId} className="flex items-baseline gap-1.5 text-xs tabular-nums">
+              {varButton(c.variableId)}
+              <span className="min-w-0 truncate text-muted-foreground">{show(c.oldValue)} → <span className="text-foreground">{show(c.newValue)}</span></span>
+            </div>)}
+          </Item>
         </Group>}
         {current && current.changes.length === 0 && current.kind !== "action" && held.length === 0 && <p className="text-[11.5px] text-muted-foreground">
           {current.trace ? t("studio.why.nothing", { defaultValue: "这回合没有数变化。" }) : t("studio.why.oldServer", { defaultValue: "这次没有返回来源信息。" })}</p>}

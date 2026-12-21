@@ -111,7 +111,7 @@ describe("agent checklist and mid-run messages", { concurrency: false }, () => {
     const f = await fixture();
     const provider = new ScriptedProvider([
       text("All set.", () => queueSteer(f.runId, { id: "s2", text: "再加一个嫉妒值" })),
-      text("Added jealousy too."),
+      text("Jealousy noted for the next step."),
     ]);
     const events = await runLoop(f, provider);
     assert.equal(provider.calls.length, 2);

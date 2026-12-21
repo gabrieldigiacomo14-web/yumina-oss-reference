@@ -4,6 +4,7 @@ import { gameComponentSchema as _gameComponentSchema } from "./component-schemas
 import { uiBlueprintSchema as _uiBlueprintSchema } from "./ui-blueprint-schema.js";
 import { uiDocSchema as _uiDocSchema } from "../ui-doc/schema.js";
 import { sceneSchema as _sceneSchema } from "../spatial/schemas.js";
+import type { WorldAi } from "../types/index.js";
 
 /** A story-illustration LoRA binding (ImageLoraBinding). */
 export const imageLoraBindingSchema = z.object({
@@ -42,7 +43,11 @@ export const worldbookActivationSchema = z.union([
 ]);
 
 /** Whose text this is, on a copy of someone else's card (WorldEntry.sealed). */
-export const sealedMarkSchema = z.object({ by: z.string().min(1), from: z.string().optional() });
+export const sealedMarkSchema = z.object({
+  by: z.string().min(1),
+  from: z.string().optional(),
+  club: z.object({ rankId: z.string(), rankName: z.string().nullable() }).optional(),
+});
 
 export const variableFieldSchema = z.object({
   path: z.string().min(1).max(200),
@@ -104,7 +109,17 @@ export const memoryNameSchema = z.object({
   id: z.string().min(1).max(128),
   name: z.string().min(1).max(200),
   note: z.string().max(1000).optional(),
+  // "transcript": a memory the game writes to (room/game-memory.ts); absent: a name only
+  kind: z.literal("transcript").optional(),
 });
+
+/** The memories an AI is handed the last lines of: `sees.memories` on a station, `knows.memories` on an AI. */
+export const readMemoriesSchema = z.array(z.object({
+  id: z.string().min(1).max(128),
+  limit: z.number().int().min(1).max(60).optional(),
+})).max(8);
+/** The memories an AI's words are added to. */
+export const addsToSchema = z.array(z.string().min(1).max(128)).max(8);
 
 /** A named group of variables ("Tavern stats"): see state/variable-sets.ts. */
 export const variableSetSchema = z.object({
@@ -503,6 +518,18 @@ export const aiOutputFieldSchema = z.object({
   ]).optional(),
 });
 
+/**
+ * The shortest time a called AI may be given for one try, in seconds. Games that race a model
+ * against a clock use 1.6 to 3 seconds for a short line (1984's line writers; Ubar starts a second
+ * request at 3 s); a text model's first words rarely arrive in under a second, so a lower floor
+ * would only turn calls into fallback lines.
+ */
+export const AI_CALL_MIN_TIMEOUT_SEC = 1.5;
+export const AI_CALL_MAX_TIMEOUT_SEC = 120;
+const aiCallTimeoutSchema = z.number().min(AI_CALL_MIN_TIMEOUT_SEC).max(AI_CALL_MAX_TIMEOUT_SEC);
+/** The one fallback a called AI may name: the model the player's own AIs run on. */
+const aiFallbackModelSchema = z.enum(["player"]);
+
 export const moduleStationSchema = z.object({
   kind: z.enum(["narrator", "worker", "custom"]),
   // what the AI makes beyond words and fields ("picture", "speech", "video"): kept so a turn can act on it
@@ -527,17 +554,24 @@ export const moduleStationSchema = z.object({
     ownThread: z.boolean().optional(),
     // lorebooks it is given by name ("card" is the card's own); absent keeps what its kind always had
     lore: z.array(z.string().min(1).max(128)).max(12).optional(),
+    // memories the game writes to that it is handed the last lines of
+    memories: readMemoriesSchema.optional(),
   }).optional(),
+  // memories the game writes to that its words are added to
+  addsTo: addsToSchema.optional(),
   // the variables (or variable sets) it may change; absent keeps the rules its kind always had
   writes: z.object({ variables: z.array(z.string().min(1).max(200)).max(40).optional() }).optional(),
   pieces: z.array(aiPromptPieceSchema).max(20).optional(),
   output: z.array(aiOutputFieldSchema).max(20).optional(),
   say: z.string().max(80).optional(),
   onError: z.object({
-    timeoutSec: z.number().int().min(5).max(120).optional(),
+    // how long one try may take; fractions of a second are allowed (AI_CALL_MIN_TIMEOUT_SEC)
+    timeoutSec: aiCallTimeoutSchema.optional(),
     retries: z.number().int().min(0).max(3).optional(),
     fallback: z.array(z.string().max(1000)).max(30).optional(),
     randomChoice: z.boolean().optional(),
+    // what to run on, once, when its own model cannot serve: "player" is the model the player's AIs use
+    fallbackModel: aiFallbackModelSchema.optional(),
   }).optional(),
   cooldownSec: z.number().int().min(0).max(3600).optional(),
   maxTokens: z.number().int().min(50).max(4000).optional(),
@@ -546,7 +580,8 @@ export const moduleStationSchema = z.object({
 });
 
 // ── An AI as a first-class item of the card (see WorldAi in types/index.ts). ──
-// Not part of worldDefinitionSchema yet: cards are still saved with stations.
+// A card is saved with these in `ais` (`worldForStorage`); `migrateWorldDefinition` reads them back
+// into `worldbooks[].station`, which is what every reader still looks at.
 
 const aiRefSchema = z.string().min(1).max(128);
 /** A role or a product: a short lowercase word, so a later one still parses. */
@@ -595,14 +630,16 @@ export const worldAiSchema = z.object({
     }).optional(),
     sources: z.array(worldAiSourceSchema).max(12).optional(),
     pieces: z.array(aiPromptPieceSchema).max(20).optional(),
+    memories: readMemoriesSchema.optional(),
   }),
+  addsTo: addsToSchema.optional(),
   // the variables (or variable sets) it may change; absent keeps the rules its kind always had
   changes: z.object({ values: z.array(z.string().min(1).max(200)).max(40).optional() }).optional(),
   makes: aiWordSchema,
   returns: z.array(aiOutputFieldSchema).max(20).optional(),
   wordsTo: z.string().max(80).optional(),
   onFail: z.object({
-    timeoutSec: z.number().int().min(5).max(120).optional(),
+    timeoutSec: aiCallTimeoutSchema.optional(),
     retries: z.number().int().min(0).max(3).optional(),
     lines: z.array(z.string().max(1000)).max(30).optional(),
     anyAllowed: z.boolean().optional(),
@@ -613,7 +650,19 @@ export const worldAiSchema = z.object({
     pin: z.string().max(200).optional(),
     maxTokens: z.number().int().min(50).max(4000).optional(),
     temperature: z.number().min(0).max(1.5).optional(),
+    // what to run on, once, when the pinned model cannot serve
+    fallback: aiFallbackModelSchema.optional(),
   }),
+  // How the stored module spelled what this AI says in one way (world/ais.ts): written back as long
+  // as the AI is unchanged (`at`), so a card saved with `ais` reads back exactly as it was.
+  spelled: z.object({
+    at: z.string().max(16),
+    station: z.record(z.string(), z.unknown()).optional(),
+    drop: z.array(z.string().max(60)).max(40).optional(),
+    book: z.record(z.string(), z.unknown()).optional(),
+    bookDrop: z.array(z.string().max(60)).max(20).optional(),
+    noStation: z.boolean().optional(),
+  }).optional(),
 });
 
 /** A situation can also be a door the player opens by saying a word — a
@@ -883,6 +932,10 @@ export const worldDefinitionSchema = z.object({
   entryFolders: z.array(entryFolderSchema).optional(),
   loreUiBindings: z.array(loreUiBindingSchema).optional(),
   worldbooks: z.array(worldbookSchema).optional(),
+  // The card's AIs as one list (world/ais.ts), the shape a card is saved in (`worldForStorage`).
+  // Kept as written: `readAis` reads each one and skips what this engine cannot read, so one
+  // unreadable AI from a later engine never makes the whole card invalid.
+  ais: z.array(z.custom<WorldAi>()).max(200).optional(),
   editorMode: z.enum(["simple", "advanced"]).optional(),
   // 回复处理 — see parser/reply-rules.ts.
   replyRules: z.array(z.object({
@@ -902,6 +955,7 @@ export const worldDefinitionSchema = z.object({
     .object({
       version: z.number(),
       cardTitle: z.string().max(80).optional(),
+      aiNames: z.record(z.string().max(300), z.string().max(60)).optional(),
       nodes: z.record(z.string(), 
         z.object({
           x: z.number(),

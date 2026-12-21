@@ -61,13 +61,48 @@ There are two ways to put a world in the club:
 - In the publish window, choose **Subscribers only** under visibility. Pick the lowest tier under **From**, and under **Open to everyone** pick **Members only**, **In 7 days** or **In 30 days**.
 - In **Club worlds**, press **Add works to the club** and pick worlds.
 
-A club world is listed on Discover with a lock, and its page shows your club and the tier it needs. Only you and members on that tier or above can play it. A world you have not published yet stays hidden until you publish it.
+Putting a card in your club locks its other language versions too, so you do it once. A club world is listed on Discover with a lock, and its page shows your club and the tier it needs. Only you and members on that tier or above can play it. A world you have not published yet stays hidden until you publish it.
 
 You can put a world in the club that people already play. Before you confirm, Yumina shows how many players would need to join to keep going. Their saves stay. They are told once, and a player hears that a given world locked at most once a month.
 
 On its open date the world becomes free for everyone and is listed like any public world, and your followers and members are told. **Open now** opens it early. A world that opened can go **Back into the club** a day after it opened, at the soonest.
 
 **Take out of the club** depends on the world's past. A world that was public before goes back to everyone, free. A world that was only ever the club's is unpublished, and members can no longer play it. You can publish it again from its publish settings.
+
+## Members-only content
+
+A world everyone can play can still keep some of itself for your club: a route, an opening, a few characters, a mini game, a voice or a picture. While your club is open and has tiers, a lock shows up in these places:
+
+- **Members only** in the publish settings lists everything on the card you can lock, by kind, with a tier picker for each.
+- In the Studio, where you edit scenarios, openings, entries and folders, variables, behaviors, voices and assets, and on the canvas blocks: press the lock and pick a tier. Locked parts on the canvas show 🔒 and the tier name.
+- A playtest can show the card as everyone, a non-member or one tier's member sees it.
+
+A tier means "this tier and up". Changes apply at once, with no review. Every language version of the same card shares these settings, so you set them once.
+
+| What you lock | A player below the tier |
+|---|---|
+| Scenario | Gets none of it: its entries, variables, behaviors and the AIs placed in it are all gone, and the story plays as if it weren't there |
+| Opening | Doesn't get that opening when a story starts. Until their first message, the top of the chat shows it with a lock; pressing it opens the join window |
+| Entry, folder | The AI never reads it. The card shows 🔒 and the tier's name |
+| Variable | Gets none of it: the AI doesn't see it and the interface can't read it |
+| Behavior | It doesn't run. A behavior written as code isn't sent to them |
+| AI | Isn't there. When the interface calls it with `api.callAi`, the answer has `clubOnly: true` instead of an error |
+| Voice | Lines are read in the narrator's voice or the default one instead |
+| Asset | Every address on the card that points to the file is taken out |
+| Illustration model | Illustrations are drawn without it |
+
+When you save, Yumina warns you if every opening is locked, or if a locked scenario is one every opening enters. You can still save.
+
+What players see:
+
+- The world's page says "This card has members-only content", with **Join the club** beside it, which opens the join window on the right tier. A member one tier short sees **Upgrade**. Members see "This card's members-only content is unlocked".
+- When a membership ends, the save stays. From the next turn the members-only content is gone, and if the story was in it, the chat says "Members' content is closed" once. Renewing brings the content back, with the locked variables' values.
+- A multiplayer story goes by the lowest tier in the room: one player below it keeps that part out for everyone.
+- A copy anyone else makes has no members-only content, a member's copy included. Your own copy keeps it.
+
+You, the people who edit the card with you, and Yumina's admins always see everything, and review sees everything too.
+
+The interface code goes to every player whole, so it can't be locked. It can read `api.club` (`member`, `rankName`, `meetsRank(rankId)`) to show members their way in; someone who digs the code out still can't play the members' part, because the server never sends them its scenarios, variables or AIs. Asset files work the same way: non-members never get the address, but anyone a member passes it to can open it. A member's chat log, and anything they share from it, holds the members' story.
 
 ## Packs, models, elements and works
 
@@ -79,6 +114,8 @@ Where you share a bundle, a model, an element, or a picture, video or music, you
 | Models | Only members at the tier or above can generate with it or bind it to a world. A world it is already bound to keeps drawing for every player. |
 | Elements | Only members at the tier or above can take it. What they have taken stays theirs. |
 | Pictures, videos, music | Only members at the tier or above see the original. Everyone else sees a blurred cover, and it stays out of the Plaza until it opens. A work shared with the club is reviewed first. |
+| Prompts | Only members at the tier or above can install it. What they have installed keeps working for them. |
+| Recipes | Only members at the tier or above can use it. Everyone else sees what it makes, not its steps. A member who used it keeps it after their membership ends. |
 
 Taking an item out works like a world: one shared only with the club stops being shared, and one that was public before goes back to everyone. What members already took stays theirs.
 

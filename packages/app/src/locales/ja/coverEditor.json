@@ -2632,11 +2632,11 @@
         "serverRestart": "タスクの途中でサーバーが再起動しました。もう一度お試しください。",
         "superseded": "このタスクは新しいリクエストに置き換えられました。",
         "stopped": "停止しました。",
-        "noCredits": "続けるためのキノコが足りません。チャージしてから再試行してください。"
+        "noCredits": "続けるためのマッシーが足りません。チャージしてから再試行してください。"
       },
-      "turnEstimate": "約 {{count}} mushies〜",
+      "turnEstimate": "約 {{count}} マッシー〜",
       "turnEstimateCold": "1時間ぶりの最初の送信は高め（キャッシュ作成）",
-      "turnCost": "このターン：{{count}} mushies",
+      "turnCost": "このターン：{{count}} マッシー",
       "generatingTool": "作成中：{{tool}}"
     },
     "sidebar": {
@@ -2843,6 +2843,7 @@
         "apply_changes": "まとめて変更",
         "edit_ui_doc": "画面を編集",
         "read_ui_doc": "画面を見る",
+        "read_map": "マップを見る",
         "read_entities": "カードの中身を見る",
         "read_entity": "カードの中身を見る",
         "grep_world": "カード内を検索",

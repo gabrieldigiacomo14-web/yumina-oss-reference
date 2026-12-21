@@ -9,6 +9,8 @@ import { useWorldsStore } from "@/stores/worlds";
 import { LANGUAGE_LABELS, LANGUAGE_SHORT, currentVariantTrigger, variantRowLabels } from "@/lib/languages";
 import { LanguageSelectDialog } from "@/components/language-select-dialog";
 import { TranslateVariantDialog } from "./translate-variant-dialog";
+import { useFeature } from "@/edition/edition";
+import { VERSION_STATE, versionState } from "./version-state";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,6 +54,11 @@ export function VariantTabBar({ compact = false, header = false, readOnly: readO
   const saving = useEditorStore((s) => s.saving);
   const loadingWorld = useEditorStore((s) => s.loadingWorld);
   const worldIsPublished = useEditorStore((s) => s.worldIsPublished);
+  // The open version's own state comes from the editor, the same place the
+  // publish control reads it: the list is only as fresh as its last load.
+  const worldStatus = useEditorStore((s) => s.worldStatus);
+  const heldStatus = useEditorStore((s) => s.pendingEdit?.status ?? null);
+  const showsPublishState = useFeature("publishing");
   const language = useEditorStore((s) => s.language);
   const worldName = useEditorStore((s) => s.worldDraft.name);
   const variantLabel = useEditorStore((s) => s.variantLabel);
@@ -77,6 +84,9 @@ export function VariantTabBar({ compact = false, header = false, readOnly: readO
   const [showCreateLangPicker, setShowCreateLangPicker] = useState(false);
   const [changeLangTargetId, setChangeLangTargetId] = useState<string | null>(null);
   const [showTranslate, setShowTranslate] = useState(false);
+  // Opened from a version's "needs update" mark: that language's changes and price, translated from the
+  // original (`from`), whichever version is open.
+  const [updateTarget, setUpdateTarget] = useState<{ from: string; lang: string } | null>(null);
   // A card in none of the AI translation languages still shows the item: the dialog says to set
   // the card's language and opens that picker.
   const existingLanguages = useMemo(() => new Set(variants.map((v) => v.language ?? "").filter(Boolean)), [variants]);
@@ -350,12 +360,21 @@ export function VariantTabBar({ compact = false, header = false, readOnly: readO
   }
   const multipleLanguages = langGroups.length > 1;
   const rowLabels = variantRowLabels(tabs);
+  // Each version's publish state, in the publish control's own words. The open one reads the editor (what the
+  // control reads); a list that came without the Studio's extras says nothing rather than guess.
+  const rowStates = new Map(tabs.map((v) => [v.id, !showsPublishState ? null
+    : v.id === serverWorldId ? versionState(worldStatus, heldStatus)
+    : v.pendingEdit === undefined ? null : versionState(v.status, v.pendingEdit)] as const));
+  // The words on show, so every row can keep room for the longest and the dots stand in one column.
+  const stateWords = [...new Set([...rowStates.values()].flatMap((state) => (state ? [t(VERSION_STATE[state].label)] : [])))];
+  const updateSource = updateTarget ? variants.find((v) => v.id === updateTarget.from) ?? null : null;
   const translateDialog = canTranslate && serverWorldId ? (
     <TranslateVariantDialog
       open={showTranslate}
       onClose={() => setShowTranslate(false)}
-      worldId={serverWorldId}
-      currentLanguage={language}
+      startLanguage={updateSource ? updateTarget!.lang : undefined}
+      worldId={updateSource?.id ?? serverWorldId}
+      currentLanguage={updateSource ? updateSource.language : language}
       existingLanguages={existingLanguages}
       destination={destination}
       onChangeLanguage={() => setChangeLangTargetId(serverWorldId)}
@@ -450,29 +469,47 @@ export function VariantTabBar({ compact = false, header = false, readOnly: readO
                 )}
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-[min(22rem,calc(100vw-1.5rem))]">
-              {langGroups.map((group) => (
-                <div key={group.lang ?? "_none"}>
-                  {multipleLanguages && (
-                    <div className="px-2 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/50">
-                      {langBadge(group.lang) ?? t("variantBar.noLanguage", "Lang")}
-                    </div>
-                  )}
-                  {group.items.map((variant) => {
-                    const isActive = variant.id === serverWorldId;
-                    const label = rowLabels.get(variant.id) ?? displayLabel(variant);
-                    const badge = langBadge(variant.language);
-                    const isDeleting = deleting === variant.id;
-                    const showPrimaryStar = variant.isPrimaryVariant && group.items.length >= 2;
+            {/* As wide as its longest row needs, between the old menu's width and a little more for the states.
+                The versions scroll on their own, so the actions under them stay in view however many there are. */}
+            <DropdownMenuContent align="start" collisionPadding={12} className="flex w-max min-w-[min(20rem,calc(100vw-1.5rem))] max-w-[min(26rem,calc(100vw-1.5rem))] flex-col overflow-y-hidden">
+              <div className="min-h-9 shrink overflow-y-auto overscroll-contain">
+              {langGroups.flatMap((group) => group.items.map((variant, index) => {
+                const isActive = variant.id === serverWorldId;
+                const label = rowLabels.get(variant.id) ?? displayLabel(variant);
+                const isDeleting = deleting === variant.id;
+                const showPrimaryStar = variant.isPrimaryVariant && group.items.length >= 2;
+                const state = rowStates.get(variant.id) ?? null;
+                const updateFrom = !readOnly && ownsCard && variant.language ? variant.updateFrom ?? null : null;
 
-                    return (
-                      <DropdownMenuItem
-                        key={variant.id}
-                        onClick={() => handleSwitch(variant.id)}
-                        disabled={isActive || loadingWorld || saving || creating || isDeleting}
-                        className={cn("gap-2", isActive && "bg-primary/10")}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                return (
+                  <DropdownMenuItem
+                    key={variant.id}
+                    // Typing a letter still finds a version by its name, not by the words beside it.
+                    textValue={label}
+                    onClick={(e) => {
+                      // The mark is the one part of the row that does not switch: it opens that version's update.
+                      if (updateFrom && (e.target as HTMLElement).closest("[data-update-translation]")) {
+                        setUpdateTarget({ from: updateFrom, lang: variant.language! });
+                        setShowTranslate(true);
+                        return;
+                      }
+                      void handleSwitch(variant.id);
+                    }}
+                    disabled={loadingWorld || saving || creating || isDeleting}
+                    // A long name gives way first; when the state still does not fit (long words in
+                    // some languages, a narrow phone) it drops to a second line.
+                    className={cn("flex-wrap gap-x-2 gap-y-0.5", isActive && "bg-primary/10")}
+                  >
+                    {/* The language once per language, in its own column: its versions sit under it. */}
+                    {multipleLanguages && (
+                      <span className="w-6 shrink-0 text-center text-[10px] font-bold uppercase text-muted-foreground">
+                        {index === 0 ? langBadge(group.lang) ?? t("variantBar.noLanguage", "Lang") : null}
+                      </span>
+                    )}
+                    {/* The "needs update" mark sits under the name, so it never takes the name's room. */}
+                    <span className="flex min-w-[7rem] flex-1 flex-col items-start gap-0.5">
+                      <span className="flex min-w-0 max-w-full items-center gap-2">
+                        <span className="min-w-0 truncate" title={label}>{label}</span>
                         {showPrimaryStar && (
                           <span className="shrink-0" title={t("variantBar.primaryExplainer", "一种语言可以做好几个版本。带 ★ 的「主」是别人浏览时看到的那个；其它版本玩家点进卡片后也能选来玩。")}>
                             <Star
@@ -481,16 +518,35 @@ export function VariantTabBar({ compact = false, header = false, readOnly: readO
                             />
                           </span>
                         )}
-                        <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
-                          {badge ?? t("variantBar.noLanguage", "Lang")}
+                      </span>
+                      {updateFrom && (
+                        <span
+                          data-update-translation
+                          className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-foreground/25 px-1.5 py-px text-[10px] font-medium text-foreground/90 transition-colors hover:border-foreground/60 hover:text-foreground"
+                        >
+                          {t("variantBar.needsUpdate")}
                         </span>
-                        {isActive && <Check className="h-4 w-4 text-primary" />}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </div>
-              ))}
+                      )}
+                    </span>
+                    <span className="ml-auto flex shrink-0 items-center gap-2">
+                      {stateWords.length > 0 && (
+                        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-muted-foreground">
+                          {state && <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", VERSION_STATE[state].dot)} />}
+                          <span className="inline-grid">
+                            {stateWords.map((word) => <span key={word} aria-hidden className="invisible col-start-1 row-start-1">{word}</span>)}
+                            {state && <span className="col-start-1 row-start-1">{t(VERSION_STATE[state].label)}</span>}
+                          </span>
+                        </span>
+                      )}
+                      {/* The tick keeps its place on every row, so the states line up. */}
+                      <span className="flex w-4 shrink-0 justify-end">{isActive && <Check className="h-4 w-4 text-primary" />}</span>
+                    </span>
+                  </DropdownMenuItem>
+                );
+              }))}
+              </div>
 
+              <div className="shrink-0">
               {current && !readOnly && (
                 <>
                   <DropdownMenuSeparator />
@@ -553,13 +609,14 @@ export function VariantTabBar({ compact = false, header = false, readOnly: readO
                     {t("variantBar.newVariant", "New Variant")}
                   </DropdownMenuItem>
                   {canTranslate && (
-                    <DropdownMenuItem onClick={() => setShowTranslate(true)} disabled={creating || saving || loadingWorld}>
+                    <DropdownMenuItem onClick={() => { setUpdateTarget(null); setShowTranslate(true); }} disabled={creating || saving || loadingWorld}>
                       <Languages className="mr-2 h-4 w-4" />
                       {t("translate.menu")}
                     </DropdownMenuItem>
                   )}
                 </>
               )}
+              </div>
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -764,7 +821,7 @@ export function VariantTabBar({ compact = false, header = false, readOnly: readO
       </button>
       {canTranslate && ownsCard && (
         <button
-          onClick={() => setShowTranslate(true)}
+          onClick={() => { setUpdateTarget(null); setShowTranslate(true); }}
           disabled={creating || saving || loadingWorld}
           title={t("translate.menu")}
           className="flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-white/10 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-white/20 hover:bg-white/5 hover:text-foreground disabled:opacity-40 disabled:pointer-events-none"

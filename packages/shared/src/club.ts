@@ -4,6 +4,7 @@
  * Pure: no database, no clock of its own.
  */
 import type { ClubPostItem } from "./club-items.js";
+import type { DetectedLang } from "./utils/detect-lang.js";
 
 // ── Opening a club (8.1) ──
 /** The account level a creator needs: 30 experience (level 2 before levels doubled, 2026-12-05). */
@@ -314,9 +315,11 @@ export interface ClubMine {
 
 /** A post: its title ("" when it has none), its words, and the club's worlds and items it shows with them. */
 export interface ClubPostView {
-  id: string; title: string; text: string; at: string; rankId: string; items: ClubPostItem[];
+  id: string; title: string; text: string; at: string; /** Null: written for everyone. */ rankId: string | null; items: ClubPostItem[];
   /** The pictures uploaded for it, as addresses, in the creator's order. */ images?: string[];
   /** On a post the viewer cannot read: the address of its first picture, blurred past recovery. */ veil?: string | null;
+  /** Asked for in a language (?ui=): the one it is written in, and its title and words in the reader's, once made. */
+  lang?: DetectedLang; translatedTitle?: string | null; translated?: string | null;
 }
 /** A post the viewer's rank does not open, as its title and what it shows. Never its words. */
 export type ClubPostTeaser = Omit<ClubPostView, "text" | "images">;
@@ -338,7 +341,7 @@ export interface ClubChatMember {
 }
 
 export type ClubChatLine =
-  | { id: string; by: string; at: string; replyTo: string | null; says: string }
+  | { id: string; by: string; at: string; replyTo: string | null; says: string; /** Asked for in a language (?ui=): see ClubPostView. */ lang?: DetectedLang; translated?: string | null }
   | { id: string; by: string; at: string; replyTo: null; poll: { asks: string; options: { id: string; says: string; votes: number }[]; mine: string | null } };
 
 export interface ClubChatView {
@@ -348,8 +351,10 @@ export interface ClubChatView {
   members: number;
   /** Oldest first. */
   lines: ClubChatLine[];
-  pinned: { id: string; by: string; says: string } | null;
+  pinned: { id: string; by: string; says: string; lang?: DetectedLang; translated?: string | null } | null;
   me: { mutedUntil: string | null; notifications: boolean; pinned: boolean };
+  /** Asked for in a language (?ui=): the room's lines of the last ten minutes that have a translation, by id, for lines a poll already holds. */
+  translated?: Record<string, string>;
 }
 
 /** One member in the creator's own list: who holds a rank now, and the ones the creator removed. */

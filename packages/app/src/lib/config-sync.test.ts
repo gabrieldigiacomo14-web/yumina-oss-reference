@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAX_PINNED_MODELS, DEFAULT_PINNED_MODELS, DEFAULT_POOL, SHIPPED_DEFAULT_PINNED_MODELS, SHIPPED_DEFAULT_POOLS } from "@yumina/shared";
+import { MAX_PINNED_MODELS, DEFAULT_PINNED_MODELS, DEFAULT_POOL, SHIPPED_DEFAULT_PINNED_MODELS, SHIPPED_DEFAULT_POOLS, applyModelRedirect } from "@yumina/shared";
 
 /**
  * Regressions for "I pinned a model, refreshed, and the star was gone".
@@ -278,7 +278,10 @@ test("an edited pin row or pool is the owner's and is left alone", async () => {
   await useConfigStore.getState().syncFromServer();
 
   const state = useConfigStore.getState();
-  assert.deepEqual(state.pinnedModels, pins);
+  // The owner's models in the owner's order. A model retired since (Hunyuan 3, 2026-12-14) shows as its
+  // successor, as any saved model does; that is not a move to today's default.
+  assert.deepEqual(state.pinnedModels, pins.map(applyModelRedirect));
+  assert.notDeepEqual(state.pinnedModels, [...DEFAULT_PINNED_MODELS]);
   assert.deepEqual(state.modelPool.map((e) => [e.modelId, e.weight]), pool.map((e) => [e.modelId, e.weight]));
 });
 

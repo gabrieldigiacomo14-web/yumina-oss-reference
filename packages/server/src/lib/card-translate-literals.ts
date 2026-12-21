@@ -26,6 +26,7 @@
  * long; riskyPattern() rejects the obvious shapes before they are even compiled.
  */
 import { parse } from "@babel/parser";
+import { codeQuotes, sentenceValue } from "./card-translate-fields.js";
 
 /**
  * Every evaluation of a card-author pattern is wrapped in enter/leave, keyed by the pattern's source. A no-op on
@@ -429,7 +430,19 @@ export function cardLiterals(schema: Record<string, any>, skip: PatternSkip = {}
     for (const o of Array.isArray(v.options) ? v.options : []) { const x = typeof o === "string" ? o : o?.value ?? o?.id; if (typeof x === "string") lit.values.add(x); }
     if (v.type === "json") jsonKeys(v.defaultValue, lit.keys);
   }
-  const ruleValues = (o: any): void => { if (Array.isArray(o)) o.forEach(ruleValues); else if (o && typeof o === "object") { if (typeof o.value === "string" && o.value.length < 40) lit.values.add(o.value); Object.values(o).forEach(ruleValues); } };
+  // What conditions compare and the states effects write. Not a sentence an effect writes (a note for the narrator:
+  // text, translated), and not what a behaviour looks for in a message (a name the narrator writes: it follows the
+  // glossary). Either one stays when something else in the card compares it.
+  // A sentence the card's code quotes too may be checked there through a constant: that one is a value like the rest.
+  const inCode = codeQuotes(schema);
+  const sentence = (v: string) => (["zh", "ko", "ru", "en"] as const).some((l) => sentenceValue(v, l)) && !inCode(v);
+  const ruleValues = (o: any, writes = false, under = ""): void => {
+    if (Array.isArray(o)) o.forEach((x) => ruleValues(x, writes, under));
+    else if (o && typeof o === "object") {
+      if (typeof o.value === "string" && o.value.length < 40 && under !== "content" && !(writes && sentence(o.value))) lit.values.add(o.value);
+      for (const [k, v] of Object.entries(o)) ruleValues(v, writes || k === "actions" || k === "then", k);
+    }
+  };
   ruleValues(schema.rules ?? []); ruleValues(schema.reactions ?? []);
   return lit;
 }

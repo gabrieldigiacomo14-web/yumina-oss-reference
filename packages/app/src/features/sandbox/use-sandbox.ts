@@ -180,6 +180,10 @@ export function useSandbox(opts: {
     bridgeRef.current?.restoreComposerDraft(text);
   }, []);
 
+  const restoreKeptNote = useCallback((sessionId: string) => {
+    bridgeRef.current?.restoreKeptNote(sessionId);
+  }, []);
+
   const restoreTranscriptPosition = useCallback((accountId: string, sessionId: string) => {
     bridgeRef.current?.restoreTranscriptPosition(accountId, sessionId);
   }, []);
@@ -241,6 +245,7 @@ export function useSandbox(opts: {
     sendVoicePlaybackFrame,
     sendFaceFrame,
     restoreComposerDraft,
+    restoreKeptNote,
     restoreTranscriptPosition,
     sendRoomFrame,
     sendVoiceEvent,

@@ -117,7 +117,7 @@ export function createWorldFeedbackService(database: Database, dependencies: {
     return row;
   }
   function editable(createdAt: Date | null) {
-    if (!createdAt || Date.now() - createdAt.getTime() >= 180_000) fail(409, "The 3-minute editing window has ended");
+    if (!createdAt || Date.now() - createdAt.getTime() >= 3_600_000) fail(409, "The 1-hour editing window has ended");
   }
   async function rateable(tx: Transaction, row: { userId: string; worldId: string }, rating: number, reasons: unknown, content: string | null, existing: string | null) {
     const w = await world(tx, row.worldId, { id: row.userId });

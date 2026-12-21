@@ -101,6 +101,11 @@ export default defineConfig({
         target: apiTarget,
         changeOrigin: true,
       },
+      // The careers pages are written by the server, outside the app.
+      "^/careers(/.*)?(\\?.*)?$": {
+        target: apiTarget,
+        changeOrigin: true,
+      },
       // A game's scan-to-sign-in page: /l and /l/<code> (not /login, /library).
       "^/l(/[A-Za-z0-9-]*)?(\\?.*)?$": {
         target: apiTarget,

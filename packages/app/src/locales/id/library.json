@@ -239,7 +239,8 @@
     "lastPlayed": "Terakhir Dimainkan",
     "lastEdited": "Terakhir Diedit",
     "created": "Dibuat",
-    "tokens": "Token",
+    "tokens": "Token konten",
+    "turnTokens": "Token per giliran",
     "estTime": "Perkiraan Waktu",
     "share": "Bagikan",
     "inviteTesters": "Undang teman untuk mencoba",
@@ -286,6 +287,7 @@
     "totalPlaytime": "Total waktu bermain",
     "openGallery": "Buka galeri ({{count}} gambar)",
     "galleryImageAlt": "Gambar galeri {{index}} dari {{total}}",
+    "galleryVideoAlt": "Video galeri {{index}} dari {{total}}",
     "updateHistory": "Riwayat pembaruan",
     "updateHistorySaveFirst": "Simpan dunia ini untuk melihat riwayat pembaruannya.",
     "updateHistoryLoading": "Memuat riwayat pembaruan...",
@@ -920,7 +922,7 @@
         "gptImage2": "Sebelumnya · lambat",
         "flux2Pro": "Hemat",
         "flux2Max": "Lebih detail",
-        "flux3": "Terbaru · adegan kaya",
+        "flux31": "Terbaru · adegan kaya",
         "qwenImage3": "Murah · lambat",
         "qwenImage3Pro": "Lebih detail · lambat",
         "grokImagine": "Termurah · cepat",
@@ -1920,7 +1922,12 @@
           "hunyuan": {
             "name": "Hunyuan 3D 3.1 Pro",
             "maker": "Tencent",
-            "facts": "Paling tajam saat dilihat dekat · sekitar 4 menit"
+            "facts": "Sekitar 4 menit"
+          },
+          "hunyuan36": {
+            "name": "Hunyuan 3D 3.6",
+            "maker": "Tencent",
+            "facts": "Wajah paling jelas · sekitar 5 menit"
           },
           "rodin": {
             "name": "Rodin Gen-2.5",
@@ -1938,7 +1945,7 @@
             "facts": "Paling cepat, sekitar 40 detik · agak buram saat dilihat dekat, cocok untuk draf"
           },
           "meshy": {
-            "name": "Meshy 7.1",
+            "name": "Meshy 7.5",
             "maker": "Meshy",
             "facts": "Sekitar 2 menit"
           }
@@ -2008,6 +2015,11 @@
           "name": "Efek suara",
           "desc": "Suara pendek dari teks.",
           "placeholder": "Mis. pintu berderit terbuka"
+        },
+        "scene-audio": {
+          "name": "Adegan audio",
+          "desc": "Beberapa suara, suara latar, dan musik dalam satu file.",
+          "placeholder": "Siapa bicara apa, di mana, suara latar dan musik"
         },
         "voice": {
           "name": "Suara",
@@ -2478,6 +2490,7 @@
         "voice": "Suara",
         "music": "Musik",
         "sfx": "Efek suara",
+        "scene": "Adegan audio",
         "bgm": "Musik latar",
         "song": "Lagu dengan vokal",
         "mine": "Suaraku",
@@ -2577,6 +2590,20 @@
       },
       "emptyStudio": "Belum ada apa-apa di sini",
       "moreActions": "Lainnya",
+      "own": {
+        "pin": "Sematkan di profil",
+        "unpin": "Lepas sematan",
+        "hide": "Sembunyikan dari profil",
+        "show": "Tampilkan di profil",
+        "remove": "Hapus dari Plaza",
+        "pinned": "Disematkan",
+        "hidden": "Disembunyikan",
+        "pinnedProfile": "Disematkan di profil",
+        "hiddenProfile": "Disembunyikan dari profil",
+        "removeTitle": "Hapus dari Plaza?",
+        "removeBody": "Suka dan komentarnya ikut terhapus. Filenya tetap ada di pustaka asetmu.",
+        "removeBodyStory": "Suka dan komentarnya ikut terhapus. Gambarnya tetap ada di chat asalnya."
+      },
       "resizeSettings": "Seret untuk mengubah ukuran pengaturan",
       "tools": "Alat",
       "copyRef": "Salin referensi",
@@ -2808,6 +2835,7 @@
         },
         "engineTag": {
           "lyria": "Pilih",
+          "lyria4": "Terbaru",
           "bgm-mureka": "Lagu penuh",
           "song-mureka": "Pilih",
           "song": "Durasi pasti",
@@ -2852,7 +2880,8 @@
         "empty": {
           "voice": "Belum ada suara",
           "music": "Belum ada musik",
-          "sfx": "Belum ada efek suara"
+          "sfx": "Belum ada efek suara",
+          "scene": "Belum ada adegan"
         },
         "emptyBody": "Tulis satu kalimat di sebelah kiri untuk mulai",
         "kind": {
@@ -2947,6 +2976,8 @@
         "noSaved": "Belum ada yang tersimpan. Lihat-lihat di Plaza",
         "morePlaza": "Cari suara lainnya di Plaza",
         "dramaHint": "Memerankan petunjuk dalam tanda kurung tanpa membacakannya",
+        "per100": "{{count}} mushies / 100 karakter",
+        "modelTag": { "s3": "Pilih", "drama": "Lebih ekspresif" },
         "scenesLead": "Coba",
         "scene": {
           "line": {
@@ -2975,6 +3006,8 @@
           }
         },
         "sfxPh": "Sebutkan suaranya, misalnya pintu kayu tua berderit terbuka perlahan",
+        "scenePh": "Tulis siapa mengucapkan apa, di mana, suara latar, dan musiknya. Contoh:\nKedai di malam hari, api berderak, petikan kecapi pelan.\nMara (pencuri, geli): Duduklah sebelum ada yang menusukmu.\nKael (ksatria muda, gugup): Kamu lebih pendek dari ceritanya.",
+        "sceneRule": "Dibayar sesuai durasi; kalau hasilnya lebih pendek, selisihnya dikembalikan.",
         "loopOn": "Ulangi",
         "loopOff": "Tanpa ulang",
         "sfxIdea": {
@@ -3223,8 +3256,7 @@
         "textOnly": "Hanya teks",
         "seconds": "Hingga {{count}} detik",
         "sound": "Dengan suara",
-        "lastFrame": "Bingkai awal dan akhir",
-        "wait": "Sekitar {{time}}"
+        "lastFrame": "Bingkai awal dan akhir"
       },
       "connectAi": "Hubungkan AI",
       "lora": {
@@ -3433,6 +3465,7 @@
       "assistant": {
         "free": "Gratis",
         "usedUp": "Habis untuk hari ini",
+        "copyAll": "Salin semua",
         "perReply": "~{{low}}–{{high}} / balasan",
         "newChat": "Obrolan baru",
         "view": "Lihat besar",

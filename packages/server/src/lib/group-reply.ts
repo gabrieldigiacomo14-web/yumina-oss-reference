@@ -12,6 +12,7 @@ import {
   ReactionEvaluator,
   ResponseParser,
   replyRoom,
+  isAnyModule,
   resolveStation,
   runReactionChain,
   workerModules,
@@ -249,7 +250,7 @@ export async function runGroupReply(args: {
   // wakes now, the same as one waiting for the turn's first voice.
   const waiting = workerModules(books).filter((b) => {
     const trigger = resolveStation(b)?.trigger;
-    return trigger?.on === "after" && trigger.from === voice.id;
+    return trigger?.on === "after" && (trigger.from === voice.id || isAnyModule(trigger.from));
   });
   if (waiting.length > 0) {
     const [row] = await db

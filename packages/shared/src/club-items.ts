@@ -1,10 +1,12 @@
 /**
  * What a club holds besides worlds (owner, 2026-12-05): resource packs, generation models (LoRAs and checkpoints),
- * workbench elements (voices, characters and the rest) and works (pictures, videos, sounds).
+ * workbench elements (voices, characters and the rest) and works (pictures, videos, sounds); since 2026-12-16 also
+ * prompt packs and workshop recipes, which lock like packs (on taking them).
  *
  * One rule, two kinds of lock. A world or a work is something a player looks at or plays, so its lock is on seeing
  * it. A pack, a model or an element is something a creator builds with, so its lock is on taking it: only a member at
- * the item's tier or above can install the pack, draw with the model or take the voice. What they built with it is
+ * the item's tier or above can install the pack, draw with the model or take the voice (install a prompt pack, use or
+ * run a recipe, or read its steps). What they built with it is
  * theirs: the card a pack was installed into plays for everyone at the card's own tier, and nothing a member took
  * while they were one is taken back when their month ends.
  *
@@ -13,13 +15,14 @@
  */
 import type { ClubWorldAccess, ClubWorldMark } from "./club.js";
 
-export const CLUB_ITEM_KINDS = ["bundle", "model", "element", "work"] as const;
+export const CLUB_ITEM_KINDS = ["bundle", "model", "element", "work", "prompt_pack", "recipe"] as const;
 export type ClubItemKind = (typeof CLUB_ITEM_KINDS)[number];
 export const isClubItemKind = (value: unknown): value is ClubItemKind => typeof value === "string" && (CLUB_ITEM_KINDS as readonly string[]).includes(value);
 
 /**
  * What the item is within its kind, for its label: a pack's "module" or "template", a model's "lora" or "checkpoint",
- * an element's "voice", "character", "scene", "prop" or "style", a work's "image", "video", "audio" or "live".
+ * an element's "voice", "character", "scene", "prop" or "style", a work's "image", "video", "audio" or "live", a prompt
+ * pack's type ("preset", "jailbreak" and the rest), a recipe's mode ("image", "video", "audio", "live", "tool", "chain").
  */
 export type ClubItemSub = string;
 

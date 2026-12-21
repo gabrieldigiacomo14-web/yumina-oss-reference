@@ -158,6 +158,9 @@ export interface WorkbenchSkill {
   makes?: "image" | "video" | "audio";
   /** I kept it (收藏). */
   saved?: boolean;
+  /** One of its maker's club items, still locked to me: `recipe` only says what kind of step it has, as a sealed one
+   *  does, and using or running it asks for the club (server lib/club-items.ts). */
+  clubLocked?: boolean;
   visibility: WorkbenchVisibility;
   status: WorkbenchSkillStatus;
   rejectReason: string | null;
@@ -174,6 +177,11 @@ export interface WorkbenchSkill {
 
 export const WORKBENCH_WORK_KINDS = ["image", "video", "audio", "live"] as const;
 export type WorkbenchWorkKind = (typeof WORKBENCH_WORK_KINDS)[number];
+
+/** Where a work stands on its maker's own page: first (pinned), listed, or kept off it. Kept off the page it is still
+ *  on the 广场 under their name. One state at a time. */
+export const WORK_PROFILE_STATES = ["pinned", "shown", "hidden"] as const;
+export type WorkProfileState = (typeof WORK_PROFILE_STATES)[number];
 
 /** A work: an image post widened to any medium. `imageUrl` is the picture to show (the cover for a video,
  *  a sound or a live character); `mediaUrl` is the file itself. */
@@ -192,6 +200,8 @@ export interface WorkbenchWork extends ImagePostItem {
   rigId: string | null;
   /** The recipe "做同款" loads; null when the work can only be looked at. */
   workRecipe: WorkbenchRecipe | null;
+  /** Where it stands on its maker's page. Sent to its maker only: nobody else is told a work is kept off a page. */
+  profile?: WorkProfileState;
 }
 
 // ── Home ────────────────────────────────────────────────────────────

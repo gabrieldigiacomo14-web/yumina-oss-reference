@@ -205,9 +205,19 @@ test("the play composer honors keyboard settings on touch-capable desktops", asy
               await rerender();
               assert.ok(item("continue"), "choosing a portaled option keeps the plus menu open");
             }
+            // 发送图片 opens the device's own picker (photo library on a phone), several at once.
+            const fileInput = win.document.querySelector<HTMLInputElement>('input[type="file"]')!;
+            assert.ok(fileInput.multiple, "the photo library hands over several pictures at once");
+            let fileClicks = 0;
+            fileInput.addEventListener("click", () => { fileClicks++; });
             await act(async () => { item("sendImage")!.click(); await new Promise(r => setTimeout(r, 10)); });
-            assert.equal(imagePicks, 1);
+            assert.equal(fileClicks, 1, "sendImage opens the device picker");
+            assert.equal(imagePicks, 0, "not the My Assets dialog");
             assert.equal(item("continue"), undefined, "menu closes after picking an image");
+            // My Assets is the next row.
+            await act(async () => plus().click());
+            await act(async () => { item("imageFromAssets")!.click(); await new Promise(r => setTimeout(r, 10)); });
+            assert.equal(imagePicks, 1);
             await act(async () => plus().click());
             await act(async () => item("prompts")!.click());
             assert.equal(promptsPanelOpens, 1);
@@ -246,6 +256,42 @@ test("the play composer honors keyboard settings on touch-capable desktops", asy
       } finally {
         pinApi.composerPins = undefined;
         pinApi.setComposerPins = undefined;
+      }
+    });
+    await t.test("the pin on 给 AI 的话 keeps it; a kept note alone is not a send", async () => {
+      const notes = mocks["./player-note-draft"] as typeof import("../../sandbox/chat/player-note-draft");
+      let continues = 0;
+      const realContinue = api.continueLastMessage;
+      api.continueLastMessage = () => { continues++; };
+      try {
+        await withComposer({}, async (input, rerender) => {
+          await act(async () => notes.setNoteDraft("slow down"));
+          await rerender();
+          const field = () => win.document.querySelector<HTMLElement>("[data-player-note-field]");
+          const pin = () => win.document.querySelector<HTMLButtonElement>('[data-player-note-field] button[aria-pressed]')!;
+          assert.equal(pin().getAttribute("aria-label"), "noteKeep");
+          assert.equal(field()!.hasAttribute("data-kept"), false);
+          await act(async () => pin().click());
+          assert.equal(notes.isNoteKept(), true);
+          assert.equal(pin().getAttribute("aria-pressed"), "true");
+          assert.equal(pin().getAttribute("aria-label"), "noteUnkeep");
+          assert.equal(field()!.hasAttribute("data-kept"), true);
+          await press(input);
+          assertSent(input);
+          assert.ok(field(), "the kept note stays open after the send");
+          // Empty box, kept note: Enter does not start a turn on its own.
+          await press(input);
+          assert.deepEqual(sent, ["Hello 世界"]);
+          assert.equal(continues, 0);
+          await act(async () => pin().click());
+          assert.equal(notes.isNoteKept(), false);
+          // Not kept any more: it is a note for the next turn, sent alone as before.
+          await press(input);
+          assert.equal(continues, 1);
+          await act(async () => notes.setNoteDraft(null));
+        });
+      } finally {
+        api.continueLastMessage = realContinue;
       }
     });
     narrow = false;

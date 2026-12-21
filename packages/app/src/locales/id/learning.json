@@ -258,7 +258,7 @@
     "ais": {
       "title": "AI",
       "goal": "Setiap AI adalah satu panggilan tambahan ke model, yang ada di kartu atau di dalam skenario.",
-      "body": "Kartu dan setiap skenario berakhir dengan blok 「AI」: satu baris per AI, berisi nama dan tipenya. Kartu dimulai dengan satu AI bernama AI, berbasis giliran: menjawab setiap kali pemain bicara. Setiap AI yang kamu tambahkan berarti satu panggilan tambahan ke model. AI berbasis giliran berjalan di giliran pemain; AI berbasis UI menunggu tombol di antarmuka pemain untuk memanggilnya; AI berbasis kode berjalan sendiri saat suatu nilai memenuhi kondisi atau skenario berakhir. Apa yang diketahui sebuah AI tergantung di mana ia berada: di kartu, ia memakai pengaturan kartu; di skenario, ia memakai pengaturan skenario itu. Di sebelahnya, 「Context」 adalah percakapan yang tersimpan di sana, dan AI mana saja yang membacanya. Judul sebuah situasi juga menyebut siapa yang berbicara di situ; klik nama-nama itu untuk melihat semua AI yang dijalankan kartu, termasuk yang berjalan di latar belakang dari platform.",
+      "body": "AI milik kartu berdiri dalam satu kolom di kanannya, satu baris per AI: siapa dia, kapan berjalan, dan memakai model apa. Klik salah satu untuk memilihnya: ia terbuka dan menunjukkan apa yang ia terima, apa yang ia ketahui, dan apa yang ia lakukan, papan menyalakan apa yang ia ketahui dan ubah, dan pengaturannya dibuka dari bloknya. Pada kartu dengan satu AI, ia sudah terbuka. AI milik skenario berdiri di kolom yang sama, di bawah nama skenarionya. Kartu dimulai dengan satu AI bernama AI, berbasis giliran: menjawab setiap kali pemain bicara. Setiap AI yang kamu tambahkan berarti satu panggilan tambahan ke model. AI berbasis giliran berjalan di giliran pemain; AI berbasis UI menunggu tombol di antarmuka pemain untuk memanggilnya; AI berbasis kode berjalan sendiri saat suatu nilai memenuhi kondisi atau skenario berakhir. Apa yang diketahui sebuah AI tergantung di mana ia berada: di kartu, ia memakai pengaturan kartu; di skenario, ia memakai pengaturan skenario itu. Di sebelahnya, 「Context」 adalah percakapan yang tersimpan di sana, dan AI mana saja yang membacanya. Judul sebuah situasi juga menyebut siapa yang berbicara di situ; klik nama-nama itu untuk melihat semua AI yang dijalankan kartu, termasuk yang berjalan di latar belakang dari platform.",
       "bodyMobile": "Di ponsel, Studio terbuka di kanvas. Ketuk blok AI untuk menambah atau mengedit AI; Kembali akan membawamu ke papan.",
       "beats": {
         "add": {
@@ -267,7 +267,7 @@
           "after": {
             "ai": {
               "title": "Sebuah AI",
-              "body": "Klik: baris baru akan muncul di blok 「AI」 pada skenario yang sedang kamu buka (atau kartu), langsung terbuka untuk diatur — pilih tipenya dulu. Kalau tidak jadi, klik area kosong untuk menutup menu."
+              "body": "Klik: AI baru muncul di antara AI kartu (atau di bawah nama skenario yang sedang kamu buka), langsung terbuka untuk diatur. Pilih tipenya dulu. Kalau tidak jadi, klik area kosong untuk menutup menu."
             }
           }
         }

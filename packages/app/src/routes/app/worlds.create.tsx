@@ -33,6 +33,8 @@ import { getGenerateHref, getLandingRoute, HOSTED_ROUTES } from "@/edition/route
 import { useFeature } from "@/edition/edition";
 import { FieldError } from "@/components/ui/field-error";
 import { markFreshCard, markFreshDraft } from "@/features/studio/lib/idea-note";
+import { watchNewCard } from "@/features/studio/lib/untouched-card";
+import { ideaWaiting } from "@/features/studio/lib/idea-handoff";
 import { gameNoteText, loadGameOptions, withGame, type GameOption } from "@/edition/slots";
 import { GRAPH_LAYOUT_VERSION } from "@/features/studio/panels/blueprint/layout-version";
 
@@ -491,7 +493,12 @@ function WorldCreatePage() {
       // a greeting we wrote (it stays one click away under 帮助).
       if (fromTemplate || importing) requestQuietTour();
       // A card started here (not an imported one) opens with the idea note.
-      if (!importing) markFreshCard(id);
+      if (!importing) {
+        markFreshCard(id);
+        // Left without an edit, it does not stay in the library. An idea
+        // written on this page goes to the assistant: that card is kept.
+        if (!ideaWaiting()) watchNewCard(id);
+      }
       await router.navigate({ to: "/app/studio/$worldId", params: { worldId: id } });
     } finally {
       setEnteringStudio(false);

@@ -37,6 +37,8 @@ A card is the character or world: who they are, lore, and rules. Two ways to sup
 
 - `yumina.character(id, card)`: one person answers. The game owns everything else. Works on both hosts.
 - `yumina.world(card)`: the whole card runs (every AI in it, shared values, the card's behaviors, AIs called by name) and the game only draws it. Works on both hosts. Use it when the card was built as a world in the editor: `world.open()`, `world.say(text, { scene, onText, onEvents })` (the two callbacks stream the turn: show `onText`'s line while it is written, then play `onEvents`), `world.callAi(name, input)`, `world.quiet()` from the game's idle clock every few seconds (free until a quiet AI is due). `yumina.save()` covers it.
+- Do not race a call against your own timer, send a second request, or retry on another model. The card sets each AI's time limit (`onError.timeoutSec`, down to 1.5 seconds), its fallback line and `fallbackModel`. Read `answer.timedOut` and `answer.fallback`, and pass `{ signal }` to `world.callAi` to drop a call the scene no longer needs.
+- Do not keep a transcript of your own and paste it into every call. When the card declares a memory for the game (`memories: [{ id, name, kind: "transcript" }]`), add each line with `world.addToMemory(id, { who, text, data })`; an AI that names the memory is handed its last lines when you call it.
 
 ## One turn
 
@@ -62,7 +64,7 @@ if (turn.action?.accepted && turn.action.id === "give_item") {
 
 ## Voice
 
-Hearing the player is free for the player. Reading a line aloud is paid by the player, and only runs when they have voice readout turned on in Yumina.
+A recorded clip (`transcribe`) is free for the player. An open mic (`listen`) is paid by the player for the speech it carries, at cost. Reading a line aloud is paid by the player, and only runs when they have voice readout turned on in Yumina.
 
 ```js
 const mic = yumina.listen({                      // browsers only; one session at a time
@@ -82,7 +84,7 @@ async function talk(text) {
 }
 
 const result = await mic.ended;                  // never rejects
-if (!result.ok) showTextBox(result.reason);      // denied, unsupported, unavailable, rate-limited, busy, error
+if (!result.ok) showTextBox(result.reason);      // denied, unsupported, unavailable, rate-limited, no-balance, busy, error
 ```
 
 - Always keep a way to type. `listen` cannot run in Node, without a microphone, or on your own server.

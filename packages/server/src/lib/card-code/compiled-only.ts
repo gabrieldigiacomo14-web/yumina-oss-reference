@@ -4,7 +4,8 @@
  * (source.ts) and an author keeping their interface code to themselves
  * (sealed-entries.ts). No database here, so either can use it anywhere.
  */
-import { COMPILED_FORMAT_VERSION, hashRootFiles } from "@yumina/shared";
+import { COMPILED_FORMAT_VERSION, MINIFIER_VERSION, hashRootFiles } from "@yumina/shared";
+import { refTrusted } from "./store.js";
 
 const MAX_REMEMBERED = 2000;
 
@@ -14,7 +15,7 @@ const verified = new Map<string, boolean>();
 export interface RootLike {
   entryFile?: unknown;
   files?: unknown;
-  compiled?: { code?: unknown; filesHash?: unknown; compilerVersion?: unknown } & Record<string, unknown>;
+  compiled?: { code?: unknown; codeRef?: unknown; filesHash?: unknown; compilerVersion?: unknown; minified?: unknown; minifier?: unknown } & Record<string, unknown>;
 }
 
 /** Sources the player's browser rewrites before compiling, so a plain
@@ -45,8 +46,13 @@ export function compiledOnly(worldId: string, rc: RootLike | null | undefined): 
   if (sources.length === 0 || !sources.every((s) => typeof s === "string")) return { kind: "none", size: 0 };
   let size = 0;
   for (const s of sources as string[]) size += s.length;
-  if (!compiled || typeof compiled.code !== "string" || typeof compiled.filesHash !== "string") return { kind: "none", size };
+  // The code is in the row or, for a big plain stamp, on the CDN under a ref
+  // the server signed for these files (store.ts).
+  const hasCode = !!compiled && (typeof compiled.code === "string" || refTrusted(compiled));
+  if (!compiled || !hasCode || typeof compiled.filesHash !== "string") return { kind: "none", size };
   if (compiled.compilerVersion !== COMPILED_FORMAT_VERSION) return { kind: "none", size };
+  // A copy from an older minifier is rebuilt before it goes out (minify.ts).
+  if (compiled.minified === true && compiled.minifier !== MINIFIER_VERSION) return { kind: "stale", size };
 
   const entryFile = typeof rc.entryFile === "string" && rc.entryFile ? rc.entryFile : "index.tsx";
   // A gallery-adapted copy has the same hash as the plain one it replaces, and a different verdict.

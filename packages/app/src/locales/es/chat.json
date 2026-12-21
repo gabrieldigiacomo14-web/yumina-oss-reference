@@ -735,5 +735,10 @@
       "body": "Esta historia quiere guardar {{name}} en tu dispositivo.",
       "confirm": "Guardar"
     }
+  },
+  "clock": {
+    "reading": "Llevas {{duration}}",
+    "hours": "{{count}} h",
+    "hoursMinutes": "{{h}} h {{m}} min"
   }
 }

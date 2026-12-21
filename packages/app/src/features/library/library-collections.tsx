@@ -135,7 +135,7 @@ export function CollectionEditorDialog({ target, onClose, onCreated }: {
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
-      <DialogContent mobileSheet className="library-collection-editor flex max-h-[min(88dvh,780px)] flex-col gap-0 overflow-hidden rounded-t-2xl border-amber-200/20 bg-gradient-to-b from-amber-50/[0.04] via-amber-100/[0.02] to-card p-0 backdrop-blur-xl sm:max-w-2xl sm:rounded-2xl">
+      <DialogContent mobileSheet className="app-glass-ff-solid library-collection-editor flex max-h-[min(88dvh,780px)] flex-col gap-0 overflow-hidden rounded-t-2xl border-amber-200/20 bg-gradient-to-b from-amber-50/[0.04] via-amber-100/[0.02] to-card p-0 backdrop-blur-xl sm:max-w-2xl sm:rounded-2xl">
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <DialogHeader className="flex shrink-0 flex-row items-center gap-2.5 space-y-0 border-b border-amber-200/10 bg-gradient-to-r from-amber-500/[0.03] to-transparent py-4 pl-6 pr-14 text-left">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10">

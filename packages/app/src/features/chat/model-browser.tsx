@@ -1,4 +1,5 @@
 import { DOCS_URLS } from "@/lib/docs-urls";
+import { feedback } from "@/lib/feedback";
 import { savePreferredProvider } from "@/lib/provider-switch";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -24,19 +25,24 @@ import { useUserProfileStore } from "@/stores/user-profile";
 import { LocalModelPickerView, isLikelyPhone } from "@/features/local-model/local-model-picker-view";
 import { isLocalModelId } from "@/features/local-model/enabled-flag";
 import {
-  PLAY_MODELS, STUDIO_MODELS, STUDIO_MODEL_IDS, STUDIO_RECOMMENDED_MODEL, MODEL_POPULARITY_SEED, type ModelPopularitySnapshot,
+  PLAY_MODELS, STUDIO_MODELS, STUDIO_MODEL_IDS, STUDIO_RECOMMENDED_MODELS, MODEL_POPULARITY_SEED, type ModelPopularitySnapshot,
   PLAN_HIERARCHY, MAX_PINNED_MODELS, formatAvgCost, formatModelId, groupPlayModels, type CostTier, type StudioModel,
 } from "@yumina/shared";
 import {
   fetchApiKeyModelProfiles,
   resolveOfficialSelectedModel,
   resolvePrivateSelectedModel,
+  connectionLabels,
+  type ApiKeyModelProfile,
 } from "@/lib/provider-model-selection";
 import { getPoolPercentages, MAX_POOL_SIZE } from "@/lib/model-mix";
 import { estimateReplyCost, formatCostEstimate } from "@yumina/shared";
 import { CostEstimateInfo } from "./cost-estimate-info";
 import { orderOfficialModels, type OfficialModelSort } from "@/lib/official-model-order";
 import { ModelPickerDropdown } from "./model-picker-dropdown";
+
+/** A dollars-per-million price as people write it: at most two decimals ($0.64, $1.27, $10), a tiny one kept visible. */
+const perMillion = (usd: number) => (usd > 0 && usd < 0.01 ? String(Number(usd.toPrecision(1))) : String(Number(usd.toFixed(2))));
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -183,6 +189,39 @@ export function ModelBrowser({
     if (open && (!privateOnly || !isOfficialMode)) fetchModels();
   }, [open, expectedSourceKey, fetchModels, privateOnly, isOfficialMode]);
 
+  // The saved personal profiles, so the story's picker can move to another
+  // one without a trip to Settings (a relay that stops answering mid-story).
+  // Same switch as Settings' "Set active": account-wide, model follows.
+  const offerConnections = !selectionOnly && !privateOnlyProp && !switchProvider && !studioMode;
+  const [connections, setConnections] = useState<ApiKeyModelProfile[]>([]);
+  const [connectionSwitching, setConnectionSwitching] = useState(false);
+  useEffect(() => {
+    if (!open || !offerConnections || isOfficialMode) return;
+    let cancelled = false;
+    void fetchApiKeyModelProfiles(apiBase).then((list) => { if (!cancelled) setConnections(list); }, () => {});
+    return () => { cancelled = true; };
+  }, [open, offerConnections, isOfficialMode]);
+  const switchConnection = useCallback(async (id: string) => {
+    if (connectionSwitching || id === activeKeyId) return;
+    setConnectionSwitching(true);
+    try {
+      const res = await fetch(`${apiBase}/api/users/me`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ preferences: { activeApiKeyId: id } }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await useUserProfileStore.getState().forceFetchProfile();
+      const nextModel = resolvePrivateSelectedModel(connections, id);
+      if (nextModel && nextModel !== useConfigStore.getState().selectedModel) setConfig("selectedModel", nextModel);
+    } catch {
+      feedback.error(t("apiKeys.activeUpdateFailed", { ns: "profile" }));
+    } finally {
+      setConnectionSwitching(false);
+    }
+  }, [connectionSwitching, activeKeyId, connections, setConfig, t]);
+
   useEffect(() => {
     if (!open) {
       setConfirmProvider(null);
@@ -316,6 +355,28 @@ export function ModelBrowser({
       ]}
     />
   );
+  const connectionNames = connectionLabels(
+    connections,
+    (p) => t(`apiKeys.providers.${p}` as any, { ns: "profile", defaultValue: p }) as string,
+  );
+  const connectionSwitch = offerConnections && !isOfficialMode && connections.length >= 2 ? (
+    <ModelPickerDropdown
+      label={t("apiKeys.profiles", { ns: "profile" })}
+      // No saved choice (or a deleted one): the newest profile, as the
+      // provider switch above falls back to (resolvePrivateSelectedModel).
+      value={connections.some((c) => c.id === activeKeyId)
+        ? activeKeyId!
+        : [...connections].sort((a, b) => Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? ""))[0]!.id}
+      disabled={connectionSwitching}
+      onValueChange={(id) => void switchConnection(id)}
+      className="ml-auto h-8 max-w-[160px] shrink-0 gap-1.5 rounded-[9px] px-2 text-[11px] max-[390px]:max-w-[120px]"
+      options={connections.map((c) => ({
+        value: c.id,
+        label: connectionNames.get(c.id) ?? c.provider,
+        icon: <Key aria-hidden="true" className="h-3.5 w-3.5 shrink-0 max-[390px]:hidden" />,
+      }))}
+    />
+  ) : null;
   const expandedOfficial = isOfficialMode && !studioMode && !privateOnly && !showMix && !showLocal;
 
   return createPortal(
@@ -393,6 +454,7 @@ export function ModelBrowser({
             onUnpin={(id) => unpinModel(id, "private")}
             onGoToSettings={() => { if (onOpenSettings) onOpenSettings(); else { onClose(); navigate({ to: "/app/settings", hash: "ai-config" }); } }}
             providerSwitch={allowLocalSelection ? compactProviderSwitch : providerSwitch}
+            connectionSwitch={connectionSwitch}
             usageNote={usageNote}
             onMixMode={(selectionOnly || privateOnly) ? undefined : () => {
               const store = useConfigStore.getState();
@@ -899,7 +961,7 @@ function OfficialView({
 
 function PrivateView({
   models, selectedModel, pinnedModels, recentlyUsed, loading, hasKey,
-  onSelect, onClose, onPin, onUnpin, onGoToSettings, providerSwitch, usageNote, onMixMode, setupRequired,
+  onSelect, onClose, onPin, onUnpin, onGoToSettings, providerSwitch, connectionSwitch, usageNote, onMixMode, setupRequired,
 }: {
   models: ModelInfo[];
   selectedModel: string;
@@ -915,6 +977,8 @@ function PrivateView({
   onUnpin: (id: string) => void;
   onGoToSettings: () => void;
   providerSwitch: React.ReactNode;
+  /** The saved personal profiles, when there are two or more. */
+  connectionSwitch?: React.ReactNode;
   onMixMode?: () => void;
   usageNote: string;
 }) {
@@ -1032,7 +1096,8 @@ function PrivateView({
             <p className="text-[11px] text-white/40">{t("modelBrowser.sourcePrivate")}</p>
           </div>
         </div>
-        <button onClick={onClose} className="flex h-7 w-7 items-center justify-center rounded-lg text-white/30 transition-colors hover:bg-white/5 hover:text-white/60">
+        {connectionSwitch}
+        <button onClick={onClose} className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/30 transition-colors hover:bg-white/5 hover:text-white/60">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -1160,11 +1225,12 @@ function StudioView({
     });
     return all;
   }, [models]);
-  const recommended = studioModels.find((m) => m.id === STUDIO_RECOMMENDED_MODEL);
+  const recommendedIds: readonly string[] = STUDIO_RECOMMENDED_MODELS;
+  const recommended = recommendedIds.flatMap((id) => studioModels.filter((m) => m.id === id));
   // Same-price versions of one series share a row, as in the Play picker. The
-  // recommended model keeps its own card above, so it is left out of the rows.
+  // recommended models keep their own cards above, so they are left out of the rows.
   const groups = useMemo(() => groupPlayModels(studioModels
-    .filter((m) => m.id !== STUDIO_RECOMMENDED_MODEL)
+    .filter((m) => !recommendedIds.includes(m.id))
     .map((m) => STUDIO_META_MAP.get(m.id) ?? { id: m.id, name: m.name, scope: "studio" as const, inputPrice: 0, outputPrice: 0 })), [studioModels]);
 
   return (
@@ -1197,12 +1263,14 @@ function StudioView({
           </div>
         ) : (
           <div className="space-y-1.5">
-            {recommended && (
-              <div className="mb-3">
+            {recommended.length > 0 && (
+              <div className="mb-3 space-y-1.5">
                 <SectionLabel icon={<Star className="h-3 w-3 text-amber-400" />}>
                   {t("modelBrowser.recommended")}
                 </SectionLabel>
+                {recommended.map((recommended) => (
                 <button
+                  key={recommended.id}
                   onClick={() => onSelect(recommended.id)}
                   className={cn(
                     "group flex w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-all",
@@ -1220,13 +1288,14 @@ function StudioView({
                       </span>
                     </div>
                     {(() => { const rm = STUDIO_META_MAP.get(recommended.id); return rm ? (
-                      <div className="mt-0.5 text-[10px] text-white/25">${rm.inputPrice}/M in · ${rm.outputPrice}/M out</div>
+                      <div className="mt-0.5 text-[10px] text-white/25">${perMillion(rm.inputPrice)}/M in · ${perMillion(rm.outputPrice)}/M out</div>
                     ) : null; })()}
                   </div>
                   {selectedModel === recommended.id && (
                     <div className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400 shadow-lg shadow-amber-500/30" />
                   )}
                 </button>
+                ))}
               </div>
             )}
             <SectionLabel>{t("modelBrowser.allModels")}</SectionLabel>
@@ -1268,7 +1337,7 @@ function StudioView({
                         </div>
                       ) : meta.inputPrice + meta.outputPrice > 0 && (
                         <div className="mt-0.5 text-[10px] text-white/25">
-                          ${meta.inputPrice}/M in · ${meta.outputPrice}/M out
+                          ${perMillion(meta.inputPrice)}/M in · ${perMillion(meta.outputPrice)}/M out
                         </div>
                       )}
                     </div>

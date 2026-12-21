@@ -2872,6 +2872,7 @@
         "apply_changes": "Varios cambios",
         "edit_ui_doc": "Editar la interfaz",
         "read_ui_doc": "Leer la interfaz",
+        "read_map": "Mirar el Mapa",
         "read_entities": "Revisar la tarjeta",
         "read_entity": "Revisar la tarjeta",
         "grep_world": "Buscar en la tarjeta",

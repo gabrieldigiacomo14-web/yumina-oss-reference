@@ -11,7 +11,12 @@
 export const COMPOSE_HISTORY_MESSAGES = 10;
 /** Per message: the latest part of a long reply is the part the move answers. */
 const MAX_HISTORY_CHARS = 2400;
-export const COMPOSE_MAX_TOKENS = 900;
+/** Only a guard against runaway output: the instruction asks for one to three
+ *  short paragraphs. It must leave room for a thinking model on a player's own
+ *  API, whose proxy counts thoughts against it (莫捷, 12/17: gemini-4-hydrogen
+ *  spent all of 900 on thinking and returned nothing). 8192 is the most a side
+ *  call gets without a wallet check. */
+export const COMPOSE_MAX_TOKENS = 8192;
 
 /** A transcript row as the sandbox holds it (fields read defensively). */
 export type ComposeHistoryMessage = { role?: unknown; content?: unknown; status?: unknown };

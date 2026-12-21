@@ -6,6 +6,7 @@ import { Plus, Trash2, Hash, ArrowLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DOCS_URLS } from "@/lib/docs-urls";
 import { useEditorStore } from "@/stores/editor";
+import { ClubLockButton } from "@/edition/slots";
 import { isContinuityOwned } from "@yumina/engine";
 import { ModuleScopeChips } from "../components/module-scope-chips";
 import { inModuleScope, moduleIdOfScope, normalizeModuleScope } from "../lib/module-scope";
@@ -402,7 +403,10 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
               </button>
               <div className="mb-5 flex max-w-3xl items-center justify-between max-md:hidden">
                 <h2 className="text-xl font-bold text-foreground">{t("variables.editVariable")}</h2>
-                {deleteButton}
+                <div className="flex shrink-0 items-center gap-1">
+                  {useEditorStore.getState().serverWorldId && <ClubLockButton worldId={useEditorStore.getState().serverWorldId} kind="variables" id={selected.id} className="mr-1" />}
+                  {deleteButton}
+                </div>
               </div>
               {owningApp && (
                 <p className="-mt-3 mb-5 max-w-3xl text-xs leading-relaxed text-muted-foreground">
@@ -437,7 +441,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                     onValueChange={(value) => {
                       const type = value as Variable["type"];
                       const defaultValue =
-                        type === "number" ? 0 : type === "boolean" ? false : type === "json" ? {} : "";
+                        type === "number" ? 0 : type === "boolean" ? false : type === "json" ? [] : "";
                       updateSelected({ type, defaultValue, defaultValueText: undefined });
                     }}
                     options={typeOptions}

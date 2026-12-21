@@ -6,7 +6,7 @@
  * against the same spec before it charges anything.
  *
  * Prices are in mushies ($1 ≈ 1000). A spec carries the partner's own price
- * (OpenRouter and Comfy Router bill video per second or per clip, so the charge
+ * (OpenRouter, Comfy Router and fal bill video per second or per clip, so the charge
  * is known before the job runs and is taken up front like every Comfy job); the
  * creator pays that times VIDEO_PARTNER_MARKUP.
  */
@@ -16,19 +16,19 @@ import { ROUTER_VIDEO_MODELS } from "./video-router-models/index.js";
 
 export const VIDEO_TEMPLATE_ID = "video";
 
-/** What a creator pays for a partner model (OpenRouter, Comfy Router) over its
+/** What a creator pays for a partner model (OpenRouter, Comfy Router, fal) over its
  *  cost, which is what the specs' per-second and per-clip prices record. */
 export const VIDEO_PARTNER_MARKUP = 1.2;
 
 export const VIDEO_ASPECTS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
 export type VideoAspect = (typeof VIDEO_ASPECTS)[number];
 
-export type VideoProvider = "openrouter" | "comfy" | "comfy-router";
+export type VideoProvider = "openrouter" | "comfy" | "comfy-router" | "fal";
 
 /** Model families, the cards on the page: versions of one family are chips under it. */
 export type VideoFamily =
   | "seedance" | "kling" | "veo" | "wan" | "hailuo" | "grok" | "luma" | "ltx"
-  | "moonvalley" | "runway" | "flux" | "pruna" | "happyhorse" | "omni";
+  | "moonvalley" | "runway" | "flux" | "pruna" | "happyhorse" | "omni" | "muse" | "pixverse";
 
 /** Brand names are not translated: a creator looks for "Kling", not a gloss of it.
  *  Ordered as the page lists them; the first four show before "more models". */
@@ -41,6 +41,8 @@ export const VIDEO_FAMILY_INFO: Record<VideoFamily, { name: string; maker: strin
   hailuo: { name: "Hailuo", maker: "MiniMax" },
   grok: { name: "Grok Imagine", maker: "xAI" },
   happyhorse: { name: "HappyHorse", maker: "Alibaba" },
+  muse: { name: "Muse Video", maker: "Meta" },
+  pixverse: { name: "PixVerse", maker: "PixVerse" },
   luma: { name: "Ray", maker: "Luma AI" },
   ltx: { name: "LTX", maker: "Lightricks" },
   runway: { name: "Runway", maker: "Runway" },
@@ -62,6 +64,9 @@ export interface VideoModelSpec {
   openrouterModel?: string;
   /** Comfy Router model id, `{partner}/{model}` (provider "comfy-router"). */
   routerModel?: string;
+  /** fal queue endpoints (provider "fal"): one per way in. A request goes to `reference` when it brings reference
+   *  pictures, else to `image` when it brings a first frame, else to `text`. */
+  falEndpoints?: { text?: string; image?: string; reference?: string };
   /** Shapes it can draw (default: all of VIDEO_ASPECTS). */
   aspects?: readonly VideoAspect[];
   /** Short side of the output, as the provider names it. */
@@ -104,7 +109,7 @@ export interface VideoModelSpec {
   selfHosted: boolean;
   /** Typical wait for the default recipe, seconds. */
   etaSeconds: number;
-  /** OpenRouter / Router: mushies per output second, by resolution. */
+  /** OpenRouter / Router / fal: mushies per output second, by resolution. */
   perSecond?: Record<string, number>;
   /** Router: per second when the soundtrack is on, if it costs more. */
   perSecondSound?: Record<string, number>;
@@ -223,6 +228,71 @@ export const VIDEO_MODELS: readonly VideoModelSpec[] = [
     sound: true, watermark: false, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
     etaSeconds: 85, perSecond: { "480p": 68, "720p": 140, "1080p": 280 },
   },
+  // Wan 3.0, on OpenRouter since 2026-12-09 (Comfy Router before: $0.072 / $0.143 / $0.287 a second). OpenRouter
+  // lists $0.05 / $0.10 / $0.20 and billed six tenths of that on 2026-12-08 ($0.03 / $0.06 / $0.12 on every clip).
+  // Measured that day, 18 clips drawn of 20 asked: from text, a first frame, a first and a last frame, two and ten
+  // reference pictures, at 21:9, 1080p, 10 s with a spoken line and 30 s. Side by side with Router's on four of the
+  // same prompts and pictures they are the same clips: the same sizes (a frame's own shape, 854x480 from text),
+  // 30 fps, sound. Waits 65-115 s (30 s: 247 s); from references 9-10 minutes, as on Router. A last frame without a
+  // first is refused before anything is charged (400); a 148x148 first frame failed after it was accepted ("at least
+  // 240x240"), so frames keep Router's limits (router-frame.ts takesRouterFrame). No clip carried a watermark, and
+  // asking for one drew none either (provider.options.watermark and .aigc_watermark, one clip each), so the switch
+  // Router's entry had is gone. Priced at OpenRouter's listed rate since 2026-12-13 (Router's rate before). One more
+  // pair on 2026-12-13, 2 s at 480p 3:4 with sound, through openrouter-video.ts: from a first frame in 65 s (the
+  // frame kept) and from one reference picture in 87 s (face and outfit kept), $0.06 each.
+  {
+    id: "wan-3.0", name: "Wan 3.0", provider: "openrouter", family: "wan", openrouterModel: "alibaba/wan-3.0",
+    resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p",
+    durations: { min: 2, max: 30 }, defaultDuration: 5,
+    // A first frame (and a last with it), or reference pictures: never both in one request.
+    frames: { first: true, last: true, both: true, lastNeedsFirst: true }, maxReferences: 10, referencesWithoutFrames: true, aspectFromFrame: true,
+    sound: true, watermark: false, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
+    etaSeconds: 100, perSecond: { "480p": 50, "720p": 100, "1080p": 200 },
+  },
+  // Its fast lane: OpenRouter lists $0.068 / $0.14 / $0.28 a second and billed seven tenths of that ($0.0476 at
+  // 480p, $0.098 at 720p; Router: $0.098 / $0.201 / $0.401). 2 s clips in 66-105 s. Priced at the listed rate.
+  {
+    id: "wan-3.0-prime", name: "Wan 3.0 Prime", provider: "openrouter", family: "wan", openrouterModel: "alibaba/wan-3.0-prime",
+    resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p",
+    durations: { min: 2, max: 30 }, defaultDuration: 5,
+    frames: { first: true, last: true, both: true, lastNeedsFirst: true }, maxReferences: 10, referencesWithoutFrames: true, aspectFromFrame: true,
+    sound: true, watermark: false, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
+    etaSeconds: 90, perSecond: { "480p": 68, "720p": 140, "1080p": 280 },
+  },
+  // Meta's video model (2026-12-16), first or second on five of Artificial Analysis's six video boards. On OpenRouter
+  // it takes no frame (`supported_frame_images: []`): words, or up to 20 reference pictures. Measured 2026-12-17 on
+  // four prompts beside Wan 3.0, HappyWan, Seedance 2.5 Flash, Kling 4.5 and PixVerse V7: every 5 s clip in 34-38 s
+  // (the others 1-4 minutes), the most motion of the lot and the closest to the words, a Chinese line spoken in full
+  // with the mouth on it; from two references (a portrait and a station) it walked the girl into a new street with
+  // her face, braid and bow kept. It does not hold a first frame (on fal, where it takes one, it opened a 5 s clip on
+  // a classroom it was asked to light the scene like), so it is offered here for words and references only. 720p,
+  // 4-30 s, sound with every clip (asked for none on 2026-12-18, OpenRouter answers 400 "always generates audio");
+  // billed $0.40 for 5 s ($0.08 a second, as listed).
+  {
+    id: "muse-video-2", name: "Muse Video 2", provider: "openrouter", family: "muse", openrouterModel: "meta/muse-video-2",
+    resolutions: ["720p"], defaultResolution: "720p",
+    durations: { min: 4, max: 30 }, defaultDuration: 5,
+    frames: { first: false, last: false, both: false }, maxReferences: 20,
+    sound: true, soundAlways: true, watermark: false, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
+    etaSeconds: 35, perSecond: { "720p": 80 },
+  },
+  // PixVerse V7 (2026-12-14) on fal: from words, a first frame or up to 30 reference pictures, 480p-1080p, 3-60 s
+  // with sound (dialogue, effects, music) at no extra charge: $0.036 / $0.071 / $0.142 a second (fal's listed rates,
+  // sound included). Measured 2026-12-17 beside the same models: the face and clothes held at 5 s from a frame and
+  // from references, and one 60 s take from the cafe picture (greeting, a latte made and handed over, a customer seen
+  // off) kept the same face for the whole minute with back-and-forth lines, in 9.6 minutes. 5 s clips came in 67-84 s.
+  // A fixed menu of lengths from 5 to 60 s (not every second, which made 56 chips); the 60 s take is
+  // well inside the 30-minute limit a job is failed and refunded at.
+  {
+    id: "pixverse-v7", name: "PixVerse V7", provider: "fal", family: "pixverse",
+    falEndpoints: { text: "pixverse/v7/text-to-video", image: "pixverse/v7/image-to-video", reference: "pixverse/v7/reference-to-video" },
+    resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p",
+    durations: [5, 8, 10, 15, 20, 30, 45, 60], defaultDuration: 5,
+    // A first frame sets the shape; references are their own endpoint and never come with a frame.
+    frames: { first: true, last: false, both: false }, maxReferences: 30, referencesWithoutFrames: true, aspectFromFrame: true,
+    sound: true, watermark: false, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
+    etaSeconds: 75, perSecond: { "480p": 36, "720p": 71, "1080p": 142 },
+  },
   // Comfy Router's partner models, one file per family (video-router-models/).
   ...ROUTER_VIDEO_MODELS,
 ];
@@ -235,9 +305,17 @@ export const VIDEO_MODEL_IDS = VIDEO_MODELS.map((m) => m.id);
 export const REMOVED_VIDEO_MODELS: Readonly<Record<string, string>> = {
   "seedance-1.5-pro": "seedance-2.5-flash",
 };
-/** The id a request naming `id` is made with: a removed model's stand-in, anything else unchanged. */
+/** Retired models (the spec stays, `retired` set, so past clips still name them) whose requests are made with a
+ *  live model instead: a recipe, a draft, an "again" or an outside AI that still names one keeps working, fitted to
+ *  the stand-in and priced as it. Seedance 1.0 Pro Fast goes to Wan 2.2, the open model the box already leads with
+ *  (it draws first frames and text, 3-8 s, on our own GPUs, so nothing is refused by a partner's filter). */
+export const RETIRED_VIDEO_STAND_INS: Readonly<Record<string, string>> = {
+  "seedance-1.0-pro-fast": "wan-2.2",
+};
+/** The id a request naming `id` is made with: a removed or retired model's stand-in, anything else unchanged. */
 export function videoServedModelId<T extends string | undefined>(id: T): T | string {
-  return id !== undefined && id in REMOVED_VIDEO_MODELS ? REMOVED_VIDEO_MODELS[id]! : id;
+  if (id === undefined) return id;
+  return id in REMOVED_VIDEO_MODELS ? REMOVED_VIDEO_MODELS[id]! : id in RETIRED_VIDEO_STAND_INS ? RETIRED_VIDEO_STAND_INS[id]! : id;
 }
 
 export function getVideoModel(id: string): VideoModelSpec | undefined {

@@ -364,7 +364,7 @@ export const SAVE_BRIEF_TOOL: ToolDefinition = {
 };
 
 /** Read-only tools the advisor may use, plus save_brief. */
-export const ADVISOR_READ_TOOLS = ["read_entities", "grep_world", "read_ui_doc", "search_source", "read_source", "simulate_behaviors", "web_search", "read_web_page", "view_asset", "list_loras", "translate_card"] as const;
+export const ADVISOR_READ_TOOLS = ["read_entities", "grep_world", "read_map", "read_ui_doc", "search_source", "read_source", "simulate_behaviors", "web_search", "read_web_page", "view_asset", "list_loras", "translate_card"] as const;
 
 /** Drawing the idea in the 构思区: free, and it lands on the canvas only (graphLayout.concepts), never on the card. */
 export const ADVISOR_PICTURE_TOOLS = ["sketch_concept"] as const;

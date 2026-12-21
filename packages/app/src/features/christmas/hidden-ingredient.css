@@ -1,0 +1,52 @@
+/* The Golden Hearth's hidden ingredients (hidden-ingredient.tsx): a sack peeking in
+   from the edge of the screen (find-spots.ts), and the "You found milk!" popup. The
+   sack bobs gently (transform only, a 60 px element) on a still gold glow, so it
+   stands out from the falling snow without blinking. */
+.hidden-find {
+  position: fixed;
+  z-index: 45;
+  width: 60px;
+  height: 60px;
+  padding: 4px;
+  border: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(246, 198, 106, 0.42) 0%, rgba(246, 198, 106, 0.16) 45%, rgba(246, 198, 106, 0) 70%);
+  cursor: pointer;
+  animation: hidden-find-bob 2.8s ease-in-out infinite;
+}
+/* under the pointer it comes out from the edge (a paused animation would keep its own transform, so the bob stops) */
+@media (hover: hover) and (min-width: 641px) { .hidden-find:hover, .hidden-find:focus-visible { animation: none; transform: translateX(-22px) scale(1.06); transition: transform 0.2s ease; } }
+.hidden-find:focus-visible { outline: 2px solid var(--color-gold); outline-offset: 3px; border-radius: 12px; }
+.hidden-find__sack { width: 100%; height: 100%; display: block; }
+@keyframes hidden-find-bob {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-5px) rotate(4deg); }
+}
+@media (prefers-reduced-motion: reduce) { .hidden-find { animation: none; } }
+/* Phones: a smaller sack, most of it off the edge (find-spots.ts); the glow would show as a half disc on the page, so it goes. */
+@media (max-width: 640px) { .hidden-find { width: 50px; height: 50px; padding: 2px; background: none; } }
+/* Not over a popup or the welcome a new account sees first: the sack sat on top of them, the one bright thing on a dimmed page. */
+html:has(.modal-backdrop:not(.mobile-nav-backdrop--closed), [role="dialog"][data-state="open"], .hub-onboarding) .hidden-find { display: none; }
+
+.hidden-find__popup {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 22px 22px;
+  text-align: center;
+}
+.hidden-find__popup > *:not(.christmas-snow) { position: relative; z-index: 1; }
+.hidden-find__big {
+  display: block;
+  width: 150px;
+  height: 150px;
+  padding: 14px;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.45));
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(246, 198, 106, 0.28) 0%, rgba(246, 198, 106, 0) 70%);
+}
+.hidden-find__buttons { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 4px; }
+.hidden-find__later { padding: 6px 12px; font-size: 13.5px; font-weight: 700; color: rgba(236, 228, 214, 0.75); }
+.hidden-find__later:hover { color: #F4ECDD; }

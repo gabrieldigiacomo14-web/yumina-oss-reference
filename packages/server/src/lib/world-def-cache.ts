@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { migrateWorldDefinition, type WorldDefinition } from "@yumina/engine";
 import { db } from "../db/index.js";
-import { worlds } from "../db/schema.js";
-import { getPendingEdit } from "./pending-edit.js";
+import { worldPendingEdits, worlds } from "../db/schema.js";
 import { viewerCanEditSql, viewerSeesWorkingCopy } from "./working-copy.js";
 import { worldPlayAccessSql } from "./world-testers.js";
+import { clubFilterDef, clubLockView, lockedAiCalled } from "./member-parts-gate.js";
 
 /**
  * Parsed (migrated) world definitions, one process-wide cache for every route
@@ -103,28 +103,58 @@ export function cachePendingWorldDef(worldId: string, row: { schema: unknown; up
 /**
  * The world definition a viewer's session should be normalised against. A
  * creator (or editor collaborator) playing a published world they work on gets
- * the held working copy (never cached here — it is theirs alone and rare);
- * everyone else gets the live schema from the version-stamped cache. Null when
- * the world is gone. The editor check rides in the meta query (no extra trip).
+ * the held working copy, from its own version-stamped cache; everyone else
+ * gets the live schema from theirs. Null when the world is gone. The editor
+ * check rides in the meta query (no extra trip).
  */
-export async function loadSessionWorldDef(worldId: string, viewerId: string): Promise<WorldDefinition | null> {
+export async function loadSessionWorldDef(worldId: string, viewerId: string, options: { sessionId?: string | null } = {}): Promise<WorldDefinition | null> {
+  return (await loadSessionWorldDefs(worldId, viewerId, options))?.def ?? null;
+}
+
+/**
+ * The AI a card's screen called (`api.callAi`) is one this player's club rank does not reach (it is in a situation
+ * the creator keeps for members): its id and rank, so the call answers "club_only" instead of "not found".
+ */
+export async function lockedAiCall(worldId: string, viewerId: string, called: string, options: { sessionId?: string | null } = {}): Promise<{ id: string; rankId: string; rankName: string | null } | null> {
+  const loaded = await loadSessionWorldDefs(worldId, viewerId, options);
+  if (!loaded || loaded.def === loaded.full) return null;
+  const view = await clubLockView(loaded.meta, loaded.full, viewerId, { team: loaded.meta.viewerCanEdit === true, sessionId: options.sessionId ?? null });
+  return lockedAiCalled(view, loaded.full, called);
+}
+
+/** The viewer's definition and the whole one it was made from (the same object when nothing is kept from them). */
+async function loadSessionWorldDefs(worldId: string, viewerId: string, options: { sessionId?: string | null } = {}) {
   const [meta] = await db
-    .select({ id: worlds.id, status: worlds.status, creatorId: worlds.creatorId, updatedAt: worlds.updatedAt, viewerCanReadFollowers: worldPlayAccessSql(viewerId), viewerCanEdit: viewerCanEditSql(viewerId) })
+    .select({ id: worlds.id, status: worlds.status, creatorId: worlds.creatorId, updatedAt: worlds.updatedAt, clubLocked: worlds.clubLocked, viewerCanReadFollowers: worldPlayAccessSql(viewerId), viewerCanEdit: viewerCanEditSql(viewerId) })
     .from(worlds)
     .where(eq(worlds.id, worldId))
     .limit(1);
   // Editor collaborators are the card's team: they pass the audience/tester gate.
   if (!meta || (!meta.viewerCanReadFollowers && meta.viewerCanEdit !== true)) return null;
+  // Entries kept for the creator's club leave a copy, never the cached one (lib/member-parts.ts).
+  const forViewer = async (full: WorldDefinition) => ({ meta, full, def: await clubFilterDef(full, meta, viewerId, { team: meta.viewerCanEdit === true, sessionId: options.sessionId ?? null }) });
 
   if (viewerSeesWorkingCopy(meta.status, meta.creatorId, viewerId, meta.viewerCanEdit === true)) {
-    const pending = await getPendingEdit(meta.id);
-    if (pending?.schema) return migrateWorldDefinition(pending.schema as unknown as WorldDefinition);
+    // Its stamp first, the copy itself only when the stamp is new (as routes/completions.ts does). A held copy can
+    // be megabytes and a card's screen can save state every second: read whole from the primary and parsed again
+    // on each save, one creator testing a 9.8 MB held edit slowed every request for hours (2026-12-16).
+    const [stamp] = await db.select({ updatedAt: worldPendingEdits.updatedAt })
+      .from(worldPendingEdits).where(eq(worldPendingEdits.worldId, meta.id)).limit(1);
+    if (stamp) {
+      const cached = pendingWorldDefCache.get(meta.id, stamp.updatedAt);
+      if (cached) return forViewer(cached);
+      const [held] = await db.select({ schema: worldPendingEdits.schema, updatedAt: worldPendingEdits.updatedAt })
+        .from(worldPendingEdits).where(eq(worldPendingEdits.worldId, meta.id)).limit(1);
+      // gone between the two reads (just approved or withdrawn): the live copy below
+      if (held?.schema) return forViewer(cachePendingWorldDef(meta.id, held));
+    }
+    pendingWorldDefCache.delete(meta.id);
   }
 
   const cached = liveWorldDefCache.get(meta.id, meta.updatedAt);
-  if (cached) return cached;
+  if (cached) return forViewer(cached);
 
   const [row] = await db.select({ schema: worlds.schema, updatedAt: worlds.updatedAt }).from(worlds).where(eq(worlds.id, meta.id)).limit(1);
   if (!row) return null;
-  return cacheLiveWorldDef(meta.id, row);
+  return forViewer(cacheLiveWorldDef(meta.id, row));
 }

@@ -1,0 +1,82 @@
+/* A Mushie's card (mushie-card.tsx): the site's dark card with gold accents, small and close to the Mushie. */
+.mushie-card {
+  position: fixed;
+  z-index: 60;
+  width: min(300px, calc(100vw - 16px));
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--color-gold) 40%, transparent);
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(158, 59, 53, 0.22) 0%, transparent 60%),
+    var(--color-card);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  animation: mushie-card-in 0.18s ease-out;
+}
+@keyframes mushie-card-in { from { opacity: 0; transform: translateY(6px) scale(0.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .mushie-card { animation: none; } }
+.mushie-card__x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--color-sub, #bbb) 85%, transparent);
+}
+.mushie-card__x:hover { background: rgba(255, 255, 255, 0.06); color: var(--color-gold); }
+.mushie-card__head { display: flex; align-items: center; gap: 10px; padding-right: 26px; }
+.mushie-card__pic { width: 56px; height: 56px; object-fit: contain; flex: none; user-select: none; }
+.mushie-card__who { min-width: 0; }
+.mushie-card__name { font-weight: 800; font-size: 17px; line-height: 1.2; color: var(--color-gold); }
+.mushie-card__trait {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #F6E7C8;
+  background: color-mix(in srgb, var(--color-gold) 18%, transparent);
+}
+.mushie-card__likes { margin-top: 3px; font-size: 12px; color: color-mix(in srgb, var(--color-sub, #bbb) 90%, transparent); }
+.mushie-card__orders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.mushie-card__do {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  color: #EFE6D6;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.mushie-card__do svg { color: var(--color-gold); }
+.mushie-card__do:not([aria-disabled="true"]):hover,
+.mushie-card__do:focus-visible {
+  background: color-mix(in srgb, var(--color-gold) 16%, transparent);
+  border-color: color-mix(in srgb, var(--color-gold) 55%, transparent);
+  outline: none;
+}
+.mushie-card__do[aria-disabled="true"] { opacity: 0.38; cursor: help; }
+.mushie-card__why { margin: 8px 2px 0; font-size: 12px; line-height: 1.35; color: rgba(236, 228, 214, 0.75); }
+
+/* touch screens: bigger targets for a finger (the close button and the actions) */
+@media (pointer: coarse) {
+  .mushie-card__x { top: 4px; right: 4px; width: 38px; height: 38px; }
+  .mushie-card__head { padding-right: 34px; }
+  .mushie-card__do { min-height: 40px; }
+}

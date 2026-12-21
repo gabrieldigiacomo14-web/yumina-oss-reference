@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ClubLockButton } from "@/edition/slots";
 import { fetchUploadConcurrency, runUploadBatch } from "@/lib/asset-upload-policy";
 import { ImagePlus } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
@@ -578,6 +579,7 @@ export function BoundAssetsView({ worldId }: { worldId: string }) {
                               selected={selectedIds.has(a.id)}
                               onToggleSelect={() => toggleSelect(a.id)}
                               onDelete={ownsCard ? () => setPendingDeleteIds([a.id]) : undefined}
+                              lockWorldId={ownsCard ? worldId : undefined}
                             />
                           ))}
                         </div>
@@ -607,6 +609,7 @@ export function BoundAssetsView({ worldId }: { worldId: string }) {
                     key={r.assetId}
                     asset={{ id: r.assetId, type: r.type, filename: r.filename, url: r.url }}
                     onCopyRef={() => void copyRef(r.assetId)}
+                    lockWorldId={ownsCard ? worldId : undefined}
                   />
                 ))}
               </div>
@@ -775,6 +778,7 @@ function AssetTile({
   selected = false,
   onToggleSelect,
   onDelete,
+  lockWorldId,
 }: {
   asset: { id: string; type: string; filename: string; url: string };
   onCopyRef: () => void;
@@ -782,6 +786,8 @@ function AssetTile({
   selected?: boolean;
   onToggleSelect?: () => void;
   onDelete?: () => void;
+  /** The card whose members-only lock this tile shows (its creator's view). */
+  lockWorldId?: string;
 }) {
   const { t } = useTranslation("library");
   return (
@@ -840,6 +846,7 @@ function AssetTile({
       )}
       <div className="flex items-center gap-1 px-1.5 py-1">
         <span className="truncate text-[10px] text-foreground">{asset.filename}</span>
+        {!selectable && lockWorldId && <ClubLockButton worldId={lockWorldId} kind="assets" id={asset.id} className="ml-auto h-4" />}
         <Copy
           size={11}
           className="ml-auto shrink-0 text-muted-foreground/40 transition-colors group-hover:text-primary"

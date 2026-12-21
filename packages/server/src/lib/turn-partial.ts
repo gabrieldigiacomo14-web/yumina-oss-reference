@@ -18,6 +18,12 @@ type Store = {
 };
 
 const key = (sessionId: string) => `turn:partial:${sessionId}`;
+/**
+ * A turn is running in this conversation: set when it starts, refreshed while it runs, removed when it
+ * ends. A second turn started meanwhile (the page reloaded and the player pressed Continue) used to change
+ * the conversation under the first, which then threw its finished reply away; the routes refuse it now.
+ */
+const runningKey = (sessionId: string) => `turn:running:${sessionId}`;
 
 /**
  * Without Redis there is one server process (the local edition, a dev box),
@@ -41,6 +47,8 @@ const defaultStore: Store = (defaultRedis as unknown as Store | null) ?? process
 const TICK_MS = 1_500;
 const QUIET_REFRESH_MS = 20_000;
 const TTL_SECONDS = 120;
+/** The running mark outlives two missed refreshes, so a crashed turn stops blocking within a minute. */
+const RUNNING_TTL_SECONDS = 60;
 /**
  * The proxies in front of us don't always tell the server that the page went
  * away, so waiting for a write to fail is not enough: a turn still running
@@ -66,6 +74,7 @@ export class TurnPartialMirror {
   private timer: ReturnType<typeof setInterval> | null = null;
   private ended = false;
   private readonly startedAt = Date.now();
+  private lastRunningMark = 0;
 
   constructor(
     private readonly sessionId: string,
@@ -73,6 +82,7 @@ export class TurnPartialMirror {
     private readonly store: Store | null = defaultStore,
   ) {
     if (this.store) {
+      void this.markRunning();
       this.timer = setInterval(() => void this.tick(), TICK_MS);
       this.timer.unref?.();
     }
@@ -92,9 +102,22 @@ export class TurnPartialMirror {
     this.dirty = true;
   }
 
+  private async markRunning(): Promise<void> {
+    if (this.ended || !this.store) return;
+    const now = Date.now();
+    this.lastRunningMark = now;
+    try {
+      await this.store.set(runningKey(this.sessionId), String(now), "EX", RUNNING_TTL_SECONDS);
+    } catch {
+      /* without the mark a second turn is not refused; nothing else depends on it */
+    }
+  }
+
   private async tick(): Promise<void> {
     if (this.ended || !this.store) return;
     const now = Date.now();
+    if (now - this.lastRunningMark >= QUIET_REFRESH_MS) await this.markRunning();
+    if (this.ended) return;
     if (!this.clientGone() && now - this.startedAt < START_AFTER_MS) return;
     if (!this.dirty && now - this.lastWrite < QUIET_REFRESH_MS) return;
     this.dirty = false;
@@ -113,7 +136,9 @@ export class TurnPartialMirror {
     this.ended = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (!this.store || this.lastWrite === 0) return;
+    if (!this.store) return;
+    try { await this.store.del(runningKey(this.sessionId)); } catch { /* expires on its own */ }
+    if (this.lastWrite === 0) return;
     try { await this.store.del(key(this.sessionId)); } catch { /* expires on its own */ }
   }
 }
@@ -130,4 +155,40 @@ export async function readTurnPartial(sessionId: string, store: Store | null = d
   } catch {
     return null;
   }
+}
+
+/** When the turn running in this conversation last said it is alive (ms); null when none is running. */
+export async function readTurnRunning(sessionId: string, store: Store | null = defaultStore): Promise<number | null> {
+  if (!store) return null;
+  try {
+    const raw = await store.get(runningKey(sessionId));
+    const at = raw === null ? NaN : Number(raw);
+    return Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The player stopped the turn: a new one may start at once, before the stopped one finishes winding down. */
+export async function clearTurnRunning(sessionId: string, store: Store | null = defaultStore): Promise<void> {
+  if (!store) return;
+  try { await store.del(runningKey(sessionId)); } catch { /* expires on its own */ }
+}
+
+/**
+ * True while another turn is still writing in this conversation. A turn that just ended may still be
+ * clearing its mark (a retry sent the moment an error arrived), so a mark is given a few seconds to go.
+ */
+export async function turnStillRunning(
+  sessionId: string,
+  opts: { graceMs?: number; store?: Store | null; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<boolean> {
+  const store = opts.store === undefined ? defaultStore : opts.store;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const until = Date.now() + (opts.graceMs ?? 3_000);
+  while ((await readTurnRunning(sessionId, store)) !== null) {
+    if (Date.now() >= until) return true;
+    await sleep(500);
+  }
+  return false;
 }

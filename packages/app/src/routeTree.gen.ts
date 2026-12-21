@@ -32,6 +32,7 @@ import { Route as AppLibraryRouteImport } from './routes/app/library'
 import { Route as AppLearnRouteImport } from './routes/app/learn'
 import { Route as AppExtensionsRouteImport } from './routes/app/extensions'
 import { Route as AppConfigsRouteImport } from './routes/app/configs'
+import { Route as AppChristmasRouteImport } from './routes/app/christmas'
 import { Route as AppWorldsIndexRouteImport } from './routes/app/worlds.index'
 import { Route as AppProfileIndexRouteImport } from './routes/app/profile.index'
 import { Route as UpdatesIdLangRouteImport } from './routes/updates_.$id_.$lang'
@@ -159,6 +160,11 @@ const AppConfigsRoute = AppConfigsRouteImport.update({
   path: '/configs',
   getParentRoute: () => AppRoute,
 } as any)
+const AppChristmasRoute = AppChristmasRouteImport.update({
+  id: '/christmas',
+  path: '/christmas',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppWorldsIndexRoute = AppWorldsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -226,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/updates': typeof UpdatesRoute
   '/verified': typeof VerifiedRoute
+  '/app/christmas': typeof AppChristmasRoute
   '/app/configs': typeof AppConfigsRoute
   '/app/extensions': typeof AppExtensionsRoute
   '/app/learn': typeof AppLearnRoute
@@ -261,6 +268,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/updates': typeof UpdatesRoute
   '/verified': typeof VerifiedRoute
+  '/app/christmas': typeof AppChristmasRoute
   '/app/configs': typeof AppConfigsRoute
   '/app/extensions': typeof AppExtensionsRoute
   '/app/learn': typeof AppLearnRoute
@@ -296,6 +304,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/updates': typeof UpdatesRoute
   '/verified': typeof VerifiedRoute
+  '/app/christmas': typeof AppChristmasRoute
   '/app/configs': typeof AppConfigsRoute
   '/app/extensions': typeof AppExtensionsRoute
   '/app/learn': typeof AppLearnRoute
@@ -334,6 +343,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/updates'
     | '/verified'
+    | '/app/christmas'
     | '/app/configs'
     | '/app/extensions'
     | '/app/learn'
@@ -369,6 +379,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/updates'
     | '/verified'
+    | '/app/christmas'
     | '/app/configs'
     | '/app/extensions'
     | '/app/learn'
@@ -403,6 +414,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/updates'
     | '/verified'
+    | '/app/christmas'
     | '/app/configs'
     | '/app/extensions'
     | '/app/learn'
@@ -610,6 +622,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppConfigsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/app/christmas': {
+      id: '/app/christmas'
+      path: '/christmas'
+      fullPath: '/app/christmas'
+      preLoaderRoute: typeof AppChristmasRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/app/worlds/': {
       id: '/app/worlds/'
       path: '/'
@@ -719,6 +738,7 @@ const AppWorldsRouteWithChildren = AppWorldsRoute._addFileChildren(
 )
 
 interface AppRouteChildren {
+  AppChristmasRoute: typeof AppChristmasRoute
   AppConfigsRoute: typeof AppConfigsRoute
   AppExtensionsRoute: typeof AppExtensionsRoute
   AppLearnRoute: typeof AppLearnRoute
@@ -738,6 +758,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppChristmasRoute: AppChristmasRoute,
   AppConfigsRoute: AppConfigsRoute,
   AppExtensionsRoute: AppExtensionsRoute,
   AppLearnRoute: AppLearnRoute,

@@ -47,8 +47,9 @@ export type MediaToolInput =
  *  multiple first (fal bills ElevenLabs music by whole minutes, Kling lipsync by 5 s blocks, FLUX Fill by whole
  *  megapixels). */
 export interface MediaToolPrice {
-  /** "item": one of what `amount` counts (a picture of a set). */
-  per: "call" | "second" | "minute" | "megapixel" | "kchar" | "item";
+  /** "item": one of what `amount` counts (a picture of a set). "usd": `amount` is already the provider's price in
+   *  dollars, worked out by the tool's own rule (扩图: expandPlan), and `usd` is 1. */
+  per: "call" | "second" | "minute" | "megapixel" | "kchar" | "item" | "usd";
   usd: number;
   roundUp?: number;
   /** the least one run costs */
@@ -66,14 +67,17 @@ export interface MediaToolPrice {
  *  - chars: the length of a text input
  *  - seconds: the measured length of a video/audio input, capped at `max` when the tool only uses that much
  *  - megapixels: an image input's width × height / 1e6, × scale² when `scaleKey` names an upscale factor
- *  - videoMegapixels: a video's width × height × frames / 1e6, × scale² (what SeedVR bills: the output's pixels) */
+ *  - videoMegapixels: a video's width × height × frames / 1e6, × scale² (what SeedVR bills: the output's pixels)
+ *  - expand: 扩图's price in dollars, from the picture's size, the asked shape and whether words were written
+ *    (expandPlan); paired with price per "usd" */
 export type MediaToolAmount =
   | { from: "none" }
   | { from: "number"; key: string }
   | { from: "chars"; key: string }
   | { from: "seconds"; key: string; max?: number }
   | { from: "megapixels"; key: string; scaleKey?: string }
-  | { from: "videoMegapixels"; key: string; scaleKey?: string };
+  | { from: "videoMegapixels"; key: string; scaleKey?: string }
+  | { from: "expand"; key: string };
 
 export interface MediaTool {
   id: string;
@@ -99,17 +103,27 @@ export interface MediaTool {
 /** Languages the dubbing tool translates into (VEED's codes). */
 export const DUBBING_LANGUAGES = ["en", "zh", "ja", "ko", "es", "fr", "de", "pt", "ru", "it", "ar", "id", "th", "vi", "hi", "tr"] as const;
 
-/** The 3D models a creator may pick for "picture to 3D model", in the order shown. */
-export const MODEL_3D_CHOICES = ["hunyuan", "rodin", "tripo", "trellis", "meshy"] as const;
+/** The 3D models a creator may pick for "picture to 3D model", in the order shown, the default first.
+ *  - tripo: the default since 2026-12-13 (Hunyuan 3D 3.1 before). On three props and a character it came close to
+ *    Meshy 7.5 at a quarter of the price, with the smallest files (8-10 MB where Hunyuan 3.1 made 48-78 MB, near the
+ *    80 MB the optimiser takes). It comes back facing sideways; media-tools.ts turns it (yawDeg -90).
+ *  - hunyuan36 (2026-12-13): Hunyuan 3D 3.6, the best faces and backs in the 12/12 audit, offered as the best tier
+ *    beside the default. fal: $1.40 a textured model from one picture (face count and texture size not extra).
+ *  - meshy: Meshy 7.5 since 2026-12-13 (7.1 before; the choice keeps its id so a saved pick follows). Same $1.20
+ *    with 2K textures, about twice as fast, clearer faces. */
+export const MODEL_3D_CHOICES = ["tripo", "hunyuan36", "meshy", "hunyuan", "rodin", "trellis"] as const;
+/** What "picture to 3D model" runs when no model is named. */
+export const MODEL_3D_DEFAULT: Model3dChoice = "tripo";
 export type Model3dChoice = (typeof MODEL_3D_CHOICES)[number];
 export const MODEL_3D_ENDPOINTS: Readonly<Record<Model3dChoice, string>> = {
   hunyuan: "fal-ai/hunyuan-3d/v3.1/pro/image-to-3d",
+  hunyuan36: "hunyuan-3d/v3.6/image-to-3d",
   rodin: "fal-ai/hyper3d/rodin/v2.5",
   tripo: "tripo3d/h3.1/image-to-3d",
   trellis: "fal-ai/trellis-2",
-  meshy: "meshy/v7.1/image-to-3d",
+  meshy: "meshy/v7.5/image-to-3d",
 };
-export const MODEL_3D_USD: Readonly<Record<Model3dChoice, number>> = { hunyuan: 0.525, rodin: 0.4, tripo: 0.3, trellis: 0.3, meshy: 1.2 };
+export const MODEL_3D_USD: Readonly<Record<Model3dChoice, number>> = { hunyuan: 0.525, hunyuan36: 1.4, rodin: 0.4, tripo: 0.3, trellis: 0.3, meshy: 1.2 };
 /** How much of the generated model is kept: "high" for something looked at up close, "standard" for one of many in a scene. */
 export const MODEL_3D_DETAILS = ["high", "standard"] as const;
 export type Model3dDetail = (typeof MODEL_3D_DETAILS)[number];
@@ -174,9 +188,11 @@ const MB = 1024 * 1024;
 // and prices against fal.ai/models/<endpoint>, both read 2026-11-06.
 export const MEDIA_TOOLS = [
   // image
-  // fal lists BiRefNet as compute-billed with no per-image price; $0.01 a run is our ceiling for it.
-  { id: "remove-bg", replacesInput: true, group: "image", endpoint: "fal-ai/birefnet/v2", output: "image", seconds: 8,
-    inputs: [{ key: "image", kind: "image", required: true }], price: { per: "call", usd: 0.01 }, amount: { from: "none" } },
+  // Pixelcut since 2026-12-13 (BiRefNet v2 before): $0.016 a picture. On 16 pictures it refused none where BiRefNet
+  // refused 2, and kept what a character holds (BiRefNet dropped a lantern); about 3 s. The live-character pipeline
+  // cuts out on its own and does not use this tool.
+  { id: "remove-bg", replacesInput: true, group: "image", endpoint: "pixelcut/background-removal", output: "image", seconds: 8,
+    inputs: [{ key: "image", kind: "image", required: true }], price: { per: "call", usd: 0.016 }, amount: { from: "none" } },
   // $0.001 per output megapixel.
   { id: "upscale", replacesInput: true, group: "image", endpoint: "fal-ai/seedvr/upscale/image", output: "image", seconds: 25,
     inputs: [{ key: "image", kind: "image", required: true }, { key: "factor", kind: "select", options: ["2", "4"], default: "2" }],
@@ -186,13 +202,14 @@ export const MEDIA_TOOLS = [
     inputs: [{ key: "image", kind: "image", required: true }, { key: "mask", kind: "mask", of: "image", required: true },
       { key: "prompt", kind: "text", maxChars: 1000, required: true }],
     price: { per: "megapixel", usd: 0.05, roundUp: 1 }, amount: { from: "megapixels", key: "image" } },
-  // FLUX Fill painting the new edges (the picture centred on a canvas of the asked shape, the rest masked), at
-  // safety tolerance 5 as on the generator. It replaced Bria Expand on 2026-11-22: Bria has no such setting and
-  // refused 4 of 8 prod runs that week. $0.05 per megapixel of the canvas, rounded up; the canvas is held to
-  // what Fill paints (1440 px a side, 1.6 megapixels), so $0.10 at most.
-  { id: "expand", replacesInput: true, group: "image", endpoint: "fal-ai/flux-pro/v1/fill", output: "image", seconds: 25,
+  // 扩图 (expandPlan below). Since 2026-12-18 a run with no words goes to FLUX 2 Pro Outpaint, which draws the new
+  // edges far better (radar test 2026-12-17: 5 of 5 clean where FLUX Fill went wrong on 4) but takes no words and
+  // refuses adult pictures (10 of 10 explicit card covers, 2026-12-18); a refused run is redrawn by FLUX Fill
+  // under the same job. Words go to FLUX Fill, which paints what they say, at safety tolerance 6. Fill replaced
+  // Bria Expand on 2026-11-22 (Bria refused 4 of 8 prod runs that week). The quote is the dearer of the two.
+  { id: "expand", replacesInput: true, group: "image", endpoint: "fal-ai/flux-2-pro/outpaint", output: "image", seconds: 40,
     inputs: [{ key: "image", kind: "image", required: true }, { key: "aspect", kind: "select", options: ["16:9", "9:16", "4:3", "3:4", "1:1"], default: "16:9" },
-      { key: "prompt", kind: "text", maxChars: 500 }], price: { per: "megapixel", usd: 0.05, roundUp: 1 }, amount: { from: "megapixels", key: "image" } },
+      { key: "prompt", kind: "text", maxChars: 500 }], price: { per: "usd", usd: 1, minUsd: 0.05 }, amount: { from: "expand", key: "image" } },
   // Option values are fal's own `lighting_style` values.
   { id: "relight", replacesInput: true, group: "image", endpoint: "fal-ai/image-apps-v2/relighting", output: "image", seconds: 20,
     inputs: [{ key: "image", kind: "image", required: true }, { key: "light", kind: "select",
@@ -263,11 +280,12 @@ export const MEDIA_TOOLS = [
       { key: "prompt", kind: "text", maxChars: 500 }],
     price: { per: "second", usd: 0.1, minUsd: 0.1 }, amount: { from: "seconds", key: "video", max: 30 } },
   // 特效 (video-effects.ts): PixVerse 5.5 Effects, one picture in, a 5 s 720p clip of the named effect out.
-  // $0.20 a run at 720p / 5 s, no audio, single clip (fal's price, 2026-11-24); 1080p and 8 s each double it. About 40 s.
+  // $0.267 a run at 720p / 5 s, no audio, single clip (fal's price page, 2026-12-12: $0.20 is 360p/540p only);
+  // 1080p and 8 s each double it ($0.533, $1.067 for both). About 40 s.
   { id: "effect", replacesInput: false, group: "video", endpoint: "fal-ai/pixverse/v5.5/effects", output: "video", seconds: 60,
     inputs: [{ key: "image", kind: "image", required: true }, { key: "effect", kind: "select", options: VIDEO_EFFECT_IDS, default: "holy-wings" },
       { key: "quality", kind: "select", options: VIDEO_EFFECT_QUALITIES, default: "720p" }, { key: "length", kind: "select", options: VIDEO_EFFECT_LENGTHS, default: "5" }],
-    price: { per: "call", usd: 0.2, times: [{ key: "quality", equals: "1080p", factor: 2 }, { key: "length", equals: "8", factor: 2 }] }, amount: { from: "none" } },
+    price: { per: "call", usd: 0.267, times: [{ key: "quality", equals: "1080p", factor: 2 }, { key: "length", equals: "8", factor: 2 }] }, amount: { from: "none" } },
   // Kling 3.0 Standard motion control: a character picture moves the way the person in a reference video moves.
   // $0.126 per second of output (as long as the reference, held to 30 s).
   { id: "motion", replacesInput: false, group: "video", endpoint: "fal-ai/kling-video/v3/standard/motion-control", output: "video", seconds: 300,
@@ -301,11 +319,21 @@ export const MEDIA_TOOLS = [
   { id: "sfx", replacesInput: false, group: "audio", endpoint: "elevenlabs/sound-effects/v3", output: "audio", seconds: 10,
     inputs: [{ key: "prompt", kind: "text", maxChars: 450, required: true }, { key: "seconds", kind: "number", min: 1, max: 30, step: 1, default: 5 },
       { key: "loop", kind: "boolean", default: false }], price: { per: "second", usd: 0.002 }, amount: { from: "number", key: "seconds" } },
-  // ElevenLabs v3 through OpenRouter, not fal (whose own content checker refused ordinary roleplay lines):
-  // $0.08 per 1,000 characters (OpenRouter's listing, 2026-11-16). Run by the server's media-tools readVoiceAloud.
-  { id: "voice", replacesInput: false, group: "audio", endpoint: "elevenlabs/eleven-v3", output: "audio", seconds: 10,
+  // ElevenLabs v4 Turbo through OpenRouter, not fal (whose own content checker refused ordinary roleplay lines):
+  // $0.04 per 1,000 characters, tags included (OpenRouter's listing; billed exactly that in a 60-clip test,
+  // 2026-12-14). It replaced v3 ($0.08): same refusals (none in 20 lines), same error rate in zh/en/ja,
+  // twice as fast, the same preset voices. Run by the server's media-tools readVoiceAloud.
+  { id: "voice", replacesInput: false, group: "audio", endpoint: "elevenlabs/eleven-v4-turbo", output: "audio", seconds: 10,
     inputs: [{ key: "text", kind: "text", maxChars: 3000, required: true, multiline: true }, { key: "voice", kind: "voice", default: "Sarah" }],
-    price: { per: "kchar", usd: 0.08 }, amount: { from: "chars", key: "text" } },
+    price: { per: "kchar", usd: 0.04 }, amount: { from: "chars", key: "text" } },
+  // 整段场景: Seed Audio 1.5 makes a whole scene in one file from a description (who says what, the place, the
+  // ambient sound, the music): $0.15 per minute of output. It has no length setting, so the length picked is said
+  // in the prompt (the server's scenePrompt) and reserved up front; a shorter scene refunds the difference, a
+  // longer one is cut a little past it (server sceneKeepSeconds). 30-50 s took 81-146 s in a test (2026-12-14).
+  { id: "scene-audio", replacesInput: false, group: "audio", endpoint: "bytedance/seed-audio-1.5/text-to-audio", output: "audio", seconds: 150,
+    inputs: [{ key: "prompt", kind: "text", maxChars: 5000, required: true, multiline: true },
+      { key: "seconds", kind: "number", min: 10, max: 120, step: 5, default: 45 }],
+    price: { per: "minute", usd: 0.15 }, amount: { from: "number", key: "seconds" } },
   // $0.30 per minute of input audio.
   { id: "voice-change", replacesInput: true, group: "audio", endpoint: "fal-ai/elevenlabs/voice-changer", output: "audio", seconds: 15,
     inputs: [{ key: "audio", kind: "audio", required: true, limits: { minSeconds: 0.5, maxSeconds: 300, maxBytes: 50 * MB } },
@@ -314,14 +342,14 @@ export const MEDIA_TOOLS = [
   // 3d
   // One picture in, one textured .glb out, from the model the creator picks (fal's per-call prices, 2026-11-13).
   // The result is brought to a card's budget before it lands (lib/generation/model3d-optimize.ts).
-  { id: "to-3d", replacesInput: false, group: "3d", endpoint: MODEL_3D_ENDPOINTS.hunyuan, output: "model3d", seconds: 270,
+  { id: "to-3d", replacesInput: false, group: "3d", endpoint: MODEL_3D_ENDPOINTS.tripo, output: "model3d", seconds: 270,
     endpoints: { key: "model", by: MODEL_3D_ENDPOINTS },
     inputs: [{ key: "image", kind: "image", required: true },
-      { key: "model", kind: "select", options: MODEL_3D_CHOICES, default: "hunyuan" },
+      { key: "model", kind: "select", options: MODEL_3D_CHOICES, default: MODEL_3D_DEFAULT },
       { key: "detail", kind: "select", options: MODEL_3D_DETAILS, default: "high" },
       // How tall the thing is in the world, metres; 0 leaves the model at the size it came in.
       { key: "heightM", kind: "number", min: 0, max: 5, step: 0.05, default: 0 }],
-    price: { per: "call", usd: MODEL_3D_USD.hunyuan, byOption: { key: "model", usd: MODEL_3D_USD } }, amount: { from: "none" } },
+    price: { per: "call", usd: MODEL_3D_USD.tripo, byOption: { key: "model", usd: MODEL_3D_USD } }, amount: { from: "none" } },
   // One picture of a person in, a rigged .glb that moves out: Rodin 2.5 in a T/A pose ($0.40), then Hyper3D's
   // auto-rigger with up to ten motions baked in ($0.40), as one job (server lib/generation/model3d-rig.ts).
   { id: "to-3d-character", replacesInput: false, group: "3d", endpoint: MODEL_3D_ENDPOINTS.rodin, output: "model3d", seconds: 300,
@@ -373,7 +401,63 @@ export function mediaToolAmount(tool: MediaTool, inputs: Record<string, unknown>
       const m = measured[a.key];
       return m?.width && m.height && m.frames ? (m.width * m.height * m.frames * scale(a.scaleKey) ** 2) / 1e6 : NaN;
     }
+    case "expand": {
+      const m = measured[a.key];
+      return m?.width && m.height ? expandPlan(m.width, m.height, String(inputs.aspect ?? defaultOf(tool, "aspect")), expandHasWords(inputs)).quoteUsd : NaN;
+    }
   }
+}
+
+// ── 扩图 ────────────────────────────────────────────────────────────
+
+export const EXPAND_OUTPAINT_ENDPOINT = "fal-ai/flux-2-pro/outpaint";
+export const EXPAND_FILL_ENDPOINT = "fal-ai/flux-pro/v1/fill";
+/** FLUX 2 Outpaint: $0.03 per processed megapixel. fal does not say whether the picture sent counts besides the
+ *  picture made, so both are counted, rounded up to a whole megapixel: the most a run can cost. */
+export const EXPAND_OUTPAINT_USD_PER_MP = 0.03;
+/** The longest side FLUX 2 Outpaint is asked to make (a 3:4 portrait widened to 16:9 comes back 2560×1440). */
+export const EXPAND_OUTPAINT_MAX_SIDE = 2560;
+/** FLUX Fill: $0.05 a megapixel of the canvas, rounded up; it paints at most 1440 px a side and about 1.6
+ *  megapixels (a 2 MP canvas came back 1440×800 at 16:9 and 1264² at 1:1, 2026-11-22). */
+export const EXPAND_FILL_USD_PER_MP = 0.05;
+export const EXPAND_FILL_MAX_PIXELS = 1_600_000;
+export const EXPAND_FILL_MAX_SIDE = 1440;
+
+export function expandHasWords(inputs?: Record<string, unknown>): boolean {
+  return typeof inputs?.prompt === "string" && inputs.prompt.trim().length > 0;
+}
+
+const ratioOf = (aspect: string) => { const [a, b] = aspect.split(":").map(Number); return a && b ? a / b : 16 / 9; };
+
+/** A picture `width`×`height` placed in the middle of a canvas of the asked shape, the canvas held to `maxSide`
+ *  and `maxPixels` (the picture scaled down with it, never up). */
+export function expandLayout(width: number, height: number, aspect: string, maxSide: number, maxPixels = Infinity) {
+  const target = ratioOf(aspect);
+  const around = (w: number, h: number) => w / h < target ? [Math.round(h * target), h] as const : [w, Math.round(w / target)] as const;
+  const [fw, fh] = around(width, height);
+  const scale = Math.min(1, Math.sqrt(maxPixels / (fw * fh)), maxSide / Math.max(fw, fh));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const [cw, ch] = around(w, h);
+  const left = Math.floor((cw - w) / 2);
+  const top = Math.floor((ch - h) / 2);
+  return { width: w, height: h, canvasWidth: cw, canvasHeight: ch, left, top, right: cw - w - left, bottom: ch - h - top };
+}
+
+/**
+ * How one 扩图 run goes and what it is quoted. With no words it is drawn by FLUX 2 Outpaint, and redrawn by
+ * FLUX Fill if Outpaint refuses (adult pictures), so the quote is the dearer of the two. With words, or a picture
+ * already the asked shape (nothing for Outpaint to add), it is FLUX Fill alone, priced as before.
+ */
+export function expandPlan(width: number, height: number, aspect: string, words: boolean) {
+  const fill = expandLayout(width, height, aspect, EXPAND_FILL_MAX_SIDE, EXPAND_FILL_MAX_PIXELS);
+  const fillUsd = Math.max(1, Math.ceil(fill.canvasWidth * fill.canvasHeight / 1e6 - 1e-9)) * EXPAND_FILL_USD_PER_MP;
+  const outpaint = expandLayout(width, height, aspect, EXPAND_OUTPAINT_MAX_SIDE);
+  const adds = outpaint.left + outpaint.right + outpaint.top + outpaint.bottom > 0;
+  const model: "outpaint" | "fill" = words || !adds ? "fill" : "outpaint";
+  const outpaintUsd = Math.ceil((outpaint.width * outpaint.height + outpaint.canvasWidth * outpaint.canvasHeight) / 1e6 - 1e-9) * EXPAND_OUTPAINT_USD_PER_MP;
+  const quoteUsd = Math.round((model === "fill" ? fillUsd : Math.max(fillUsd, outpaintUsd)) * 1e4) / 1e4;
+  return { model, fill, fillUsd, outpaint, outpaintUsd, quoteUsd };
 }
 
 /**
@@ -417,8 +501,10 @@ export function sayPrice(text: string): { voice: number; talk: number; total: nu
   return { voice: v, talk: k, total: v + k, seconds };
 }
 
-/** The fal endpoint a run goes to: the tool's own, or the one its model choice names. */
+/** The fal endpoint a run goes to: the tool's own, or the one its model choice names. 扩图 with words goes to
+ *  FLUX Fill (FLUX 2 Outpaint takes none). */
 export function mediaToolEndpoint(tool: MediaTool, inputs?: Record<string, unknown>): string {
+  if (tool.id === "expand") return expandHasWords(inputs) ? EXPAND_FILL_ENDPOINT : tool.endpoint;
   if (!tool.endpoints) return tool.endpoint;
   const choice = inputs?.[tool.endpoints.key] ?? defaultOf(tool, tool.endpoints.key);
   return (typeof choice === "string" && tool.endpoints.by[choice]) || tool.endpoint;

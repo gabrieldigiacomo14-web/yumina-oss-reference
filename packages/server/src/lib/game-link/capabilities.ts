@@ -59,6 +59,8 @@ export const GAME_API_FEATURES = [
   "mediaTools",
   /** A card's own picture and speech AIs are made by the host: `made` events follow `make` events in a world's answers. */
   "worldMedia",
+  /** POST /worlds/memory: a line for a memory the card lets the game write to; its AIs read the last lines. */
+  "worldMemory",
 ] as const;
 export type GameApiFeature = (typeof GAME_API_FEATURES)[number];
 
@@ -74,7 +76,7 @@ export interface GameApiCapabilities {
   features: Record<GameApiFeature, boolean>;
 }
 
-const ON_BOTH: GameApiFeature[] = ["turns", "turnStream", "memory", "cards", "worlds", "worldStream", "worldCallAi", "worldQuiet", "ownKey"];
+const ON_BOTH: GameApiFeature[] = ["turns", "turnStream", "memory", "cards", "worlds", "worldStream", "worldCallAi", "worldQuiet", "ownKey", "worldMemory"];
 const ONLY_YUMINA: GameApiFeature[] = ["playerAccount", "chatCompletions", "models", "speech", "quests", "listen", "transcriptions", "images", "music", "mediaTools", "worldMedia"];
 
 export function gameApiCapabilities(host: GameApiCapabilities["host"]): GameApiCapabilities {

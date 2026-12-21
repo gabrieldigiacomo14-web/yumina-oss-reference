@@ -49,7 +49,7 @@ export const MODEL_TRAITS: Readonly<Record<string, ModelTraits>> = {
   "wan/wan2.5-t2i-preview": T("anime"),
   "black-forest-labs/flux.2-pro": T(null, "fast"),
   "black-forest-labs/flux.2-max": T(null),
-  "black-forest-labs/flux-3-image": T("versatile"),
+  "black-forest-labs/flux-3-1-image": T("versatile"),
   "qwen/qwen-image-3": T("versatile", "text", "design"),
   "qwen/qwen-image-3-pro": T("versatile", "text"),
   "x-ai/grok-imagine-image-2.0": T("versatile"),
@@ -78,6 +78,9 @@ export const MODEL_TRAITS: Readonly<Record<string, ModelTraits>> = {
   "grok-imagine-1.5": T("versatile", "motion"),
   "wan-3.0": T("versatile", "motion"),
   "wan-3.0-prime": T("versatile"),
+  // 2026-12-17, four prompts from anime pictures beside Wan 3.0, HappyWan, Seedance 2.5 Flash, Kling 4.5 and PixVerse
+  // V7: the only one to turn a full circle, and the closest to the words. Its style was not measured the 10-09 way.
+  "muse-video-2": T(null, "motion"),
   "wan-2.7": T("versatile", "motion"),
   "wan-2.6": T(null),
   "wan-2.5": T("realistic"),

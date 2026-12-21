@@ -1,4 +1,6 @@
 import { cacheLiveWorldDef, cachePendingWorldDef, liveWorldDefCache, pendingWorldDefCache } from "../lib/world-def-cache.js";
+import { clientSseMessage } from "../lib/client-state.js";
+import { clubFilterDef } from "../lib/member-parts-gate.js";
 import { activeWorldTesterSql, testerPlayGateSql } from "../lib/world-testers.js";
 import { worldLive } from "../lib/world-trash.js";
 import { followerWorldAudienceSql } from "../lib/world-follower-access.js";
@@ -8,7 +10,7 @@ import { historyCacheBreakpoint } from "../lib/history-cache-breakpoint.js";
 import { foldStateBlockIntoPlayerTurn, STATE_BLOCK_SEPARATOR } from "../lib/state-block-placement.js";
 import { bodyLimit } from "hono/body-limit";
 import { appendPendingContext } from "../lib/pending-context.js";
-import { countMessagesBefore, loadMessagePage, messagePageCursor } from "../lib/message-page.js";
+import { countMessagesBefore, forRoomMember, loadMessagePage, messagePageCursor } from "../lib/message-page.js";
 import { searchSessionMessages } from "../lib/message-search.js";
 import { validateChatImages, storeChatImages, restoreChatImages, imagePromptChars } from "../lib/chat-images.js";
 import { assertImageModel } from "../lib/llm/image-capability.js";
@@ -104,7 +106,7 @@ import {
   CARD_AI,
 } from "@yumina/engine";
 import type { WorldDefinition, UserPrompt, GameEvent, Effect, Variable, GameState } from "@yumina/engine";
-import { applyReplyRules, stripClosingFenceLoose } from "@yumina/engine";
+import { applyReplyRules, resolveStation, stripClosingFenceLoose } from "@yumina/engine";
 import { applyJudgeSceneImages, continuityGloballyEnabled, runContinuityTurn } from "../lib/continuity/run.js";
 import { guardRebuiltBatch, repairMissedUpdates } from "../lib/continuity/missed-updates.js";
 import { buildChangeTrace, describeDroppedAiWrites } from "../lib/change-trace.js";
@@ -154,7 +156,7 @@ import { baseKeyOfStyle, chooseBase, describeModelBases, illustrationBases, isMo
 import { turnImageQuote } from "../lib/per-turn-image/billing.js";
 import { cancelTurnImageTask, deliverTurnImageTask, failTurnImageTask, recoverExpiredTurnImages, startTurnImageTask, watchTurnImageTask } from "../lib/per-turn-image/tasks.js";
 import { redis } from "../lib/redis.js";
-import { readTurnPartial, TurnPartialMirror } from "../lib/turn-partial.js";
+import { clearTurnRunning, readTurnPartial, readTurnRunning, turnStillRunning, TurnPartialMirror } from "../lib/turn-partial.js";
 import { checkBalance, validateModelAccess, calculateCost, deductCreditsUpToBalance, getModelCostRates, estimateTokensFromChars } from "../lib/credit-service.js";
 import { estimateTurnCredits } from "../lib/credit-estimate.js";
 import { insertHashedTransaction } from "../lib/transaction-hash.js";
@@ -292,6 +294,9 @@ type SwipeWithUsage = {
   createdAt: string;
   model?: string;
   tokenCount?: number;
+  /** The prompt this reply read (provider-reported) and the turn's context limit. */
+  promptTokens?: number;
+  contextLimit?: number;
   creditCost?: number;
   creditBalanceAfter?: number;
   /** The model's thinking was saved for this reply (lib/message-reasoning.ts). */
@@ -561,6 +566,7 @@ async function loadSessionContext(sessionId: string, userId: string, opts: { clo
       worldAllowEdit: worlds.allowEdit,
       worldAllowCustomApi: worlds.allowCustomApi,
       worldSealedContent: worlds.sealedContent,
+      worldClubLocked: worlds.clubLocked,
       viewerCanReadFollowers: followerWorldAudienceSql(userId),
       // The pre-release half of the live audience (lib/world-testers.ts).
       viewerPassesTesterGate: testerPlayGateSql(userId),
@@ -634,6 +640,10 @@ async function loadSessionContext(sessionId: string, userId: string, opts: { clo
       if (pendingDef) worldDef = pendingDef;
     }
   }
+
+  // Entries the creator keeps for their club's members stay out of the prompt for a player below their rank, and
+  // in a story room for the lowest-ranked player at the table (lib/member-parts.ts). A copy, never the cache's.
+  worldDef = await clubFilterDef(worldDef, { id: row.worldId, creatorId: row.worldCreatorId, clubLocked: row.worldClubLocked }, userId, { team: viewerCanEdit, sessionId });
 
   // With the judge off (kill switch, or no key) nobody writes precise
   // variables, yet the prompt would still mark them read-only. Serve the turn
@@ -713,7 +723,8 @@ messageRoutes.get("/sessions/:sessionId/messages", async (c) => {
     : undefined;
 
   const page = await loadMessagePage(rd, sessionId, limit, cursorCondition);
-  const result = page.messages;
+  // A room member reads the host's story, not the host's notes to the AI or wallet (lib/message-page.ts).
+  const result = sessionRows.length === 0 ? forRoomMember(page.messages) : page.messages;
 
   // A dead process cannot leave a permanent validation spinner on reload.
   for (const message of result) {
@@ -804,6 +815,8 @@ messageRoutes.post("/sessions/:sessionId/messages/stop", async (c) => {
 
   // The generation may be streaming on the other replica; this stops it there too.
   const { stopped, relayed } = await stopSessionStreamEverywhere(sessionId);
+  // The stopped turn takes a moment to wind down; the player's next turn need not wait for it.
+  if (stopped || relayed) await clearTurnRunning(sessionId);
   return c.json({ data: { stopped, relayed } });
 });
 
@@ -821,7 +834,12 @@ messageRoutes.get("/sessions/:sessionId/messages/in-flight", async (c) => {
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id)))
     .limit(1);
   if (!owned) return c.json({ error: "Session not found" }, 404);
-  return c.json({ data: await readTurnPartial(sessionId) });
+  const partial = await readTurnPartial(sessionId);
+  if (partial) return c.json({ data: partial });
+  // Running, but nothing kept yet (it keeps text after a minute, or once it knows the page left):
+  // the page still learns a reply is on its way, and waits for it instead of starting another.
+  const running = await readTurnRunning(sessionId);
+  return c.json({ data: running === null ? null : { content: "", reasoning: "", at: running } });
 });
 
 // ── Self-harm care card (lib/care-check.ts) ──
@@ -886,7 +904,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
     attachments?: Array<{ type: string; data: string; mimeType: string; name: string }>;
     /** 现场: what the card's interface shows right now (api.setScene). */
     scene?: unknown;
-    /** 给 AI 的话: the player's direction for this reply only (lib/player-note.ts). */
+    /** 给 AI 的话: the player's direction for this reply, written once or kept (lib/player-note.ts). */
     note?: unknown;
     overrides?: {
       maxTokens?: number;
@@ -949,6 +967,12 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
   // A never-published card stops playing for someone no longer working on it.
   if (context.draftGateFailed || draftAccessEnded({ status: context.worldStatus, creatorId: context.worldCreatorId }, currentUser, context.viewerCanEdit || context.viewerIsTester)) {
     return c.json({ error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" }, 403);
+  }
+
+  // One turn at a time: a second one changes the conversation under the first, which then throws away its
+  // finished reply. The page waits for the running one instead (GET .../messages/in-flight).
+  if (await turnStillRunning(sessionId)) {
+    return c.json({ error: "A reply is still being written.", code: "TURN_IN_FLIGHT" }, 409);
   }
 
   let { worldDef } = context;
@@ -1585,6 +1609,8 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
     // Past a dropped connection the page fetches the reply so far from here (lib/turn-partial.ts).
     const partial = new TurnPartialMirror(sessionId, () => clientGone);
     const sse = async (message: Parameters<SSEStreamingApi["writeSSE"]>[0]): Promise<void> => {
+      // a state in an event goes without its held values (lib/client-state.ts)
+      message = clientSseMessage(message);
       // Story room members follow the reply even after the host's tab drops.
       roomTee?.forward(message);
       partial.forward(message);
@@ -2245,6 +2271,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
                     modelFallback: parseModelFallbackRecord(body.modelFallback, model),
                     model: actualModel,
                     tokenCount: chunk.usage?.totalTokens,
+                    ...(chunk.usage?.promptTokens ? { promptTokens: chunk.usage.promptTokens, contextLimit: maxContext } : {}),
                     ...(isRefusal && { refusal: true }),
                     ...(cut && { cut }),
                     ...(thoughtText.trim() !== "" && { thought: true }),
@@ -2300,6 +2327,10 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
           // chronicler that reads the dungeon just closed, the analyst whose
           // condition just came true. They run after the reply is persisted,
           // so nothing the player is waiting on depends on them.
+          // The background AIs this turn woke that write values: the player's
+          // screen reads the values again once they are likely done, instead
+          // of showing them a turn late.
+          const backgroundAis: Array<{ id: string; name: string }> = [];
           for (const { book, cause } of dueWorkers({
             worldDef,
             prevState: effectiveGameState,
@@ -2309,6 +2340,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
             // No situation narrated: the card's own AI answered.
             answeredBy: narratorStation?.id ?? CARD_AI,
           })) {
+            if ((resolveStation(book)?.output ?? []).some((f) => f.to?.kind === "variable")) backgroundAis.push({ id: book.id, name: book.name });
             scheduleWorkerRun({
               expectedGeneration: runGeneration,
               sessionId,
@@ -2499,6 +2531,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
               credits: creditsPayload(creditsCost, creditsBalance),
               // Background AIs waiting for the player's answer before they charge.
               ...(await consentNeededForDone(currentUser.id, [outputAttempt.consentNeeded])),
+              ...(backgroundAis.length > 0 && { backgroundAis }),
               ...(isRefusal && { refusal: true }),
               ...(cut && { cut }),
               ...(thoughtText.trim() !== "" && { thought: true }),
@@ -2733,7 +2766,7 @@ async function describeLora(modelId: string | undefined): Promise<{ modelId: str
 /** One card's illustration state for this player (the settings route above). */
 async function cardTurnImageState(userId: string, worldId: string, prefs: Awaited<ReturnType<typeof turnImagePrefs>>) {
   // The multi-MB schema only when the cache doesn't have this version.
-  const [row] = await db.select({ updatedAt: worlds.updatedAt, creatorId: worlds.creatorId, sourceWorldId: worlds.sourceWorldId })
+  const [row] = await db.select({ updatedAt: worlds.updatedAt, creatorId: worlds.creatorId, sourceWorldId: worlds.sourceWorldId, clubLocked: worlds.clubLocked })
     .from(worlds).where(eq(worlds.id, worldId)).limit(1);
   if (!row) return null;
   let world = liveWorldDefCache.get(worldId, row.updatedAt);
@@ -2742,6 +2775,8 @@ async function cardTurnImageState(userId: string, worldId: string, prefs: Awaite
     if (!full?.schema) return null;
     world = cacheLiveWorldDef(worldId, full);
   }
+  // A LoRA the creator keeps for their club above this player's rank is not theirs to draw with (lib/member-parts.ts).
+  world = await clubFilterDef(world, { id: worldId, creatorId: row.creatorId, clubLocked: row.clubLocked }, userId);
   const [source] = row.sourceWorldId ? await db.select({ creatorId: worlds.creatorId }).from(worlds).where(eq(worlds.id, row.sourceWorldId)).limit(1) : [];
   const pick = readBaseKey(prefs.cards[worldId]);
   const cardBase = readBaseKey(world.settings?.illustrationBase);
@@ -3292,6 +3327,12 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
     return c.json({ error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" }, 403);
   }
 
+  // One turn at a time: a second one changes the conversation under the first, which then throws away its
+  // finished reply. The page waits for the running one instead (GET .../messages/in-flight).
+  if (await turnStillRunning(msg.sessionId)) {
+    return c.json({ error: "A reply is still being written.", code: "TURN_IN_FLIGHT" }, 409);
+  }
+
   let { worldDef } = context;
   const { gameState } = context;
   const playerModel = await resolveModel(body.model);
@@ -3741,6 +3782,8 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
     // Past a dropped connection the page fetches the reply so far from here (lib/turn-partial.ts).
     const partial = new TurnPartialMirror(context.session.id, () => clientGone);
     const sse = async (message: Parameters<SSEStreamingApi["writeSSE"]>[0]): Promise<void> => {
+      // a state in an event goes without its held values (lib/client-state.ts)
+      message = clientSseMessage(message);
       // Story room members follow the reply even after the host's tab drops.
       roomTee?.forward(message);
       partial.forward(message);
@@ -4118,6 +4161,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
             modelFallback: parseModelFallbackRecord(body.modelFallback, model),
             model: actualModel,
             tokenCount: chunk.usage?.totalTokens,
+            ...(chunk.usage?.promptTokens ? { promptTokens: chunk.usage.promptTokens, contextLimit: regenMaxContext } : {}),
             ...(isRefusal && { refusal: true }),
             ...(cut && { cut }),
             ...(thoughtText.trim() !== "" && { thought: true }),
@@ -4461,6 +4505,12 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
   // A never-published card stops playing for someone no longer working on it.
   if (context.draftGateFailed || draftAccessEnded({ status: context.worldStatus, creatorId: context.worldCreatorId }, currentUser, context.viewerCanEdit || context.viewerIsTester)) {
     return c.json({ error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" }, 403);
+  }
+
+  // One turn at a time: a second one changes the conversation under the first, which then throws away its
+  // finished reply. The page waits for the running one instead (GET .../messages/in-flight).
+  if (await turnStillRunning(sessionId)) {
+    return c.json({ error: "A reply is still being written.", code: "TURN_IN_FLIGHT" }, 409);
   }
 
   let { worldDef } = context;
@@ -4872,6 +4922,8 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
     // Past a dropped connection the page fetches the reply so far from here (lib/turn-partial.ts).
     const partial = new TurnPartialMirror(context.session.id, () => clientGone);
     const sse = async (message: Parameters<SSEStreamingApi["writeSSE"]>[0]): Promise<void> => {
+      // a state in an event goes without its held values (lib/client-state.ts)
+      message = clientSseMessage(message);
       // Story room members follow the reply even after the host's tab drops.
       roomTee?.forward(message);
       partial.forward(message);
@@ -5235,6 +5287,8 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
                         tokenCount:
                           (swipe.tokenCount ?? 0) +
                           (chunk.usage?.totalTokens ?? 0),
+                        // The continuation's own read: the latest prompt sent.
+                        ...(chunk.usage?.promptTokens ? { promptTokens: chunk.usage.promptTokens, contextLimit: maxContext } : {}),
                         model: actualModel ?? swipe.model,
                         modelFallback: parseModelFallbackRecord(body.modelFallback, model) ?? swipe.modelFallback,
                         ...(isRefusal && { refusal: true }),
@@ -5256,6 +5310,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
                     modelFallback: parseModelFallbackRecord(body.modelFallback, model),
                     model: actualModel,
                     tokenCount: chunk.usage?.totalTokens,
+                    ...(chunk.usage?.promptTokens ? { promptTokens: chunk.usage.promptTokens, contextLimit: maxContext } : {}),
                     ...(isRefusal && { refusal: true }),
                     ...(cut && { cut }),
                     ...(thoughtText.trim() !== "" && { thought: true }),

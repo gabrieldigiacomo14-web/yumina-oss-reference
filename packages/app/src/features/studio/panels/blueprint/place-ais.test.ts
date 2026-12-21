@@ -193,10 +193,11 @@ test("a game page that declares its own AIs shows them, and its chat AI is not c
   assert.equal(dave.name, "Crazy Dave");
   assert.deepEqual(dave.game, { gets: "the lawn", returns: "a line and a favour", where: "server/lib/game-npc" });
   assert.equal(rows.some((r) => r.key === "narrator"), false, "the chat's own AI never speaks on a game page, so it is not on the board");
-  // Without declared AIs a game page is as before.
+  // Without declared AIs there is no game AI to draw, and still no chat: play opens the game page
+  // in place of the chat (chat-view.tsx), so nobody can type to the card's own AI either.
   const plain = { ...pvz, game: { path: "/pvz/" } } as unknown as WorldDefinition;
   assert.equal(placeAis(plain, undefined, t).rows.some((r) => r.type === "game"), false);
-  assert.notEqual(placeAis(plain, undefined, t).rows[0]!.away, true);
+  assert.equal(placeAis(plain, undefined, t).rows.some((r) => r.key === "narrator"), false);
 });
 
 test("a situation the game reads is spoken by that game AI, not the chat's", () => {

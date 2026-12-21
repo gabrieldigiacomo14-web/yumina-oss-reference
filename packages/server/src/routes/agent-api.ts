@@ -67,6 +67,7 @@ const MULTIPLAYER_AND_LIMITS =
 const INSTRUCTIONS =
   "You are working on one Yumina card (an interactive-fiction game). Call get_world first, and load_skill('core') once before your first write: Yumina's rules for planning, writing and checking a card. " +
   "Entries are lore the AI reads; variables are the state; situations (worldbooks) are parts of the card that switch on, each with its own AI or none. " +
+  "read_map draws the card as the creator's canvas shows it: each lorebook, set of variables and memory, and each AI with what it is handed, what it knows and what it writes. Read it before changing who knows or writes what. " +
   "get_world's stickyNotes are the creator's sticky notes from the canvas, each with what it is stuck to: read them as the creator's own instructions about those parts. " +
   "A situation whose station.kind is 'custom', or a behavior with custom: true, is a slot the creator declared for you to implement in code; its sticky note says what, and get_world's customSlots says how. " +
   "Before writing interface parts, code or behaviors, load_skill('ui-doc') / load_skill('tsx') / load_skill('rules') (and tsx-3d for 3D, tsx-voice for a microphone or spoken lines); inspect existing picture assets with view_asset and check the rendered screen with screenshot_ui. " +
@@ -145,6 +146,7 @@ const ACCOUNT_INSTRUCTIONS =
   "Making pictures, video, voices, live characters or sound needs no card (card_id is optional there: give it to file the results with that card; reusable workbench recipes live under list_recipes / use_recipe). " +
   "Before your first write in a conversation, load_skill('core') once: Yumina's rules for planning, writing and checking a card. " +
   "Entries are lore the AI reads; variables are the state; situations (worldbooks) are parts of the card that switch on, each with its own AI or none. " +
+  "read_map draws the card as the creator's canvas shows it: each lorebook, set of variables and memory, and each AI with what it is handed, what it knows and what it writes. Read it before changing who knows or writes what. " +
   "get_world's stickyNotes are the creator's sticky notes from the canvas, each with what it is stuck to: read them as the creator's own instructions about those parts. " +
   "A situation whose station.kind is 'custom', or a behavior with custom: true, is a slot the creator declared for you to implement in code; its sticky note says what, and get_world's customSlots says how. " +
   "Before writing interface parts, code or behaviors, load_skill('ui-doc') / load_skill('tsx') / load_skill('rules') (and tsx-3d for 3D, tsx-voice for a microphone or spoken lines); inspect existing picture assets with view_asset and check the rendered screen with screenshot_ui. " +

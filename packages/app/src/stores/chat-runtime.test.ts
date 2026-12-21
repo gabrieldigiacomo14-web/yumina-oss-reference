@@ -54,6 +54,55 @@ test("awaited actions follow earlier PATCHes and preserve newer optimistic write
   assert.deepEqual(lastPatch, { setup: "confirmed", objective: "inspect", later: "keep" });
 });
 
+test("an AI's answer does not undo moves whose save is still on its way", async () => {
+  // 2026-12-19: one save hung for a minute while the card's AI calls went
+  // through; each answer brought back the older game and a bought stone was gone.
+  const patches: Array<{ variables: Record<string, unknown>; release: () => void }> = [];
+  let answer!: (value: Response) => void;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).endsWith("/state")) return new Promise<Response>((resolve) => {
+      patches.push({ variables: JSON.parse(String(options?.body)).state.variables, release: () => resolve(Response.json({})) });
+    });
+    return new Promise<Response>((resolve) => { answer = resolve; });
+  };
+  const old = { cash: 31_900, stones: [] as string[] };
+  const answerWith = (variables: Record<string, unknown>, changes: unknown[]) => answer(Response.json({ data: {
+    ok: true, ai: { id: "seller", name: "Seller" }, say: "none", message: null, answer: { text: "Deal.", fields: {}, fallback: false },
+    state: { ...snapshot(1), variables }, changes, firedIds: [], notifications: [],
+  } }));
+  useChatStore.setState({ gameState: { game: old, mood: 1, weather: "rain" } as never });
+  const bought = { cash: 21_900, stones: ["white salt"] }, asked = { ...bought, asked: 1 };
+  useChatStore.getState().setVariableDirectly("game", bought);
+  await settle();
+  assert.equal(patches.length, 1, "the save is out and unanswered");
+  const call = useChatStore.getState().callAi("seller", "how much?");
+  await settle();
+  useChatStore.getState().setVariableDirectly("game", asked);
+  answerWith({ game: old, mood: 5, weather: "fog" }, [{ variableId: "mood", oldValue: 1, newValue: 5 }]);
+  assert.equal((await call)?.text, "Deal.");
+  assert.deepEqual(useChatStore.getState().gameState, { game: asked, mood: 5, weather: "fog" });
+  assert.deepEqual(useChatStore.getState().session?.state.variables, { game: asked, mood: 5, weather: "fog" });
+  patches[0]!.release(); await settleLong();
+  assert.deepEqual(patches[1]?.variables, { game: asked, mood: 5, weather: "fog" }, "the next save carries the player's moves");
+  patches[1]!.release(); await settleLong();
+
+  // Everything saved: the server's copy is taken whole again.
+  const second = useChatStore.getState().callAi("seller");
+  await settle();
+  answerWith({ game: { cash: 1, stones: [] }, mood: 5, weather: "fog" }, []);
+  await second;
+  assert.deepEqual(useChatStore.getState().gameState.game, { cash: 1, stones: [] });
+
+  // A variable this AI itself changed shows the AI's value.
+  const third = useChatStore.getState().callAi("seller");
+  await settle();
+  useChatStore.getState().setVariableDirectly("mood", 2);
+  answerWith({ game: old, mood: 9, weather: "fog" }, [{ variableId: "mood", oldValue: 5, newValue: 9 }]);
+  await third;
+  assert.equal(useChatStore.getState().gameState.mood, 9);
+  patches.at(-1)!.release(); await settleLong();
+});
+
 async function actionCoalescingBoundary(delayedPrior: boolean) {
   const calls: string[] = [];
   const patches: Record<string, unknown>[] = [];
@@ -436,4 +485,68 @@ test("save slots: names go to the server and persist:player values ride along wi
   await useChatStore.getState().restartChat();
   assert.match(sent.at(-1)!.url, /\/restart$/);
   assert.deepEqual(sent.at(-1)!.body, { playerValues: { clears: 2 } });
+});
+
+// Lavan 2026-12-14: writes made just before a press used to cost their own save
+// request ahead of the press. They now ride with the press and are saved by it.
+async function pressCarryingWrites(serverKeepsThem: boolean) {
+  const calls: Array<{ kind: string; body: any }> = [];
+  let serverVariables: Record<string, unknown> = { hp: 10 };
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(String(options?.body));
+    if (String(url).endsWith("/state")) {
+      calls.push({ kind: "patch", body }); serverVariables = { ...serverVariables, ...body.state.variables };
+      return Response.json({});
+    }
+    calls.push({ kind: "action", body });
+    if (serverKeepsThem && body.state) serverVariables = { ...serverVariables, ...body.state.variables };
+    serverVariables = { ...serverVariables, hp: (serverVariables.hp as number) - 3 };
+    return Response.json({ data: { state: { ...snapshot(1), variables: serverVariables }, variables: serverVariables, firedIds: ["hit"],
+      ...(serverKeepsThem && body.state ? { stateSaved: true } : {}) } });
+  };
+  useChatStore.getState().setGameState({ hp: 10 });
+  const result = await useChatStore.getState().executeActionAndWait("fight", undefined, undefined, [["armed", true], ["weapon", "sword"]]);
+  const { whenSessionStateSettled } = await vite.ssrLoadModule("/src/lib/session-state-queue.ts");
+  await whenSessionStateSettled();
+  await settleLong();
+  return { calls, result, serverVariables };
+}
+
+test("a press carries the writes made just before it and saves them in one request", async () => {
+  const { calls, result, serverVariables } = await pressCarryingWrites(true);
+  assert.deepEqual(calls.map((c) => c.kind), ["action"], "no separate save");
+  assert.deepEqual(calls[0]!.body.state.variables, { hp: 10, armed: true, weapon: "sword" });
+  assert.deepEqual(serverVariables, { hp: 7, armed: true, weapon: "sword" });
+  assert.deepEqual(result.variables, serverVariables);
+  assert.deepEqual(useChatStore.getState().gameState, serverVariables);
+});
+
+test("writes a server did not confirm stay on screen and are saved the ordinary way", async () => {
+  const { calls, serverVariables } = await pressCarryingWrites(false);
+  assert.deepEqual(calls.map((c) => c.kind), ["action", "patch"]);
+  assert.deepEqual(serverVariables, { hp: 7, armed: true, weapon: "sword" });
+  assert.deepEqual(useChatStore.getState().gameState, { hp: 7, armed: true, weapon: "sword" });
+});
+
+test("writes that came with a failed press are still saved", async () => {
+  const sent: string[] = [];
+  let saved: Record<string, unknown> = {};
+  globalThis.fetch = async (url, options) => {
+    if (String(url).endsWith("/state")) { sent.push("patch"); saved = JSON.parse(String(options?.body)).state.variables; return Response.json({}); }
+    sent.push("action");
+    return new Response("boom", { status: 500 });
+  };
+  useChatStore.getState().setGameState({ hp: 10 });
+  await assert.rejects(useChatStore.getState().executeActionAndWait("fight", undefined, undefined, [["armed", true]]));
+  const { whenSessionStateSettled } = await vite.ssrLoadModule("/src/lib/session-state-queue.ts");
+  await whenSessionStateSettled();
+  assert.deepEqual(sent, ["action", "patch"]);
+  assert.deepEqual(saved, { hp: 10, armed: true });
+
+  // A press refused before it leaves (read-only view) keeps the writes the ordinary way too.
+  sent.length = 0;
+  useChatStore.setState({ readOnly: true });
+  await assert.rejects(useChatStore.getState().executeActionAndWait("fight", undefined, undefined, [["weapon", "axe"]]));
+  assert.equal(useChatStore.getState().gameState.weapon, "axe");
+  useChatStore.setState({ readOnly: false });
 });

@@ -75,6 +75,7 @@ test("the real playtest panel protects saves and session transitions", async (su
     "@/features/chat/chat-view": { ChatView: () => <div>REAL_SESSION_VIEW</div> },
     "./playtest-runtime-log": { PlaytestRuntimeLog: () => null },
     "./playtest-recovery": { PlaytestRecovery: () => null },
+    "@/edition/slots": { ClubPlayAsPicker: () => null },
     "./playtest-starts": { PlaytestStarts: (props: { onRun: (id: string) => Promise<void>; trailing?: React.ReactNode }) => { onRun = props.onRun; return <>{props.trailing}</>; } },
   };
   const source = readFileSync(new URL("./playtest-panel.tsx", import.meta.url), "utf8").replace("import.meta.env.VITE_API_URL", '""');
@@ -156,6 +157,19 @@ test("the real playtest panel protects saves and session transitions", async (su
         assert.ok(loads.length > before, "each turn reloads it so the new reply appears");
         await unmount();
         assert.ok(!deletes.some(url => url.endsWith("/ai-1")), "closing the panel does not pull it out from under the assistant");
+      } finally { await unmount(); }
+    });
+    await suite.test("after the assistant's run, closing and reopening the panel starts a fresh session", async () => {
+      reset();
+      studio.aiPlaytest = { runId: "r", sessionId: "ai-1", purpose: "检查开场", turn: 1, total: 1, done: true };
+      try {
+        await mount(); await unmount();
+        assert.ok(deletes.some(url => url.endsWith("/ai-1")), "the finished run is cleaned up");
+        assert.equal(studio.aiPlaytest, null, "and nothing points at it any more");
+        const before = loads.length;
+        await mount();
+        assert.equal(posts, 1, "the reopened panel makes its own session");
+        assert.ok(!loads.slice(before).some(load => load.id === "ai-1"), "the deleted run is never opened again");
       } finally { await unmount(); }
     });
     await suite.test("a creation response arriving after close is deleted without ever loading it", async () => {

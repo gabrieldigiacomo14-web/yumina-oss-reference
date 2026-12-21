@@ -122,6 +122,8 @@ export interface SupportBadgeProps {
   currentUserId?: string;
   className?: string;
   size?: "sm" | "md";
+  /** One of the two alone, where the page has no room for them side by side. */
+  only?: "tip" | "club";
 }
 export interface WorldPublishModalProps {
   onClose: () => void;
@@ -175,6 +177,11 @@ export interface BundleImporterProps {
 }
 export interface PendingBundleInstallProps {
   bundleId: string;
+  onDone: () => void;
+}
+export interface PendingPackUpdateProps {
+  /** The install (installedBundles[].installId) whose update opens. */
+  installId: string;
   onDone: () => void;
 }
 export interface BundleCanvasEmbedProps {
@@ -328,4 +335,20 @@ export interface EntryLiveCharacterFieldProps {
 export interface CloneVoiceFormProps {
   onCloned: (voice: { id: string; name: string }) => void | Promise<void>;
   compact?: boolean;
+}
+
+/** The first-visit form's weekly-email box. The form calls `saveRef.current` (when set) once it has saved. */
+export interface EmailDigestSignupChoiceProps {
+  saveRef: { current: (() => Promise<void>) | null };
+  className?: string;
+  style?: import("react").CSSProperties;
+}
+
+/** The settings page's own pieces, handed to the weekly email setting so it looks like its neighbours. */
+export interface EmailDigestSettingsProps {
+  ui: {
+    Card: (props: { children: import("react").ReactNode; id?: string }) => import("react").ReactNode;
+    CardIcon: (props: { icon: import("react").ComponentType<{ className?: string }> }) => import("react").ReactNode;
+    ToggleSwitch: (props: { checked: boolean; onChange: (value: boolean) => void; label?: string }) => import("react").ReactNode;
+  };
 }

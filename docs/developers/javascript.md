@@ -140,6 +140,7 @@ if (!result.ok) showTextBox(result.reason);
 | `unsupported` | There is no microphone or no WebRTC here. Node always gets this. |
 | `unavailable` | This server has no speech-to-text. Your own server always gets this. |
 | `rate-limited` | Too many sessions in one minute. Wait, then open it again. |
+| `no-balance` | The player has no mushies left to pay for listening. Offer a text box, or `transcribe`, which is free. |
 | `busy` | This client already has a session open. One runs at a time. |
 | `error` | Anything else, such as a signed-out player or a dropped connection. |
 
@@ -149,7 +150,7 @@ The options:
 | --- | --- |
 | `language` | The language the player speaks, such as `"en"` or `"zh-Hans"`. Defaults to the client's `language`. |
 | `hint` | Up to 400 characters of names and unusual words, separated by commas, so they are heard right. |
-| `variant` | `"mini"` (the default) gives each line about half a second after the player stops. `"4o"` does the same with a larger model. `"live"` sends words while the player is still talking and no `final`: take a `partial` once its `text` has not changed for about half a second. It does not use `hint` or `silenceMs`. |
+| `variant` | `"mini"` (the default) gives each line about half a second after the player stops. `"4o"` does the same with a larger model. `"gpt"` does the same with `gpt-transcribe`, the model OpenAI replaces both with (they shut down on 2027-02-26). `"live"` sends words while the player is still talking and no `final`: take a `partial` once its `text` has not changed for about half a second. It does not use `hint` or `silenceMs`, and it is paid for every second the session is open, silence included. |
 | `silenceMs` | How long a silence ends an utterance, in milliseconds, from 200 to 1200. The default is 450. |
 
 A session closes itself after 15 minutes and resolves `{ ok: true }`. Open another one to keep listening.
@@ -162,7 +163,7 @@ const text = await yumina.transcribe(blob, { hint: "Mira, Stardrop Saloon" });  
 
 The clip is up to 2 MB of webm, mp4, m4a, ogg, mp3, wav or aac, with its `type` set. A minute from a `MediaRecorder` is well under that. `transcribe` also works in Node.
 
-Hearing the player is free for the player. One player gets 20 clips and sessions a minute in total, across yumina.io and every game.
+`transcribe` is free for the player. `listen` is paid by the player for the speech a session carries, at cost: about 5.4 mushies a minute of speech with `"gpt"`. The SDK reports it a minute at a time and when the session ends. One player gets 20 clips and sessions a minute in total, across yumina.io and every game.
 
 ## Pictures and music
 
@@ -244,6 +245,15 @@ hud.trust = turn.variables.trust;
 
 const fortune = await world.callAi("Fortune Mushroom", "Will it rain?");
 show(fortune.answer.fields);                             // the fields the card declares for that AI
+
+// A call you no longer need: pass a signal and abort it. The model stops and your session is unchanged.
+const ctl = new AbortController();
+const late = world.callAi("Guard", "He draws.", { signal: ctl.signal }).catch(() => null);
+ctl.abort();
+// fortune.answer.timedOut is true when the card's time for that AI ran out and its fallback line stood in.
+
+// A scene your game runs itself: tell the card what was said, and its AIs read the last lines.
+await world.addToMemory("table-talk", { who: "Player", text: "I call.", data: { pot: 40 } });
 
 const idle = await world.quiet();                        // from your idle clock, every few seconds
 if (idle.events.length) play(idle.events);               // a quiet AI spoke up, or moved a value

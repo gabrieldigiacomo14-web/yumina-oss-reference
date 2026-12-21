@@ -10,6 +10,7 @@
  * key `story-room:<roomId>`; ready/online presence lives in Redis (or memory).
  */
 import { clubLockAnswer, clubLockFor } from "../lib/club-lock.js";
+import { clientSseData } from "../lib/client-state.js";
 import { rulesPlayAccessSql } from "../lib/rules-room.js";
 import { mayPlayWorld } from "../lib/club-access.js";
 import { canEditWorld } from "../lib/world-collaborators.js";
@@ -1058,7 +1059,7 @@ storyRoomRoutes.get("/:code/events", async (c) => {
           payload = { ...payload, action: hideActionText(payload.action as StoryRoomAction, me) };
         }
       }
-      await stream.writeSSE({ event, data: JSON.stringify(payload) });
+      await stream.writeSSE({ event, data: clientSseData(JSON.stringify(payload)) });
       const nextVisible = event === "room" && payload.room && typeof payload.room === "object"
         ? (payload.room as { actionsVisible?: unknown }).actionsVisible
         : undefined;
@@ -1067,7 +1068,7 @@ storyRoomRoutes.get("/:code/events", async (c) => {
         actionsVisible = nextVisible;
         const fresh = await loadRoom(room.code);
         if (fresh && !ended) {
-          await stream.writeSSE({ event: "snapshot", data: JSON.stringify(await snapshot(fresh, currentUser, await loadMembership(room.id, me))) });
+          await stream.writeSSE({ event: "snapshot", data: clientSseData(JSON.stringify(await snapshot(fresh, currentUser, await loadMembership(room.id, me)))) });
         }
       }
       if (event === "closed" || event === "kicked") end();
@@ -1079,7 +1080,7 @@ storyRoomRoutes.get("/:code/events", async (c) => {
     if (fresh) actionsVisible = fresh.actionsVisible !== false;
     await stream.writeSSE({
       event: "snapshot",
-      data: JSON.stringify(await snapshot(fresh ?? room, currentUser, await loadMembership(room.id, me))),
+      data: clientSseData(JSON.stringify(await snapshot(fresh ?? room, currentUser, await loadMembership(room.id, me)))),
     });
     const online = await loadMember(room.id, me);
     if (online) await publish(room, "member", { member: online, change: "online" });

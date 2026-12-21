@@ -6,10 +6,16 @@
  * (routes/ai-gateway.ts, OAuth token). The limits, the provider calls and the
  * usage rows live here so the two cannot drift apart.
  *
- * Free for every signed-in player (owner decision 2026-09-28): it runs on the
- * platform key whatever the player's key mode, is never charged, and costs
- * the platform about $0.002 per minute of speech. The limits below are what
- * keep "free" from being "unbounded". The recording is never stored.
+ * Free for every signed-in player on the site (owner decision 2026-09-28): it
+ * runs on the platform key whatever the player's key mode, is never charged,
+ * and costs the platform about $0.002 per minute of speech. The limits below
+ * are what keep "free" from being "unbounded". The recording is never stored.
+ *
+ * A game's open mic (the game API's /listen) is the exception (owner decision
+ * 2026-12-13): a game keeps it open for a whole session, so the player pays
+ * for the speech it carried at provider cost x 1.2, like a voice readout, and
+ * a player with no mushies left is not given one (the game falls back to the
+ * browser's own recognition).
  */
 
 import {
@@ -19,6 +25,10 @@ import {
   SIDE_CALL_MAX_CONCURRENT,
 } from "../../middleware/rate-limit.js";
 import { recordUsageLog } from "../usage-log.js";
+import { checkBalance, deductCreditsUpToBalance } from "../credit-service.js";
+import { providerCostUsdToCredits } from "../provider-cost.js";
+import { PLANS } from "../plan-config.js";
+import { TTS_MARKUP } from "@yumina/shared";
 import { env } from "../env.js";
 import { SttProviderError, normalizeTranscriptPunctuation, transcribeAudio } from "./openrouter-stt.js";
 import { LiveSttError, LIVE_STT_MODELS, LIVE_STT_USD_PER_MIN, answerLiveSttOffer, isOfferSdp, type LiveSttVariant } from "./openai-live-stt.js";
@@ -36,8 +46,8 @@ const HINT_MAX_CHARS = 400;
 export type VoiceInputFailure = {
   ok: false;
   /** Why, for a caller that words its own errors (the gateway). */
-  reason: "limited" | "invalid" | "too-long" | "format" | "unavailable" | "busy" | "provider";
-  status: 400 | 413 | 415 | 429 | 502 | 503 | 504;
+  reason: "limited" | "invalid" | "too-long" | "format" | "unavailable" | "busy" | "provider" | "balance";
+  status: 400 | 402 | 413 | 415 | 429 | 502 | 503 | 504;
   /** The site's wording and code: routes/voice-input.ts sends them as they are. */
   error: string;
   code?: string;
@@ -155,6 +165,8 @@ export async function transcribeClip(opts: {
 export async function answerVoiceOffer(opts: {
   userId: string;
   read: () => Promise<{ sdp?: unknown; lang?: unknown; hint?: unknown; variant?: unknown; silenceMs?: unknown } | null>;
+  /** A game's open mic: the player pays for it, so one with nothing left is not given a session. */
+  paid?: boolean;
 }): Promise<{ ok: true; sdp: string; model: string; via: "call" | "secret" } | VoiceInputFailure> {
   const { userId } = opts;
   const limited = await overLimit(userId);
@@ -165,11 +177,16 @@ export async function answerVoiceOffer(opts: {
   const lang = langHint(body.lang);
   const prompt = vocabularyHint(body.hint);
   // mini: final text ~0.4 s after the player stops, at half the price; live: words while they talk
-  const variant: LiveSttVariant = body.variant === "4o" || body.variant === "live" ? body.variant : "mini";
+  const variant: LiveSttVariant = body.variant === "4o" || body.variant === "live" || body.variant === "gpt" ? body.variant : "mini";
   const silenceMs = typeof body.silenceMs === "number" && Number.isFinite(body.silenceMs) ? body.silenceMs : undefined;
 
   const apiKey = env.OPENAI_API_KEY?.trim();
   if (!apiKey) return { ok: false, reason: "unavailable", status: 503, error: "Live voice input is not configured", code: "UNAVAILABLE" };
+  if (opts.paid) {
+    const wallet = await checkBalance(userId);
+    const unlimited = (PLANS[wallet.wallet.plan] ?? PLANS.free).unlimited;
+    if (!wallet.ok || (!unlimited && wallet.balance <= 0)) return { ok: false, reason: "balance", status: 402, error: "Insufficient credits", code: "INSUFFICIENT_CREDITS" };
+  }
 
   try {
     const answer = await answerLiveSttOffer(apiKey, { sdp: body.sdp, userId, variant, lang, prompt, silenceMs });
@@ -187,21 +204,29 @@ export async function answerVoiceOffer(opts: {
  * so the platform cost shows up with the rest of voice input. Each report is
  * capped at half an hour; a model we do not run is dropped.
  */
-export async function logLiveVoiceUsage(opts: { userId: string; clientId?: string; model: unknown; speechMs: unknown }): Promise<void> {
+export async function logLiveVoiceUsage(opts: { userId: string; clientId?: string; model: unknown; speechMs: unknown; paid?: boolean }): Promise<{ credits: number }> {
   const model = typeof opts.model === "string" && Object.values(LIVE_STT_MODELS).includes(opts.model) ? opts.model : null;
   const speechMs = typeof opts.speechMs === "number" && Number.isFinite(opts.speechMs) ? Math.max(0, Math.min(30 * 60_000, opts.speechMs)) : 0;
-  if (!model || speechMs <= 0) return;
+  if (!model || speechMs <= 0) return { credits: 0 };
+  const costUsd = (speechMs / 60_000) * (LIVE_STT_USD_PER_MIN[model] ?? 0.006);
+  const usageLogId = crypto.randomUUID();
   await recordUsageLog({
+    id: usageLogId,
     userId: opts.userId,
     sessionId: null,
     model,
     promptTokens: 0,
     completionTokens: 0,
     totalTokens: 0,
-    endpoint: "voice-input-live",
+    endpoint: opts.paid ? "game-listen" : "voice-input-live",
     apiKeyTier: "regular",
     generationTimeMs: Math.round(speechMs),
-    providerCostUsd: ((speechMs / 60_000) * (LIVE_STT_USD_PER_MIN[model] ?? 0.006)).toFixed(12),
+    providerCostUsd: costUsd.toFixed(12),
     ...(opts.clientId ? { clientId: opts.clientId } : {}),
   });
+  if (!opts.paid) return { credits: 0 };
+  // The speech already happened: what the wallet holds is taken, never more.
+  const credits = providerCostUsdToCredits(costUsd, TTS_MARKUP);
+  const taken = await deductCreditsUpToBalance(opts.userId, credits, usageLogId, `Voice input (game) — ${Math.round(speechMs / 1000)} s`);
+  return { credits: taken ? credits : 0 };
 }

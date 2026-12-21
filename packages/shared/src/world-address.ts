@@ -14,7 +14,7 @@
 export const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   "yumina", "yumina_official", "yuminaofficial", "official", "admin", "administrator", "staff", "team",
   "support", "help", "mod", "moderator", "moderators", "system", "root", "api", "app", "www", "mail",
-  "krew", "krewio", "pvz", "mushie", "mushies", "store", "billing", "legal", "security", "abuse",
+  "krew", "krewio", "pvz", "jensen", "mushie", "mushies", "store", "billing", "legal", "security", "abuse",
   "null", "undefined", "anonymous", "deleted", "me", "you", "login", "register", "settings",
 ]);
 

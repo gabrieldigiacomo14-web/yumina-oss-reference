@@ -67,17 +67,20 @@ export interface PlanConfigV2 {
   monthlyCredits: number;
   drops: PlanDrop[];
   /**
-   * Most Bonus the daily + weekly board can pay per 30-day cycle. Solved so a
-   * perfect month lands ON the cap (quest-budget.test.ts holds the invariant);
-   * a cap a player cannot reach is decorative, one they hit by day 17 kills the
-   * board for the rest of the cycle.
+   * What a perfect 30-day month of the daily + weekly board pays at this tier
+   * (quest-budget.test.ts holds the invariant). Shown on the plans page as
+   * "up to N a month". Not enforced since 2026-12-19: each quest pays once per
+   * day or week, which bounds the board on its own, and an enforced cap only
+   * ever caught players whose plan dropped mid-cycle after they had earned at
+   * the higher tier's rates (4 of 6 capped players that cycle), leaving them a
+   * board of ticked quests paying 0.
    */
   questMonthlyCap: number;
   /** Per-quest amounts at this tier. The visible difference between tiers. */
   questPayout: QuestPayoutTable;
   /**
    * Most the cycle quests (forge rungs) can pay per cycle at this tier — the
-   * sum of the rungs this tier can reach. Outside questMonthlyCap. Shown on
+   * sum of the rungs this tier can reach. Added to questMonthlyCap. Shown on
    * the plans page as part of "up to N a month" and on the board's dial.
    */
   forgeCap: number;

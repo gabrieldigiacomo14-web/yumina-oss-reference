@@ -102,10 +102,17 @@ test("mobile library details bridge the gallery into one surfaced identity and m
     /<h1 id="library-detail-title" className="min-w-0 flex-1 break-words/,
     "long titles should shrink and wrap beside the fixed-width action group",
   );
+  // Since 19 Dec a creator with a club has Join club beside Support: the
+  // title row keeps the one Support button, and Join club sits once below it.
   assert.equal(
-    compactSurface.match(/<SupportBadge/g)?.length,
+    compactSurface.match(/<SupportBadge[^>]*only="tip"/g)?.length,
     1,
     "support should render once in the title-row action group",
+  );
+  assert.equal(
+    compactSurface.match(/<SupportBadge[^>]*only="club"/g)?.length,
+    1,
+    "join club should render once, outside the title row",
   );
   assert.match(
     compactSurface,

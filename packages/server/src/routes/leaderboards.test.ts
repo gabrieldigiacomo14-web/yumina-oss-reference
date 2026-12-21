@@ -53,7 +53,8 @@ beforeEach(() => {
 afterEach(() => mock.restoreAll());
 
 test("the SQL file is the boot DDL", () => {
-  const file = readFileSync(new URL("../../scripts/leaderboards.sql", import.meta.url), "utf8");
+  // A Windows checkout (core.autocrlf) has \r\n on disk; the committed file is \n.
+  const file = readFileSync(new URL("../../scripts/leaderboards.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.equal(file.replace(/^(--.*\n)+/, ""), leaderboardsSql());
 });
 

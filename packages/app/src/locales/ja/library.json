@@ -232,7 +232,8 @@
     "lastPlayed": "最終プレイ",
     "lastEdited": "最終編集",
     "created": "作成",
-    "tokens": "トークン",
+    "tokens": "内容のトークン",
+    "turnTokens": "1ターンのトークン",
     "estTime": "推定時間",
     "share": "共有",
     "inviteTesters": "フレンドをテストに招待",
@@ -279,6 +280,7 @@
     "totalPlaytime": "累計プレイ時間",
     "openGallery": "ギャラリーを見る（{{count}} 枚）",
     "galleryImageAlt": "ギャラリー画像 {{index}} / {{total}}",
+    "galleryVideoAlt": "ギャラリー動画 {{index}} / {{total}}",
     "updateHistory": "更新履歴",
     "updateHistorySaveFirst": "作品を保存すると更新履歴を確認できます。",
     "updateHistoryLoading": "更新履歴を読み込んでいます...",
@@ -902,7 +904,7 @@
         "gptImage2": "前世代 · 遅い",
         "flux2Pro": "コスパ",
         "flux2Max": "高精細",
-        "flux3": "最新 · 描き込み",
+        "flux31": "最新 · 描き込み",
         "qwenImage3": "安い · 遅い",
         "qwenImage3Pro": "高精細 · 遅い",
         "grokImagine": "最安 · 速い",
@@ -1538,7 +1540,12 @@
           "hunyuan": {
             "name": "Hunyuan 3D 3.1 Pro",
             "maker": "Tencent",
-            "facts": "近くで見て最も鮮明 · 約4分"
+            "facts": "約4分"
+          },
+          "hunyuan36": {
+            "name": "Hunyuan 3D 3.6",
+            "maker": "Tencent",
+            "facts": "顔が最も鮮明 · 約5分"
           },
           "rodin": {
             "name": "Rodin Gen-2.5",
@@ -1556,7 +1563,7 @@
             "facts": "最速、約40秒 · 近くで見ると甘い、下書き向き"
           },
           "meshy": {
-            "name": "Meshy 7.1",
+            "name": "Meshy 7.5",
             "maker": "Meshy",
             "facts": "約2分"
           }
@@ -1626,6 +1633,11 @@
           "name": "効果音",
           "desc": "テキストから短い効果音。",
           "placeholder": "例：扉がきしんで開く"
+        },
+        "scene-audio": {
+          "name": "シーン音声",
+          "desc": "複数の声、環境音、音楽をひとつのファイルに。",
+          "placeholder": "誰が何を言うか、場所、環境音と音楽"
         },
         "voice": {
           "name": "ボイス",
@@ -2118,6 +2130,7 @@
         "voice": "ボイス",
         "music": "音楽",
         "sfx": "効果音",
+        "scene": "シーン音声",
         "bgm": "BGM",
         "song": "ボーカル曲",
         "mine": "マイボイス",
@@ -2217,6 +2230,20 @@
       },
       "emptyStudio": "まだありません",
       "moreActions": "その他",
+      "own": {
+        "pin": "プロフィールの先頭に固定",
+        "unpin": "固定解除",
+        "hide": "プロフィールで非表示",
+        "show": "プロフィールに表示",
+        "remove": "広場から削除",
+        "pinned": "固定",
+        "hidden": "非表示",
+        "pinnedProfile": "プロフィールに固定",
+        "hiddenProfile": "プロフィールで非表示",
+        "removeTitle": "広場から削除しますか？",
+        "removeBody": "いいねとコメントも一緒に削除されます。ファイルは素材ライブラリに残ります。",
+        "removeBodyStory": "いいねとコメントも一緒に削除されます。画像は元のチャットに残ります。"
+      },
       "resizeSettings": "ドラッグして設定欄の幅を変更",
       "tools": "ツール",
       "copyRef": "参照をコピー",
@@ -2447,6 +2474,7 @@
         },
         "engineTag": {
           "lyria": "おすすめ",
+          "lyria4": "最新",
           "bgm-mureka": "フル尺",
           "song-mureka": "おすすめ",
           "song": "長さ指定",
@@ -2491,7 +2519,8 @@
         "empty": {
           "voice": "まだセリフがありません",
           "music": "まだ音楽がありません",
-          "sfx": "まだ効果音がありません"
+          "sfx": "まだ効果音がありません",
+          "scene": "まだシーンがありません"
         },
         "emptyBody": "左に一文書けば始められます",
         "kind": {
@@ -2586,6 +2615,8 @@
         "noSaved": "まだ保存した声がありません。広場をのぞいてみましょう",
         "morePlaza": "広場でもっと声を探す",
         "dramaHint": "角かっこの演技指示を読み上げずに演じます",
+        "per100": "{{count}} マッシー / 100 文字",
+        "modelTag": { "s3": "おすすめ", "drama": "演技重視" },
         "scenesLead": "試す",
         "scene": {
           "line": {
@@ -2614,6 +2645,8 @@
           }
         },
         "sfxPh": "音を一文で。例：古い木の扉がゆっくりきしみながら開く",
+        "scenePh": "誰が何を言うか、場所、環境音、音楽を書きます。例：\n放課後の教室、遠くに部活の声。BGMなし。\nユイ（女子生徒、明るく）：レンくん！やっと見つけた！\nレン（男子生徒、ため息まじりに）：……必要ない。",
+        "sceneRule": "長さで課金。短く仕上がったら差額を返金。",
         "loopOn": "ループ",
         "loopOff": "ループなし",
         "sfxIdea": {
@@ -2703,9 +2736,9 @@
         "title": "作者はレシピを公開していません",
         "mine": "非公開",
         "askPrice": "料金を見る",
-        "run": "生成（{{mushies}} Mushies）",
+        "run": "生成（{{mushies}} マッシー）",
         "failed": "完了できませんでした。もう一度どうぞ。",
-        "noCredits": "Mushies が足りません"
+        "noCredits": "マッシーが足りません"
       },
       "skillView": {
         "recent": "最近使った",
@@ -2862,8 +2895,7 @@
         "textOnly": "テキストのみ",
         "seconds": "最長 {{count}} 秒",
         "sound": "音声付き",
-        "lastFrame": "最初と最後のフレーム",
-        "wait": "約 {{time}}"
+        "lastFrame": "最初と最後のフレーム"
       },
       "connectAi": "AI と接続",
       "lora": {
@@ -3071,6 +3103,7 @@
       "assistant": {
         "free": "無料",
         "usedUp": "今日は使い切りました",
+        "copyAll": "すべてコピー",
         "perReply": "1回 約{{low}}〜{{high}}",
         "newChat": "新しい会話",
         "view": "大きく見る",

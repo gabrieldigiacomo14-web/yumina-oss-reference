@@ -45,14 +45,17 @@ test("the month's mushies are the ones a new account gets: the second lineup onc
   const second = withLaunch("2026-09-15T00:00:00Z", () => publicPlans(now));
   for (const plan of second) {
     assert.equal(plan.monthlyMushies, PLANS_V2[plan.id].monthlyCredits, plan.id);
-    assert.equal(plan.questMushies, PLANS_V2[plan.id].questMonthlyCap, plan.id);
+    // the board and the forge together, as the shop says it
+    assert.equal(plan.questMushies, PLANS_V2[plan.id].questMonthlyCap + PLANS_V2[plan.id].forgeCap, plan.id);
   }
   // A launch date still ahead changes nothing yet.
   const ahead = withLaunch("2027-01-01T00:00:00Z", () => publicPlans(now));
   assert.equal(ahead[1]!.monthlyMushies, PLANS.go.monthlyCredits);
   // The page prints whichever lineup is live.
   const html = withLaunch("2026-09-15T00:00:00Z", () => renderPricing(publicPlans(now)));
-  assert.ok(html.includes(`${PLANS_V2.go.monthlyCredits.toLocaleString("en-US")}, plus up to ${PLANS_V2.go.questMonthlyCap.toLocaleString("en-US")} from quests`));
+  const go = PLANS_V2.go;
+  assert.ok(html.includes(`${go.monthlyCredits.toLocaleString("en-US")} mushies, plus up to ${(go.questMonthlyCap + go.forgeCap).toLocaleString("en-US")} more from quests`));
+  assert.ok(!html.includes("from quests mushies"));
 });
 
 test("the models a plan opens are read from the model list", () => {
@@ -63,6 +66,10 @@ test("the models a plan opens are read from the model list", () => {
   assert.ok(tiersOf("plus").includes("ultra") && plans[2]!.adds.some((a) => a.tier === "ultra"));
   assert.deepEqual(plans[3]!.adds, [], "Diamond opens no tier Platinum lacks");
   for (const plan of plans) for (const add of plan.adds) for (const name of add.models) assert.ok(PLAY_MODELS.some((m) => m.name === name), name);
+  // Gold and Platinum are said with the models the shop names for them (plans.json goModels / plusModels)
+  const named = (plan: number, tier: string) => plans[plan]!.adds.find((add) => add.tier === tier)!.models;
+  for (const name of ["Gemini 3.1 Pro", "Grok 4.20", "Claude Haiku 4.5"]) if (PLAY_MODELS.some((m) => m.name === name && m.minPlan === "go")) assert.ok(named(1, "premium").includes(name), name);
+  for (const name of ["Claude Sonnet 5.5", "Claude Opus 5.5"]) if (PLAY_MODELS.some((m) => m.name === name && m.minPlan === "plus")) assert.ok(named(2, "ultra").includes(name), name);
 });
 
 test("the page shows every plan's price and what it includes, the packs, and the positioning from the docs", () => {

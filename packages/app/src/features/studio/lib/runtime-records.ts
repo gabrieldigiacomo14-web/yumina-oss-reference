@@ -58,6 +58,17 @@ export interface RuntimeRecord {
   repaired: boolean;
   /** State after this result, for reading rule progress at that moment. */
   state: GameState | null;
+  /** Background AIs this turn woke that write values. They run after the
+   *  reply, so what they changed is filled in as the screen reads it back. */
+  background?: RuntimeBackground;
+}
+
+export interface RuntimeBackground {
+  ais: Array<{ id: string; name: string }>;
+  /** running: still being read back; waiting: one of them needs the player's
+   *  answer before it charges; done: read back, `changes` is what they did. */
+  status: "running" | "waiting" | "done";
+  changes: RuntimeChange[];
 }
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -99,8 +110,37 @@ export function appendRuntimeRecord(
     storyEvents: strings(payload.storyEvents),
     repaired: record(payload.stateValidation) && payload.stateValidation.repaired === true,
     state: snapshot as GameState | null,
+    ...(backgroundOf(payload.backgroundAis) ?? {}),
   };
   return [...rows, next].slice(-40);
+}
+
+function backgroundOf(raw: unknown): { background: RuntimeBackground } | null {
+  const ais = Array.isArray(raw)
+    ? raw.filter((item): item is { id: string; name: string } => record(item) && typeof item.id === "string" && typeof item.name === "string").map(({ id, name }) => ({ id, name }))
+    : [];
+  return ais.length > 0 ? { background: { ais, status: "running", changes: [] } } : null;
+}
+
+/** What the background AIs of the turn that wrote `messageId` did, as read back. */
+export function withBackgroundResult(
+  rows: RuntimeRecord[],
+  messageId: string,
+  update: { changes?: RuntimeChange[]; status?: RuntimeBackground["status"] },
+): RuntimeRecord[] {
+  const i = rows.findIndex((r) => r.messageId === messageId && r.background);
+  if (i < 0) return rows;
+  const row = rows[i]!;
+  const bg = row.background!;
+  const changes = [...bg.changes];
+  for (const c of update.changes ?? []) {
+    const at = changes.findIndex((x) => x.variableId === c.variableId);
+    if (at >= 0) changes[at] = { ...changes[at]!, newValue: c.newValue };
+    else changes.push(c);
+  }
+  const next = [...rows];
+  next[i] = { ...row, background: { ...bg, changes, status: update.status ?? bg.status } };
+  return next;
 }
 
 function parseLinkTrace(raw: unknown): EntryLinkTrace | null {

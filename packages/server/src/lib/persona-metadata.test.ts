@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { GameStateManager } from "@yumina/engine";
-import { applyPersonaMetadata, omitPersonaMetadata, omitSummaryMetadata } from "./persona-metadata.js";
+import { applyPersonaMetadata, applyPersonaMetadataToState, personaIdentityReceipt, omitPersonaMetadata, omitSummaryMetadata } from "./persona-metadata.js";
 
 function metadataRecorder(initial: Record<string, unknown> = {}) {
   const metadata = { ...initial };
@@ -59,6 +59,41 @@ describe("applyPersonaMetadata", () => {
       personaBackstory: "",
       personaEntries: [],
     });
+  });
+});
+
+describe("the account name in {{user}}", () => {
+  const nameAfter = (account: Parameters<typeof applyPersonaMetadataToState>[2], metadata: Record<string, unknown> = {}) => {
+    const state = { metadata };
+    applyPersonaMetadataToState(state, null, account);
+    return state.metadata.personaName;
+  };
+
+  it("is the nickname as the player typed it", () => {
+    assert.equal(nameAfter({ name: "Lavan", username: "lavan", displayUsername: "lavan" }), "Lavan");
+    assert.equal(nameAfter({ name: " 小 明 ", username: "xm4821" }), "小 明");
+  });
+
+  it("is the username when the nickname can't be used", () => {
+    for (const name of ["", "  ", null, undefined, "User", "player", "someone@example.com"]) {
+      assert.equal(nameAfter({ name, username: "lavan", displayUsername: "LaVan" }), "LaVan");
+    }
+    assert.equal(nameAfter({}), undefined);
+  });
+
+  it("keeps a running story's hero, and only fixes their capitals", () => {
+    const running = { personaActive: false, personaName: "anna4821" };
+    assert.equal(nameAfter({ name: "Anna Lee", username: "anna4821" }, { ...running }), "anna4821");
+    assert.equal(nameAfter({ name: "Lavan", username: "lavan" }, { personaActive: false, personaName: "lavan" }), "Lavan");
+    // A persona that happened to be called like the username is not the account's name.
+    assert.equal(nameAfter({ name: "Anna Lee", username: "anna4821" }, { personaActive: true, personaName: "anna4821" }), "Anna Lee");
+  });
+
+  it("gives the persona receipt the same name the next turn will use", () => {
+    const binding = { personaLocked: true, sessionPersona: { persona: null } };
+    const account = { name: "Anna Lee", username: "anna4821" };
+    assert.equal(personaIdentityReceipt("s", binding, account, { personaActive: false, personaName: "anna4821" }).state.metadata.personaName, "anna4821");
+    assert.equal(personaIdentityReceipt("s", binding, account, null).state.metadata.personaName, "Anna Lee");
   });
 });
 

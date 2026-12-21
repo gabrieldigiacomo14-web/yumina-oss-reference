@@ -12,23 +12,23 @@ import type { VideoModelSpec } from "../video-models.js";
  * below are that rate rounded up to the next whole mushie. Every smoke run on
  * 2026-10-09 reported exactly the seconds asked for in its usage, at the tier asked.
  *
- * Wan 2.7 and 3.0 also draw between a first and a last frame (verified), but
- * refuse a last frame on its own (502 provider_error, verified) — and a spec
- * cannot say "last only with first", so the last frame stays off until it can.
+ * Wan 2.7 also draws between a first and a last frame (verified), but
+ * refuses a last frame on its own (502 provider_error, verified).
+ *
+ * Wan 3.0 and Wan 3.0 Prime left this list on 2026-12-09 for OpenRouter
+ * (video-models.ts): the same model at under half of Router's bill.
  */
-export const ALIBABA_VIDEO_MODELS: readonly VideoModelSpec[] = [
+/** Wan 3.0 and Wan 3.0 Prime as they ran on Router until they moved to OpenRouter (video-models.ts). Kept, not
+ *  offered, so a clip started on Router before the move is still followed to the end and billed
+ *  (server router-video/index.ts). */
+export const WAN_3_ROUTER_SPECS: readonly VideoModelSpec[] = [
   {
     id: "wan-3.0", name: "Wan 3.0", provider: "comfy-router", family: "wan", routerModel: "wan/wan3.0-video",
     aspects: ["16:9", "4:3", "1:1", "3:4", "9:16"],
     resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p",
     durations: { min: 2, max: 30 }, defaultDuration: 5,
-    // A first frame, or up to 10 reference images: DashScope refuses
-    // references and frames in one request. The soundtrack has a switch.
     frames: { first: true, last: true, both: true, lastNeedsFirst: true }, maxReferences: 10, referencesWithoutFrames: true, aspectFromFrame: true,
     sound: true, watermark: true, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
-    // 15.09 / 30.17 / 60.35 credits a second at 480P / 720P / 1080P, sound
-    // included (the 30% launch discount ended 2026-09-30). 2 s at 480P took
-    // 107 s with sound, 74 s from a frame, 90 s from a reference.
     etaSeconds: 180, perSecond: { "480p": 72, "720p": 143, "1080p": 287 },
   },
   {
@@ -38,10 +38,11 @@ export const ALIBABA_VIDEO_MODELS: readonly VideoModelSpec[] = [
     durations: { min: 2, max: 30 }, defaultDuration: 5,
     frames: { first: true, last: true, both: true, lastNeedsFirst: true }, maxReferences: 10, referencesWithoutFrames: true, aspectFromFrame: true,
     sound: true, watermark: true, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
-    // 20.52 / 42.24 / 84.48 credits a second at 480P / 720P / 1080P, sound
-    // included. 2 s at 480P with sound took 96 s.
     etaSeconds: 200, perSecond: { "480p": 98, "720p": 201, "1080p": 401 },
   },
+];
+
+export const ALIBABA_VIDEO_MODELS: readonly VideoModelSpec[] = [
   {
     id: "wan-2.7", name: "Wan 2.7", retired: "2026-11-27: 6 of 8 runs refused by the content filter", provider: "comfy-router", family: "wan", routerModel: "wan/wan2.7-t2v",
     aspects: ["16:9", "4:3", "1:1", "3:4", "9:16"],

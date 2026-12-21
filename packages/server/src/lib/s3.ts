@@ -366,6 +366,28 @@ export async function deleteObject(key: string): Promise<void> {
   purge();
 }
 
+/**
+ * Every object below a key prefix with its size and last write time, a page
+ * (up to 1,000) at a time. S3 only: local disk yields nothing (the open-source
+ * edition keeps no files that need sweeping this way).
+ */
+export async function* listObjectsBelow(prefix: string): AsyncGenerator<{ key: string; bytes: number; lastModified: Date }[]> {
+  if (useLocal() || !isS3Configured()) return;
+  let token: string | undefined;
+  do {
+    const page = await getClient().send(new ListObjectsV2Command({
+      Bucket: env.AWS_S3_BUCKET_NAME,
+      Prefix: prefix,
+      MaxKeys: 1000,
+      ContinuationToken: token,
+    }));
+    yield (page.Contents ?? [])
+      .filter((o) => !!o.Key && !!o.LastModified)
+      .map((o) => ({ key: o.Key!, bytes: o.Size ?? 0, lastModified: o.LastModified! }));
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+}
+
 /** Delete every object below a key prefix, in S3's native 1,000-key batches. */
 export async function deletePrefix(prefix: string): Promise<number> {
   if (useLocal()) return getLocalDiskStorage().deletePrefix(prefix);

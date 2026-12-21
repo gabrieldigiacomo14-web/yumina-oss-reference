@@ -33,6 +33,7 @@
  */
 import { compileRuleToReaction, type Rule } from "@yumina/engine";
 import { compiledOnly, type RootLike } from "./card-code/compiled-only.js";
+import { MINIFIER_VERSION } from "@yumina/shared";
 
 export interface RetainedSet {
   entryIds: string[];
@@ -45,7 +46,7 @@ export interface RetainedSet {
   ui?: boolean;
 }
 
-interface SealedMark { by: string; from?: string }
+interface SealedMark { by: string; from?: string; club?: { rankId: string; rankName: string | null } }
 type Part = Record<string, unknown> & { id: string; sealed?: SealedMark };
 type Entry = Part;
 type Folder = Part;
@@ -129,6 +130,11 @@ function retainedOnSource(schema: unknown, retained: RetainedSet | null): Kept {
   return kept;
 }
 
+/** An entry with nothing of what it says left: what a viewer gets of a part kept from them (also lib/member-parts.ts). */
+export function blankEntry(entry: Record<string, unknown> & { id: string }, mark: SealedMark, view: "play" | "edit"): Record<string, unknown> & { id: string; sealed?: SealedMark } {
+  return blank(entry as Entry, mark, view);
+}
+
 function blank(entry: Entry, mark: SealedMark, view: "play" | "edit"): Entry {
   const out: Entry = {
     ...entry,
@@ -177,8 +183,8 @@ function blankBehavior(behavior: Part, mark: SealedMark, kind: "reaction" | "rul
  *  doing so costs nothing: a minified compiled copy of the current source is
  *  already there to stand in for it. */
 export function minifiedStandInReady(worldId: string, rc: RootLike | null | undefined): boolean {
-  const stamp = rc?.compiled as { sourceOmitted?: unknown; minified?: unknown } | undefined;
-  if (!rc || stamp?.minified !== true) return false;
+  const stamp = rc?.compiled as { sourceOmitted?: unknown; minified?: unknown; minifier?: unknown } | undefined;
+  if (!rc || stamp?.minified !== true || stamp.minifier !== MINIFIER_VERSION) return false;
   const files = rc.files as Record<string, unknown> | undefined;
   if (stamp.sourceOmitted === true && (!files || Object.keys(files).length === 0)) return true;
   const result = compiledOnly(worldId, rc);
@@ -308,10 +314,13 @@ export function redactSchemaFor<S>(row: SealedWorldRow, schema: S, viewerId: str
   return touched ? (out as S) : schema;
 }
 
-/** Shorthand for a row whose own `schema` is what is being sent. */
+/** Shorthand for a row whose own `schema` is what is being sent. Who reviewed the world is never sent with it. */
 export function redactWorldFor<R extends SealedWorldRow>(row: R, viewerId: string | null | undefined, view: "play" | "edit"): R {
   const schema = redactSchemaFor(row, row.schema, viewerId, view);
-  return schema === row.schema ? row : { ...row, schema };
+  if (schema === row.schema && !("reviewedBy" in row)) return row;
+  const out = { ...row, schema } as R & { reviewedBy?: unknown };
+  delete out.reviewedBy;
+  return out;
 }
 
 /**

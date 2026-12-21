@@ -94,7 +94,7 @@ A Yumina world is stored as a JSON object called `WorldDefinition`. This is the 
 |-------|------|-------------|
 | `entryFolders` | EntryFolder[] | Folder structure for organizing entries |
 | `variableSets` | VariableSet[] | Up to 40 named groups of variables, `{ "id", "name", "note"? }`, each id used once. A variable joins one with `setId`. See [Variables](./variables.md#more-variable-fields) |
-| `memories` | MemoryName[] | Up to 40 names for what the card remembers, `{ "id", "name", "note"? }`, each id used once. Naming only. See [What a card remembers](#what-a-card-remembers) |
+| `memories` | MemoryName[] | Up to 40 entries for what the card remembers, `{ "id", "name", "note"?, "kind"? }`, each id used once. With `"kind": "transcript"` the entry declares a memory the game writes to; without it, it is a name only. See [What a card remembers](#what-a-card-remembers) |
 | `customTags` | string[] | Creator-defined tags for entries |
 | `customTagColors` | Record\<string, string\> | Tailwind color classes for custom tags |
 | `editorMode` | `"simple"` \| `"advanced"` | Editor complexity level |
@@ -183,20 +183,29 @@ A scenario is a part of the card that opens and closes. While it is open, its en
 | `onClose` | `"archive"` (replace this stretch with a summary when the scenario closes) or `"keep"`. `archivePrompt` says what the summary must keep |
 | `historyLimit` | Narrator: read at most this many recent messages (1 to 500) |
 | `inputs` | Up to 12 things it reads from other scenarios: `{ kind: "memory" \| "worker" \| "variables" \| "transcript", from, as?: "history" \| "lore", limit? }` |
-| `trigger` | Worker: when it runs. `{ on: "turns", every }` (1 to 100), `{ on: "after", from }` (after another AI), `{ on: "conditions", conditions }`, `{ on: "module-closed", from }`, `{ on: "quiet", seconds }` (15 to 3600 of silence), `{ on: "ui" }` (called from the interface) |
+| `trigger` | Worker: when it runs. `{ on: "turns", every }` (1 to 100), `{ on: "after", from }` (after another AI: a situation id, `core` for the card's own, or `*` for whichever AI answered), `{ on: "conditions", conditions }`, `{ on: "module-closed", from }`, `{ on: "quiet", seconds }` (15 to 3600 of silence), `{ on: "ui" }` (called from the interface) |
 | `task` | Its instructions (up to 4000 characters) |
-| `sees` | What it is shown besides its own entries: `{ variables?: [variable ids], history?: 0..60 recent messages, ownThread?: true, lore?: [lorebook ids] }`. In `variables`, a variable set's id stands for every variable in that set. `ownThread` keeps a memory of its own past calls. `lore` hands it chosen lorebooks, in the order listed, in place of the card's always-sent lore: `"card"` is the card's own, any other id is a scenario's entries, `[]` is its own entries only. Without `lore`, a called or quiet AI reads the card's always-sent lore and a background worker reads none |
+| `sees` | What it is shown besides its own entries: `{ variables?: [variable ids], history?: 0..60 recent messages, ownThread?: true, lore?: [lorebook ids], memories?: [{ id, limit? }] }`. `memories` names [memories the game writes to](#a-memory-the-game-writes-to). In `variables`, a variable set's id stands for every variable in that set. `ownThread` keeps a memory of its own past calls. `lore` hands it chosen lorebooks, in the order listed, in place of the card's always-sent lore: `"card"` is the card's own, any other id is a scenario's entries, `[]` is its own entries only. Without `lore`, a called or quiet AI reads the card's always-sent lore and a background worker reads none |
+| `addsTo` | Ids of [memories the game writes to](#a-memory-the-game-writes-to) that its words are added to each time it answers. Up to 8 |
 | `writes` | Which variables it may change: `{ variables?: [variable ids] }`. A variable set's id stands for every variable in that set. Without it the usual rules apply (`aiAccess`, and whether the variable is in play). With a list it may change only those, and only the ones the usual rules already allow; `[]` means none. A shopkeeper with `{ "variables": ["coins"] }` may change Coins and nothing else. An `output` field sent to a variable outside the list is not written, and the answer still carries it |
 | `pieces` | Up to 20 extra instructions sent only while their conditions hold: `{ conditions, conditionLogic?, text }` |
 | `output` | Up to 20 answer fields `{ name, type: "text" \| "number" \| "choice" \| "list", options?, min?, max?, hint?, to? }`. `to` sends the field to `{ kind: "say" }` (spoken), `{ kind: "variable", variableId, op?: "set" \| "add" \| "push" }` or `{ kind: "event", name }` |
 | `answer` | `"text"` or `"json"` |
 | `maxTokens`, `temperature` | 50 to 4000; 0 to 1.5 |
 | `cooldownSec` | 0 to 3600 |
-| `onError` | `{ timeoutSec?: 5..120, retries?: 0..3, fallback?: [lines], randomChoice? }` |
+| `onError` | `{ timeoutSec?: 1.5..120 (one try's time, fractions allowed), retries?: 0..3 (default 1, or 0 when timeoutSec is under 5), fallback?: [lines], randomChoice?, fallbackModel?: "player" (one try on the player's model when a pinned model cannot serve) }` |
+
+### The same AIs as one list (`ais`)
+
+A card can also carry every AI in one list, `ais`, with the story AI in it. Each item says the same things a station does, in one way: `id`, `name`, `when`, `where`, `job`, `takes`, `knows`, `changes`, `makes`, `returns`, `wordsTo`, `onFail`, `cooldownSec` and `model`.
+
+The engine reads both shapes. `worldForStorage(card)` gives the list shape (version `22.0.0`), and `migrateWorldDefinition` turns a card that has `ais` back into stations, exactly as they were. Nothing an AI is sent or may change depends on which shape a file holds.
+
+Yumina still saves cards with stations today. Write stations when you build a card by hand or with a tool. A card file that arrives with `ais` opens the same way.
 
 ### What a card remembers
 
-A card remembers in four ways. Each one exists because a station field makes it, and `memories` only gives it a name.
+A card remembers in five ways. Four exist because a station field makes them, and `memories` only gives them a name. The fifth, a memory the game writes to, exists because `memories` declares it.
 
 | Memory | Id | What makes it |
 |--------|----|---------------|
@@ -208,6 +217,20 @@ A card remembers in four ways. Each one exists because a station field makes it,
 ```json
 "memories": [{ "id": "pool-cellar", "name": "What the Rat King remembers", "note": "Folded into one summary when you climb out." }]
 ```
+
+#### A memory the game writes to
+
+A card whose screen or game runs the scene has no chat for its AIs to read. It declares a memory and adds lines to it:
+
+```json
+"memories": [{ "id": "table-talk", "name": "Table talk", "kind": "transcript" }]
+```
+
+- The card's code adds a line with `api.addToMemory("table-talk", { who, text, data? })`. A game outside Yumina uses `world.addToMemory` in the SDK.
+- An AI adds its own words with `"addsTo": ["table-talk"]` on its station.
+- An AI reads the last lines with `"sees": { "memories": [{ "id": "table-talk", "limit": 12 }] }`. `limit` is 1 to 60, and 20 when left out. Each line is shown as `who: words`, with `data` in square brackets after it.
+
+The card keeps the last 120 lines of each such memory for this play. A line is cut at 2,000 characters, `who` at 60, and `data` at 600 characters of JSON. A card may declare up to 8. In this version only an AI the card calls (`api.callAi`, a **Call an AI** step, the SDK's `callAi`) is handed these lines.
 
 A name whose id matches no memory is kept on the card and used nowhere. The engine's `memoriesOf(world)` returns the list with who reads and who writes each.
 

@@ -7,6 +7,9 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { JSDOM } from "jsdom";
 import { kiroLink, vscodeLink } from "./connect-ai-links";
+// The store graph reads Vite's import.meta.env while it loads; this stands in for it under Node, so what
+// depends on it is imported after it (the same helper stores/library-refresh.test.ts and stores/models.test.ts use).
+import "@/lib/vite-env.test-helpers";
 
 const NEW_APPS = ["antigravity", "vscode", "geminiCli", "grok", "kiro", "windsurf", "perplexity", "lechat"];
 

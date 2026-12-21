@@ -37,7 +37,7 @@ The **+** beside the message box holds the tools for this chat: **Send image**, 
 
 **Write for me** writes your next message from the story so far, or fills out what you already typed. It only fills the box, and nothing goes out until you send it. **Undo** puts back what you had, **Rewrite** tries again, and the model name above the box changes which model writes it.
 
-**Note to the AI** is a line to the AI rather than to the story, such as "slow down, let her speak first". It goes out with your next turn and then closes. Typing `((` in an empty box opens it, and on a computer Ctrl+/ (⌘+/ on a Mac) opens and closes it.
+**Note to the AI** is a line to the AI rather than to the story, such as "slow down, let her speak first". It goes out with your next turn and then closes. Press the pin on it to keep it: a kept note goes out with every turn in this chat until you press the pin again or remove it. Typing `((` in an empty box opens it, and on a computer Ctrl+/ (⌘+/ on a Mac) opens and closes it.
 
 **Pin to input bar**, on any row, puts that item as a button beside **+**, so the tools you use every turn are one tap away. **Edit shortcuts** changes them. A small phone has room for two.
 

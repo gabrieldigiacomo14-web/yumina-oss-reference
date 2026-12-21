@@ -29,6 +29,7 @@ export function outputBudgetGuidance(maxTokens: number): string | null {
 const TURNS = {
   output_truncated: "[System: Your previous response was cut off by the output token limit before you could complete your tool call. Please continue — call the tool now without repeating your reasoning.]",
   advise_go_ahead: "[System: The creator agreed to build. Discussion mode cannot change the card: call save_brief now with what was agreed as the steps (a small fix is one step), so they can start it with one press. Do not say you are building.]",
+  claimed_unmade: "[System: Your reply says the card was changed, but nothing was changed in this request: no tool that writes to the card ran. If the creator asked for a change, make it now with the tools. If they only wanted text from you (an answer, a prompt to copy) or there is nothing to change, say in one line that the card itself was not changed.]",
   text_only_reply: "[System: You replied with text but didn't call any tools. If you intended to create or change anything, call the tool now (write_entry, write_variable, write_behavior, write_custom_ui, edit_custom_ui, write_audio, update_settings, delete_entities) — don't just describe the change in prose. If you were only answering a question, or there is genuinely nothing to change, say so briefly and stop.]",
 } as const;
 
@@ -54,6 +55,18 @@ export function replyAnnouncesAction(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   return ACTION_INTENT.test(trimmed.slice(-ACTION_INTENT_TAIL_CHARS));
+}
+
+// A reply that opens by reporting a change as made ("改好了", "已修复", "Fixed.",
+// "Done — salt is gone"). In 7 days of production, 13 build requests ended on
+// such a reply at the first step, with no tool called: the creator was told the
+// card changed and it had not. Only the opening counts; a reply that merely
+// mentions "已经" further on is an answer, not a report.
+const CLAIMS_CHANGE = /^(?:改好了|改完了|修好了|搞定|已(?:经)?(?:按|帮你|把|全部|为你|将)?.{0,12}?(?:修改|改好|改完|修复|修好|改成|加上|添加|更新|删除|删掉|替换|补上|补全|写好|改编|覆盖|实装|调整)|(?:Fixed|Done|Updated|Added|Changed|Removed|Replaced)\b|(?:I'?ve|I have) (?:updated|added|changed|fixed|created|removed|rewritten|replaced|made|moved))/i;
+
+/** Whether a reply opens by saying the card was changed. */
+export function replyClaimsChange(text: string): boolean {
+  return CLAIMS_CHANGE.test(text.trim().replace(/^[#*>\s]+/, "").slice(0, 200));
 }
 
 // A short reply that agrees to go ahead: "Yes", "Proceed", "开始搭建", "做吧".

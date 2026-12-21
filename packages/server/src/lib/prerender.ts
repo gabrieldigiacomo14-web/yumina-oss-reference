@@ -170,6 +170,8 @@ export interface HomeLinks {
   pricing: boolean;
   atelier: boolean;
   community: boolean;
+  /** The careers page (hosted site only). */
+  careers?: boolean;
 }
 
 const HOME_TAGS = 36;
@@ -209,6 +211,7 @@ export function renderHome(cards: WorldCard[], links?: HomeLinks): string {
     `<li><a href="/updates">Updates</a>: what changed, newest first</li>`,
     links.community ? `<li><a href="/app/community">Community</a>: forums, events and announcements</li>` : "",
     `<li><a href="https://github.com/lovetimo0421/yumina-oss">Source code</a>: the engine, editor and player, open source</li>`,
+    links.careers ? `<li><a href="/careers">Careers</a>: open roles on the team</li>` : "",
   ].join("");
   return (
     `<main class="pre pre-home">${head}${about}${browse}${renderGrid(cards)}` +
@@ -245,6 +248,7 @@ async function homeLinks(shown: WorldCard[]): Promise<HomeLinks> {
     pricing: features.billing,
     atelier: features.imageGeneration,
     community: features.community,
+    careers: features.hub,
   };
 }
 

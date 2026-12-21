@@ -33,6 +33,8 @@ Object.assign(childEnv, {
   POSTHOG_API_KEY: "",
   TZ: "UTC",
   YUMINA_LOCAL_TEST: "1",
+  // Memory repairs wait a minute for a run of edits to end (lib/session-memory.ts); suites check the repair itself.
+  MEMORY_REPAIR_QUIET_MS: "0",
 });
 // Hand node a glob (it expands patterns itself) or short cwd-relative paths.
 // ~200 absolute paths overflow the Windows command line (spawn ENAMETOOLONG).

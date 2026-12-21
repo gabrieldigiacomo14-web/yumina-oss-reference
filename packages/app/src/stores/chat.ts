@@ -7,8 +7,9 @@ import { handleAuthLoss } from "@/lib/auth-guard";
 import { localizeChatError } from "@/lib/chat-errors";
 import i18n from "@/lib/i18n";
 import { pickModelFromPool, pickModelExcluding } from "@/lib/model-mix";
+import { planGateFallback } from "@/lib/plan-gate-fallback";
 import { floorMushies } from "@/lib/format-mushies";
-import { askBackgroundConsent } from "@/features/background-charges/background-consent-store";
+import { askBackgroundConsent, checkPendingBackgroundConsent } from "@/features/background-charges/background-consent-store";
 import { appendRegenSwipe } from "@/features/chat/turn-swipes";
 import { drawTurnImage } from "@/features/chat/turn-image-drawing";
 import { refreshMessageWindow } from "@/features/chat/refresh-message-window";
@@ -28,13 +29,14 @@ import { resolveImageUrl } from "@/lib/asset-url";
 import { useCreditStore, syncCreditsFromMessageResponse, handleStreamCreditError } from "@/edition/slots.state";
 import { useUserProfileStore } from "./user-profile";
 import { fallbackDecision, fallbackRecord, parseFallbackError, type ModelFallbackRetry } from "../lib/model-fallback";
+import { CARD_CODE_SOURCE_HEADERS, hydrateCardCode } from "@/lib/card-code-fetch";
 import { CARD_CODE_REQUEST_HEADERS, DEFAULT_MODEL_FALLBACK_POLICY, type ModelFallbackNotice, type ModelFallbackRecord } from "@yumina/shared";
 import type { WorldDefinition, Effect, GameState, Worldbook } from "@yumina/engine";
 import { routeGuestWrite } from "@yumina/engine";
 import { safeParseWorldDef } from "@/lib/utils";
 import { hasGroupVoices, nextGroupVoice } from "@/features/chat/group-voices";
 import { withRuntimeState } from "@/features/studio/lib/runtime-state";
-import { appendRuntimeRecord, type RuntimeRecord, type RuntimeRecordKind } from "@/features/studio/lib/runtime-records";
+import { appendRuntimeRecord, withBackgroundResult, type RuntimeRecord, type RuntimeRecordKind } from "@/features/studio/lib/runtime-records";
 import { reportReloadState } from "@/lib/reload-safety";
 import { markPlayOpen } from "@/lib/play-open-trace";
 
@@ -113,6 +115,24 @@ const MIX_NO_RETRY_CODES = new Set([
   // new narrative/model attempts behind the user's back after this failure.
   "STATE_VALIDATION",
 ]);
+
+/**
+ * The plan refused the selected model: move the player to a free one, keeping their own mix when it
+ * has a model their plan runs and the default mix otherwise. Returns the model to send with, or null
+ * when nothing free is left. A new player lands here on the fourth message, when the three free
+ * replies on the default model are used up.
+ */
+function switchToFreeModel(failedModel: string): string | null {
+  const cfg = useConfigStore.getState();
+  const next = planGateFallback(cfg.modelPool, failedModel, useCreditStore.getState().plan ?? "free");
+  if (!next.model) return null;
+  if (next.useDefaultPool) cfg.resetPool();
+  else {
+    cfg.setConfig("mixMode", true);
+    cfg.setConfig("selectedModel", next.model);
+  }
+  return next.model;
+}
 
 export interface Attachment {
   type: string;
@@ -361,6 +381,11 @@ export interface SessionData {
     name: string;
     image?: string | null;
   } | null;
+  /** The viewer and the card creator's club (members-only entries; the card reads it as api.club). */
+  club?: import("@yumina/shared").CardClubView | null;
+  /** What of the card this viewer misses (member-only parts): openings to offer the club with, and whether the save
+   *  stands in member content they no longer have. */
+  clubLocks?: import("@yumina/shared").SessionClubLocks | null;
   room?: Record<string, unknown> | null;
   /** The open story room on this chat, when there is one. */
   storyRoomCode?: string | null;
@@ -398,7 +423,7 @@ interface ChatState {
    *  hollow dots. Nothing else records them. */
   quietSilences: Array<{ at: string; sessionId: string; speakerId: string; speakerName: string }>;
   /** Events the AI set off ([event: name]) waiting to reach the card. */
-  storyEvents: Array<{ id: string; name: string; ai?: { channel: string; id: string; name: string; text: string; fields: Record<string, unknown> }; code?: { reactionId: string; source: string; names: Record<string, string> } }>;
+  storyEvents: Array<{ id: string; name: string; ai?: { channel: string; id: string; name: string; text: string; fields: Record<string, unknown> }; code?: { reactionId: string; source: string; names: Record<string, string>; variables?: Record<string, unknown> } }>;
   runtimeRecordingSessionId: string | null;
   startRuntimeRecording: (sessionId: string) => void;
   stopRuntimeRecording: (sessionId: string) => void;
@@ -492,7 +517,8 @@ interface ChatState {
   deleteCheckpoint: (checkpointId: string) => Promise<void>;
 
   // Direct variable update (from custom components)
-  setVariableDirectly: (id: string, value: number | string | boolean | Record<string, unknown> | unknown[]) => void;
+  /** `persist: false` changes only what is on screen; the caller saves it (a press that carries its writes). */
+  setVariableDirectly: (id: string, value: number | string | boolean | Record<string, unknown> | unknown[], options?: { persist?: false }) => void;
 
   // Action rule execution (from custom component buttons)
   /** The open game's clock: asks the card's quiet stations whether this
@@ -502,12 +528,18 @@ interface ChatState {
   quietTick: (call?: string) => Promise<void>;
   /** The card's screen calling one of its AIs: runs it, applies what it
    *  changed, and resolves with its answer (null when it could not run). */
-  callAi: (ai: string, input?: unknown) => Promise<{ text: string; fields: Record<string, unknown>; fallback: boolean } | null>;
+  callAi: (ai: string, input?: unknown, options?: { cancelId?: string }) => Promise<{ text: string; fields: Record<string, unknown>; fallback: boolean; timedOut?: boolean; clubOnly?: true; rankName?: string | null } | null>;
+  /** Stops a call made with a `cancelId`: the request is aborted and its answer is applied nowhere. */
+  cancelAiCall: (cancelId: string) => void;
+  /** The card's screen adding a line to a memory the card declares for the
+   *  game to write to. Resolves true when the line was kept. No model runs. */
+  addToMemory: (memory: string, line: { who?: string; text: string; data?: unknown }) => Promise<boolean>;
   /** A group chat's later voices: after an answer lands, asks for the next
    *  AI in the room until every one has spoken. No-op on a card without. */
   groupReply: (model?: string) => Promise<void>;
   executeActionRule: (actionId: string) => void;
-  executeActionAndWait: (actionId: string, params?: Record<string, unknown>, clock?: number) => Promise<{ applied: true; variables: Record<string, unknown>; firedIds: string[] }>;
+  /** `writes`: the card's variable writes made just before the press, saved by the same request. */
+  executeActionAndWait: (actionId: string, params?: Record<string, unknown>, clock?: number, writes?: ReadonlyArray<readonly [string, unknown]>) => Promise<{ applied: true; variables: Record<string, unknown>; firedIds: string[] }>;
 
   // Switch greeting to a different pre-written opening (by swipe index)
   /** Resolves once the switch has been applied (or immediately when there is
@@ -524,6 +556,9 @@ interface ChatState {
   // Prepend the previous page of history (older than the oldest loaded row).
   loadEarlierMessages: () => Promise<boolean>;
 }
+
+/** Calls to the card's AIs that their caller may still cancel (api.callAi's `signal`), by the name the sandbox gave each. */
+const aiCallAborts = new Map<string, AbortController>();
 
 /** A story room friend's writes not yet confirmed by the server, by variable id. */
 const memberWrites = new Map<string, unknown>();
@@ -890,6 +925,101 @@ async function recoverFromConnectionLoss(opts: {
   giveUp();
 }
 
+/**
+ * Another turn of this conversation is still being written on the server: this page reloaded or was
+ * reopened while it ran, or the server refused a second turn (409 TURN_IN_FLIGHT). Show that reply as
+ * it grows and load the conversation once it is saved, instead of starting a turn that would push it
+ * out. Ends when the server no longer has the turn, or the player stops it or leaves the conversation.
+ */
+async function followTurnInFlight(opts: {
+  sessionId: string;
+  getState: () => ChatState;
+  setState: (partial: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void;
+  first?: { content: string; reasoning: string } | null;
+}): Promise<void> {
+  const { sessionId, getState, setState } = opts;
+  const token = ++_recoveryToken;
+  const read = async (): Promise<{ content: string; reasoning: string } | null | undefined> => {
+    try {
+      const res = await fetch(`${apiBase}/api/sessions/${sessionId}/messages/in-flight`, {
+        credentials: "include",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) return undefined;
+      const { data } = await res.json();
+      return data && typeof data.content === "string"
+        ? { content: data.content, reasoning: typeof data.reasoning === "string" ? data.reasoning : "" }
+        : null;
+    } catch {
+      return undefined;
+    }
+  };
+  const ours = () => _recoveryToken === token && getState().session?.id === sessionId;
+  const first = opts.first === undefined ? await read() : opts.first;
+  if (!first || !ours()) return;
+  _isSending = true;
+  setState({
+    isStreaming: true,
+    streamingContent: first.content,
+    streamingReasoning: first.reasoning,
+    streamingSegments: [],
+    streamingBg: null,
+    streamStartTime: Date.now(),
+    // Lets the stop button reach the server's stop route, as for any reply.
+    abortController: new AbortController(),
+    error: null,
+  });
+  let unanswered = 0;
+  for (;;) {
+    await new Promise((r) => window.setTimeout(r, IN_FLIGHT_POLL_INTERVAL_MS));
+    if (!ours()) return;
+    const partial = await read();
+    if (!ours()) return;
+    if (partial === undefined) {
+      // The network blinked; the turn keeps going without us. Give up waiting after about a minute.
+      if (++unanswered < 24) continue;
+      break;
+    }
+    unanswered = 0;
+    if (partial === null) break;
+    const shown = getState();
+    if (partial.content.length > shown.streamingContent.length || partial.reasoning.length > shown.streamingReasoning.length) {
+      setState({
+        ...(partial.content.length > shown.streamingContent.length && { streamingContent: partial.content }),
+        ...(partial.reasoning.length > shown.streamingReasoning.length && { streamingReasoning: partial.reasoning }),
+      });
+    }
+  }
+  _isSending = false;
+  setState({
+    isStreaming: false,
+    streamingContent: "",
+    streamingReasoning: "",
+    streamingSegments: [],
+    streamingBg: null,
+    streamStartTime: null,
+    abortController: null,
+  });
+  await getState().refreshMessages();
+  if (!ours()) return;
+  const last = getState().messages[getState().messages.length - 1];
+  if (last?.role === "assistant") {
+    getState().applyRuntimeResult(sessionId, { state: last.stateSnapshot, stateChanges: last.stateChanges, messageId: last.id }, "turn");
+    const vars = (last.stateSnapshot as { variables?: ChatState["gameState"] } | null | undefined)?.variables;
+    if (vars) setState({ gameState: vars });
+  }
+}
+
+/** The server refused this turn because another one of the conversation is still being written. */
+function turnInFlightRefusal(err: string, meta: { origin?: string; status?: number } | undefined): boolean {
+  if (meta?.origin !== "http" || meta.status !== 409) return false;
+  try {
+    return JSON.parse(err.replace(/^HTTP \d+: /, "")).code === "TURN_IN_FLIGHT";
+  } catch {
+    return false;
+  }
+}
+
 type FallbackReplay = {
   id: string;
   userId: string | null;
@@ -921,7 +1051,7 @@ function pauseForModelFallback(
   const state = useChatStore.getState();
   if (state.session?.id !== sessionId) return true;
   const policy = useConfigStore.getState().modelFallback;
-  const decision = fallbackDecision(policy, failure.provider, activePrivateKey(), failure.requestedModel, !!retry?.attemptedFallback);
+  const decision = fallbackDecision(policy, failure.provider, activePrivateKey(), failure.requestedModel, !!retry?.attemptedFallback, retry?.requestedModel ?? failure.requestedModel);
   const notice: ModelFallbackNotice = {
     id: crypto.randomUUID(), sessionId,
     userMessageId: failure.userMessageId ?? retry?.userMessageId,
@@ -1018,12 +1148,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     // 代码行为: a behaviour with code of its own that fired here runs in the
     // card's sandbox (world-renderer hands it over with the story events).
+    // The values after this turn travel with it: the event reaches the sandbox
+    // before its variables channel catches up, so code reading the card's own
+    // copy would see the previous turn and write that back.
     if (Array.isArray(payload.firedIds) && payload.firedIds.length > 0) {
       const schema = s.session?.world?.schema as { reactions?: Array<{ id: string; code?: string }>; variables?: Array<{ id: string; name: string }> } | undefined;
       const reactions = schema?.reactions ?? [];
       for (const id of payload.firedIds) {
         const r = reactions.find((x) => x.id === id && typeof x.code === "string" && x.code.trim());
-        if (r) fired.push({ id: crypto.randomUUID(), name: `code:${r.id}`, code: { reactionId: r.id, source: r.code!, names: Object.fromEntries((schema?.variables ?? []).map((v) => [v.name, v.id])) } });
+        if (r) fired.push({ id: crypto.randomUUID(), name: `code:${r.id}`, code: { reactionId: r.id, source: r.code!, names: Object.fromEntries((schema?.variables ?? []).map((v) => [v.name, v.id])), ...(variables ? { variables } : {}) } });
       }
     }
     return {
@@ -1153,7 +1286,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return;
       }
 
-      const { data } = await res.json();
+      let { data } = await res.json();
+      // A big card's compiled interface comes as a CDN ref: fetch it (cached
+      // after the first open), or ask for the source if it cannot be had.
+      if (!(await hydrateCardCode(data?.world?.schema))) {
+        if (controller.signal.aborted || shouldApply?.() === false) return;
+        const again = await fetch(`${apiBase}/api/sessions/${sessionId}`, {
+          credentials: "include",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: CARD_CODE_SOURCE_HEADERS,
+        });
+        if (again.ok) ({ data } = await again.json());
+      }
       markPlayOpen("session-parsed");
 
       // Guard again after async JSON parsing
@@ -1193,6 +1338,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         lastSendFailure: null,
       });
       markPlayOpen("state-set");
+      // A reply of this conversation may still be on its way (the page reloaded, or the phone put the tab
+      // away mid-turn): show it coming instead of a conversation that looks like it stopped.
+      if (!data.readOnly && data.roomMember !== true && !_isSending) {
+        void followTurnInFlight({ sessionId, getState: get, setState: set });
+      }
       // Every way into a story counts as playing it: a saved link, a reload,
       // a new session started from the play header, not just the Play button.
       if (!data.readOnly && !data.ephemeral && data.world?.id && data.userId === data.currentUser?.id) {
@@ -1436,6 +1586,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: config.streaming,
     };
 
+    // One retry on a free model per send; a second plan refusal shows the error.
+    let planGateFallbackTried = false;
+
     const startSSE = (modelId: string, isMixRetry = false) => {
       const controller = connectSSE(sseUrl, {
         method: "POST",
@@ -1578,6 +1731,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             }));
 
             recordRevealedSceneImages(data.sceneImages);
+            if (Array.isArray(data.backgroundAis) && data.backgroundAis.length > 0) followBackgroundAis(session.id, assistantMsg.id, newGameState as Record<string, unknown>);
             // Draw this reply's picture now that the turn is over (see turn-image-drawing).
             if (data.refusal !== true) void drawTurnImage(assistantMsg.id, true);
             // In a room of several AIs, the next one answers now.
@@ -1637,6 +1791,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
             if (retry) set({ modelFallback: null });
             if (meta?.origin === "http" && meta.status === 401) {
               finishChatAuthLoss(set, { dropPendingMessage: true });
+              return;
+            }
+            if (turnInFlightRefusal(err, meta)) {
+              // Nothing was sent: the typed text goes back to the composer, and the reply still being
+              // written shows instead.
+              cancelStreamingBatch();
+              _isSending = false;
+              set((s) => ({
+                isStreaming: false,
+                streamingContent: "",
+                streamingReasoning: "",
+                streamingSegments: [],
+                abortController: null,
+                lastSendFailure: { sessionId: session.id, code: "TURN_IN_FLIGHT" },
+                sendFailureNonce: s.sendFailureNonce + 1,
+                messages: s.messages.filter((m) => !m.id.startsWith("__pending_")),
+              }));
+              void followTurnInFlight({ sessionId: session.id, getState: get, setState: set });
               return;
             }
 
@@ -1757,6 +1929,33 @@ export const useChatStore = create<ChatState>((set, get) => ({
                   streamStartTime: Date.now(),
                 });
                 startSSE(nextModel, true);
+                return;
+              }
+            }
+
+            // The plan refused the selected model, usually the default one after its three free
+            // replies. The player did not choose it, so resend this message on a free model
+            // instead of failing and handing the typed text back.
+            if (errorCode === "MODEL_NOT_ALLOWED" && !retry && !planGateFallbackTried) {
+              planGateFallbackTried = true;
+              const freeModel = switchToFreeModel(modelId);
+              if (freeModel) {
+                _mixAttempted.add(modelId);
+                _mixAttempted.add(freeModel);
+                cancelStreamingBatch();
+                set({
+                  streamingContent: "",
+                  streamingReasoning: "",
+                  streamingSegments: [],
+                  streamingBg: null,
+                  streamStartTime: Date.now(),
+                });
+                feedback.notice(
+                  chatPill("feedback.modelSwitched", "Switched to {{model}} and resent", {
+                    model: freeModel.split("/").pop(),
+                  }),
+                );
+                startSSE(freeModel, true);
                 return;
               }
             }
@@ -2042,6 +2241,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
               finishChatAuthLoss(set);
               return;
             }
+            if (turnInFlightRefusal(err, meta)) {
+              cancelStreamingBatch();
+              _isSending = false;
+              set({ isStreaming: false, streamingContent: "", streamingReasoning: "", streamingSegments: [], abortController: null });
+              void followTurnInFlight({ sessionId: session.id, getState: get, setState: set });
+              return;
+            }
 
             cancelStreamingBatch();
             console.error("Regeneration error:", err);
@@ -2066,6 +2272,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
               );
               if (errorCode === "NO_CREDITS" || errorCode === "MODEL_NOT_ALLOWED" || errorCode === "PROTECTED_WORLD") {
                 handleStreamCreditError(errorCode);
+                // Regenerate and continue do not resend; move to a free model so the next try works.
+                if (errorCode === "MODEL_NOT_ALLOWED") switchToFreeModel(useConfigStore.getState().selectedModel);
               }
               set({
                 isStreaming: false,
@@ -2276,6 +2484,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
               finishChatAuthLoss(set);
               return;
             }
+            if (turnInFlightRefusal(err, meta)) {
+              cancelStreamingBatch();
+              _isSending = false;
+              set({ isStreaming: false, streamingContent: "", streamingReasoning: "", streamingSegments: [], abortController: null });
+              void followTurnInFlight({ sessionId: session.id, getState: get, setState: set });
+              return;
+            }
 
             let errorMsg = err;
             let errorCode: string | undefined;
@@ -2328,6 +2543,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
               );
               if (errorCode === "NO_CREDITS" || errorCode === "MODEL_NOT_ALLOWED" || errorCode === "PROTECTED_WORLD") {
                 handleStreamCreditError(errorCode);
+                // Regenerate and continue do not resend; move to a free model so the next try works.
+                if (errorCode === "MODEL_NOT_ALLOWED") switchToFreeModel(useConfigStore.getState().selectedModel);
               }
               set({
                 isStreaming: false,
@@ -2754,7 +2971,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  setVariableDirectly: (id, value) => {
+  setVariableDirectly: (id, value, options) => {
     const writingSessionId = get().session?.id;
     for (const tracker of sessionConfirmationWrites) {
       if (tracker.sessionId === writingSessionId) tracker.writes.set(id, value);
@@ -2783,48 +3000,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
         session: nextSession,
       };
     });
+    if (options?.persist === false) return;
+    if (writingSessionId) noteUnsavedWrite(writingSessionId, id, value);
     // Persist to server. Coalesced + serialized (see queueSessionStatePatch):
     // the body is read at flush time, so a burst of writes ships as one PATCH
     // carrying the final values instead of N racing full-state overwrites.
     const session = get().session;
     if (session?.id) {
       const nextVariables = get().gameState;
-      const readPatch = () => {
-        const current = get().session;
-        if (!current?.id) return null;
-        return {
-          sessionId: current.id,
-          // Variables ONLY. Echoing the whole cached `session.state` also sent
-          // back the turnCount this tab loaded with, which rewound the turn
-          // counter on every custom-UI write — reactions with `cooldownTurns`
-          // then fired once and stayed locked out for the rest of the session.
-          state: { variables: current.roomMember === true ? Object.fromEntries(memberWrites) : get().gameState },
-        };
-      };
-      // 409 session_busy: the row is held by an in-flight turn (the server
-      // already retried for ~6s without pinning a connection). Re-queue; the
-      // patch body is re-read at flush time so it always carries the latest
-      // variables. Bounded so a wedged session can't loop forever.
-      let busyRetries = 0;
-      const send = (patch: { sessionId: string; state: unknown }): Promise<unknown> =>
-        fetch(`${apiBase}/api/sessions/${patch.sessionId}/state`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ state: patch.state }),
-        }).then((res) => {
-          if (res.status === 409 && busyRetries < 5) {
-            busyRetries += 1;
-            setTimeout(() => queueSessionStatePatch(readPatch, send), 1500);
-          }
-          // Sent: forget the friend's writes that have not changed since.
-          if (res.ok) {
-            const sent = (patch.state as { variables?: Record<string, unknown> }).variables ?? {};
-            for (const [key, v] of Object.entries(sent)) if (memberWrites.get(key) === v) memberWrites.delete(key);
-          }
-          return res;
-        });
-      queueSessionStatePatch(readPatch, send);
+      saveVariablesSoon();
 
       // Re-evaluate conditional BGM after variable change (no message context)
       useAudioStore.getState().evaluateConditionalBGM({
@@ -2841,11 +3025,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
     void get().executeActionAndWait(actionId).catch(() => {});
   },
 
-  executeActionAndWait: async (actionId: string, params?: Record<string, unknown>, clock?: number) => {
+  executeActionAndWait: async (actionId: string, params?: Record<string, unknown>, clock?: number, writes?: ReadonlyArray<readonly [string, unknown]>) => {
     const { session } = get();
-    if (!session || !canWriteGameState(get())) throw new Error("Actions are unavailable in this read-only or missing session.");
-    if (clock === undefined && (typeof actionId !== "string" || !actionId)) throw new Error("Invalid action ID.");
+    const refused = !session || !canWriteGameState(get()) ? "Actions are unavailable in this read-only or missing session."
+      : clock === undefined && (typeof actionId !== "string" || !actionId) ? "Invalid action ID." : null;
+    // Writes that came with a refused press are still the card's writes: kept the ordinary way.
+    if (refused || !session) {
+      for (const [id, value] of writes ?? []) get().setVariableDirectly(id, value as never);
+      throw new Error(refused ?? "Actions are unavailable in this read-only or missing session.");
+    }
     const sessionId = session.id;
+    // The card's writes from just before the press: on screen now, saved by the
+    // press itself (one request instead of a save and then the press).
+    const carried = clock === undefined && writes && writes.length > 0;
+    if (carried) for (const [id, value] of writes) get().setVariableDirectly(id, value as never, { persist: false });
+    let carriedSaved = false;
     const tracker = { sessionId, writes: new Map<string, unknown>() };
     let stale = false;
     const unsubscribe = useChatStore.subscribe((state) => {
@@ -2860,17 +3054,32 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (!canWriteGameState(get())) throw new Error("Actions are unavailable in this read-only session.");
         };
         check();
+        // The same variables a PATCH /state would send right now (read when the request goes out).
+        const sentVariables = carried ? variablesToSave(get()) : null;
         const response = await fetch(`${apiBase}/api/sessions/${sessionId}/execute-action`, {
           method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
-          body: JSON.stringify(clock !== undefined ? { clock } : { actionId, ...(params && typeof params === "object" ? { params } : {}) }), signal,
+          body: JSON.stringify(clock !== undefined ? { clock } : {
+            actionId,
+            ...(params && typeof params === "object" ? { params } : {}),
+            ...(sentVariables ? { state: { variables: sentVariables } } : {}),
+          }), signal,
         });
         if (!response.ok) throw new Error("Action failed. Please try again.");
         const json = await response.json();
-        check();
         const data = (json.data ?? json) as Record<string, unknown> & {
           variables?: ChatState["gameState"]; state?: Record<string, unknown>; firedIds?: string[];
-          notifications?: Array<{ message: string; style: string }>; audio?: unknown;
+          notifications?: Array<{ message: string; style: string }>; audio?: unknown; stateSaved?: boolean;
         };
+        if (sentVariables && data.stateSaved === true) {
+          carriedSaved = true;
+          forgetSentMemberWrites(sentVariables);
+          forgetSavedWrites(sessionId, sentVariables);
+        } else if (carried) {
+          // A server that did not keep them answers with state that lacks them: put them back on screen
+          // (restoreOptimisticWrites below), and the finally block saves them.
+          for (const [id, value] of writes) tracker.writes.set(id, value);
+        }
+        check();
         const newGameState = data.variables;
         if (!newGameState || typeof newGameState !== "object" || Array.isArray(newGameState)) throw new Error("Action returned invalid state.");
         // Keep runtime gates as well as variables; actions can toggle modules
@@ -2907,13 +3116,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
         return { applied: true as const, variables: newGameState, firedIds: data.firedIds ?? [] };
       }, 30_000);
-    } finally { unsubscribe(); sessionConfirmationWrites.delete(tracker); }
+    } finally {
+      unsubscribe(); sessionConfirmationWrites.delete(tracker);
+      // Not confirmed saved (failed, timed out, or a server that does not take
+      // writes with a press): save them the ordinary way, behind this press.
+      if (carried && !carriedSaved && get().session?.id === sessionId) saveVariablesSoon();
+    }
   },
 
   quietTick: async (call?: string) => {
     const { session, isStreaming, readOnly } = get();
     if (!session || isStreaming || readOnly) return;
     const sessionId = session.id;
+    const tracker = trackWritesSinceLastSave(sessionId);
     try {
       const response = await fetch(`${apiBase}/api/sessions/${sessionId}/quiet-tick`, {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
@@ -2936,32 +3151,61 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (now.messages.some((m) => m.id === message.id)) return;
         get().addMessage({ ...message, sessionId, status: "complete" } as Message);
       }
-      get().applyRuntimeResult(sessionId, { ...data, stateChanges: data.changes }, "quiet");
+      applyAiResult(tracker, data);
       showGameNotifications(data.notifications as Parameters<typeof showGameNotifications>[0]);
     } catch {
       // A missed tick is just a quieter moment.
+    } finally {
+      sessionConfirmationWrites.delete(tracker);
     }
   },
 
-  callAi: async (ai, input) => {
+  addToMemory: async (memory, line) => {
+    const { session, readOnly } = get();
+    if (!session || readOnly || typeof memory !== "string" || !memory.trim() || !line || typeof line !== "object") return false;
+    try {
+      const response = await fetch(`${apiBase}/api/sessions/${session.id}/memory`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
+        body: JSON.stringify({ memory, line: { who: line.who, text: line.text, ...(line.data !== undefined ? { data: line.data } : {}) } }),
+      });
+      if (!response.ok) return false;
+      const data = ((await response.json()) as { data?: { ok?: boolean } }).data;
+      return data?.ok === true;
+    } catch {
+      return false;
+    }
+  },
+
+  cancelAiCall: (cancelId) => { aiCallAborts.get(cancelId)?.abort(); },
+  callAi: async (ai, input, options) => {
     const { session, readOnly } = get();
     if (!session || readOnly || typeof ai !== "string" || !ai.trim()) return null;
     const sessionId = session.id;
+    const cancelId = options?.cancelId;
+    const abort = cancelId ? new AbortController() : null;
+    if (cancelId && abort) aiCallAborts.set(cancelId, abort);
+    const tracker = trackWritesSinceLastSave(sessionId);
     try {
       const response = await fetch(`${apiBase}/api/sessions/${sessionId}/ai-call`, {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
         body: JSON.stringify({ ai, ...(input !== undefined ? { input } : {}), ...(get().liveScene ? { scene: get().liveScene } : {}) }),
+        ...(abort ? { signal: abort.signal } : {}),
       });
       if (!response.ok) return null;
       const data = ((await response.json()) as { data?: Record<string, unknown> }).data;
+      // Cancelled while the answer was on its way back: it is applied nowhere.
+      if (abort?.signal.aborted) return null;
       // The player has not allowed this card's AIs to spend mushies: ask now,
       // while they are waiting for the answer (the call did not run).
       if (data?.ok === false && data.reason === "consent") { askBackgroundConsent([data.consent]); return null; }
+      // An AI the creator keeps for their club's members, from a rank this player is below: an answer the card can
+      // read (api.callAi's clubOnly), not a failure.
+      if (data?.ok === false && data.reason === "club_only") return { text: "", fields: {}, fallback: true, clubOnly: true, rankName: typeof data.rankName === "string" ? data.rankName : null };
       if (!data || data.ok !== true || get().session?.id !== sessionId) return null;
-      const answer = data.answer as { text: string; fields: Record<string, unknown>; fallback: boolean };
+      const answer = data.answer as { text: string; fields: Record<string, unknown>; fallback: boolean; timedOut?: boolean };
       const message = data.message as { id: string; role: "assistant"; content: string; createdAt: string } | null;
       if (message && !get().messages.some((m) => m.id === message.id)) get().addMessage({ ...message, sessionId, status: "complete" } as Message);
-      get().applyRuntimeResult(sessionId, { ...data, stateChanges: data.changes }, "quiet");
+      applyAiResult(tracker, data);
       // Words for an interface channel reach the card's listeners
       // (api.onAiOutput), the way story events do.
       const say = String(data.say ?? "story");
@@ -2973,6 +3217,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return answer;
     } catch {
       return null;
+    } finally {
+      sessionConfirmationWrites.delete(tracker);
+      if (cancelId) aiCallAborts.delete(cancelId);
     }
   },
 
@@ -3095,6 +3342,91 @@ export const useChatStore = create<ChatState>((set, get) => ({
 /** Later optimistic writes survive authoritative opening/action snapshots. */
 const sessionConfirmationWrites = new Set<{ sessionId: string; writes: Map<string, unknown> }>();
 
+/** The card's writes the server has not confirmed yet, for the session on screen. */
+let unsavedWrites: { sessionId: string; writes: Map<string, unknown> } | null = null;
+
+function noteUnsavedWrite(sessionId: string, id: string, value: unknown): void {
+  if (unsavedWrites?.sessionId !== sessionId) unsavedWrites = { sessionId, writes: new Map() };
+  unsavedWrites.writes.set(id, value);
+}
+
+/** Saved: forget the writes that have not changed since. */
+function forgetSavedWrites(sessionId: string, sent: Record<string, unknown>): void {
+  if (unsavedWrites?.sessionId !== sessionId) return;
+  for (const [id, value] of unsavedWrites.writes) if (Object.is(sent[id], value)) unsavedWrites.writes.delete(id);
+}
+
+/** Collects what the card writes from now on, starting with what is still on its way to the server. */
+function trackWritesSinceLastSave(sessionId: string): { sessionId: string; writes: Map<string, unknown> } {
+  const tracker = { sessionId, writes: new Map(unsavedWrites?.sessionId === sessionId ? unsavedWrites.writes : []) };
+  sessionConfirmationWrites.add(tracker);
+  return tracker;
+}
+
+/**
+ * Show what an AI's answer changed. The answer carries the server's whole
+ * state, which may be older than the screen: the AI ran while a save was still
+ * on its way. Taking it whole undid the player's moves, and the card's next
+ * save then made that permanent (2026-12-19: a save held up for a minute, and
+ * a stone already paid for went back on the stall). So a variable the card
+ * wrote meanwhile stays as it is on screen, unless this AI itself changed it.
+ */
+function applyAiResult(tracker: { sessionId: string; writes: Map<string, unknown> }, data: Record<string, unknown>): void {
+  const store = useChatStore.getState();
+  const changed = new Set((Array.isArray(data.changes) ? data.changes as Array<{ variableId?: unknown }> : []).map((change) => change?.variableId));
+  const kept = new Map([...tracker.writes.keys()].filter((id) => !changed.has(id)).map((id) => [id, store.gameState[id]] as const));
+  store.applyRuntimeResult(tracker.sessionId, { ...data, stateChanges: data.changes }, "quiet");
+  restoreOptimisticWrites({ sessionId: tracker.sessionId, writes: kept });
+}
+
+/** The variables a save sends: the whole set, or for a friend in a story room only what they changed. */
+function variablesToSave(state: ChatState): Record<string, unknown> {
+  // Variables ONLY. Echoing the whole cached `session.state` also sent
+  // back the turnCount this tab loaded with, which rewound the turn
+  // counter on every custom-UI write — reactions with `cooldownTurns`
+  // then fired once and stayed locked out for the rest of the session.
+  return state.session?.roomMember === true ? Object.fromEntries(memberWrites) : state.gameState;
+}
+
+/** Saved: forget the friend's writes that have not changed since. */
+function forgetSentMemberWrites(sent: Record<string, unknown>): void {
+  for (const [key, v] of Object.entries(sent)) if (memberWrites.get(key) === v) memberWrites.delete(key);
+}
+
+/** Queue a PATCH /state of the variables as they stand when it goes out. */
+function saveVariablesSoon(): void {
+  if (!useChatStore.getState().session?.id) return;
+  const readPatch = () => {
+    const current = useChatStore.getState().session;
+    if (!current?.id) return null;
+    return { sessionId: current.id, state: { variables: variablesToSave(useChatStore.getState()) } };
+  };
+  // 409 session_busy: the row is held by an in-flight turn (the server
+  // already retried for ~6s without pinning a connection). Re-queue; the
+  // patch body is re-read at flush time so it always carries the latest
+  // variables. Bounded so a wedged session can't loop forever.
+  let busyRetries = 0;
+  const send = (patch: { sessionId: string; state: unknown }): Promise<unknown> =>
+    fetch(`${apiBase}/api/sessions/${patch.sessionId}/state`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ state: patch.state }),
+    }).then((res) => {
+      if (res.status === 409 && busyRetries < 5) {
+        busyRetries += 1;
+        setTimeout(() => queueSessionStatePatch(readPatch, send), 1500);
+      }
+      if (res.ok) {
+        const sent = (patch.state as { variables?: Record<string, unknown> }).variables ?? {};
+        forgetSentMemberWrites(sent);
+        forgetSavedWrites(patch.sessionId, sent);
+      }
+      return res;
+    });
+  queueSessionStatePatch(readPatch, send);
+}
+
 function restoreOptimisticWrites(tracker: { sessionId: string; writes: Map<string, unknown> }): void {
   if (!tracker.writes.size) return;
   useChatStore.setState((s) => {
@@ -3102,6 +3434,66 @@ function restoreOptimisticWrites(tracker: { sessionId: string; writes: Map<strin
     const variables = { ...s.gameState, ...Object.fromEntries(tracker.writes) } as ChatState["gameState"];
     return { gameState: variables, session: { ...s.session, state: { ...(s.session.state ?? {}), variables } } };
   });
+}
+
+/** When a turn's background AIs are read again, in ms after the reply. */
+const BACKGROUND_READS_MS = [4_000, 9_000, 16_000, 28_000, 45_000, 70_000];
+
+/**
+ * A turn woke background AIs that write values (the `done` event's
+ * `backgroundAis`). They run after the reply is saved, so their values used to
+ * reach the screen only with the next turn. Read the values a few times while
+ * they work and show what they changed; anything else on screen is left as
+ * it is. The first read also brings up the charge question if one of them is
+ * waiting for the player's answer. Stops when another turn starts.
+ */
+function followBackgroundAis(sessionId: string, messageId: string, baseline: Record<string, unknown>): void {
+  let seen = baseline;
+  const still = () => {
+    const s = useChatStore.getState();
+    return s.session?.id === sessionId && !s.isStreaming && s.messages[s.messages.length - 1]?.id === messageId;
+  };
+  const settle = () => useChatStore.setState((s) => {
+    const status = s.runtimeRecords.find((r) => r.messageId === messageId)?.background?.status;
+    return status === "running" ? { runtimeRecords: withBackgroundResult(s.runtimeRecords, messageId, { status: "done" }) } : {};
+  });
+  const read = async (i: number) => {
+    if (!still()) { settle(); return; }
+    const res = await fetch(`${apiBase}/api/sessions/${encodeURIComponent(sessionId)}/values`, { credentials: "include", cache: "no-store" }).catch(() => null);
+    const body = res?.ok ? await res.json().catch(() => null) as { data?: { variables?: Record<string, unknown> } } | null : null;
+    const now = body?.data?.variables;
+    let movedAny = false;
+    if (now && typeof now === "object" && still()) {
+      const moved = Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(seen[k]));
+      if (moved.length > 0) {
+        movedAny = true;
+        const changes = moved.map((k) => ({ variableId: k, oldValue: seen[k], newValue: now[k] }));
+        useChatStore.setState((s) => {
+          if (s.session?.id !== sessionId) return {};
+          const variables = { ...s.gameState, ...Object.fromEntries(moved.map((k) => [k, now[k]])) } as ChatState["gameState"];
+          return {
+            gameState: variables,
+            session: { ...s.session, state: { ...(s.session.state ?? {}), variables } },
+            // One AI that wrote is done; with several, more may still come.
+            runtimeRecords: withBackgroundResult(s.runtimeRecords, messageId, { changes, ...(s.runtimeRecords.find((r) => r.messageId === messageId)?.background?.ais.length === 1 ? { status: "done" as const } : {}) }),
+          };
+        });
+      }
+      seen = now;
+    }
+    // The first read also asks the charge question a background AI left; an
+    // AI waiting for it did not run this turn, and the turn column says so.
+    if (i === 0) {
+      const waiting = await checkPendingBackgroundConsent().catch(() => [] as string[]);
+      if (waiting.includes("cardAi") && !movedAny) {
+        useChatStore.setState((s) => ({ runtimeRecords: withBackgroundResult(s.runtimeRecords, messageId, { status: "waiting" }) }));
+      }
+    }
+    const next = BACKGROUND_READS_MS[i + 1];
+    if (next !== undefined) setTimeout(() => void read(i + 1), next - BACKGROUND_READS_MS[i]!);
+    else settle();
+  };
+  setTimeout(() => void read(0), BACKGROUND_READS_MS[0]);
 }
 
 /** A turn's `sceneImages` (ids the reply revealed) into the session's gallery set. */

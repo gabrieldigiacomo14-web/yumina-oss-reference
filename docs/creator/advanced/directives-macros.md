@@ -240,7 +240,7 @@ Players create personas from the **Profile page → persona carousel**: named id
 
 **Tip**: drop `{{persona}}` into a **Character and world** entry called "About the Player" and the AI will always know who the player is roleplaying as. When they switch personas, the AI catches up automatically.
 
-`{{user}}` uses the active persona's name, or the player's username when no persona is active. If neither is known, it falls back to the card's default player name, then to "Player".
+`{{user}}` uses the active persona's name, or the player's nickname when no persona is active (their username if the nickname is empty, a placeholder like "User", or an email address). If neither is known, it falls back to the card's default player name, then to "Player".
 
 ### Utility macros
 

@@ -21,7 +21,7 @@ import { optionalAccountBinding } from "../middleware/account-binding.js";
 import { invalidateSessionUser } from "../lib/session-user-cache.js";
 import { rateLimitMiddleware } from "../middleware/rate-limit.js";
 import { isReservedUsername } from "@yumina/shared";
-import { updateProfileSchema, getAgeFromBirthYear, aiConfigSchema, MAX_PROFILE_POST_LENGTH, PROFILE_POSTS_PAGE_SIZE, normalizeProfileWorldSort, normalizeProfileWorldOrder, sanitizeTtsVoicePool, sanitizeTtsCustomVoices, BACKGROUND_CHARGES_PREF_KEY, BACKGROUND_CHARGE_PENDING_PREF_KEY, readBackgroundChargePrefs } from "@yumina/shared";
+import { updateProfileSchema, getAgeFromBirthYear, aiConfigSchema, MAX_PROFILE_POST_LENGTH, PROFILE_POSTS_PAGE_SIZE, normalizeProfileWorldSort, normalizeProfileWorldOrder, PERSONA_CHAT_FACE_PREF_KEY, normalizePersonaChatFace, sanitizeTtsVoicePool, sanitizeTtsCustomVoices, BACKGROUND_CHARGES_PREF_KEY, BACKGROUND_CHARGE_PENDING_PREF_KEY, readBackgroundChargePrefs } from "@yumina/shared";
 import { resolveImageCdn } from "../lib/cdn-url.js";
 import { sanitizeDisplayName } from "../lib/sanitize.js";
 import { aggregatedCounters, displayDownloadColumn } from "../lib/world-aggregates.js";
@@ -36,6 +36,7 @@ import { resolveProfileContentLevel } from "../lib/profile-content-level.js";
 import { listDescription } from "../lib/list-description.js";
 import { perTurnImagesEnabled } from "../lib/per-turn-image/availability.js";
 import { blocksLimitlessPreference } from "../lib/invite-content-access.js";
+import { readerLang, translationsOnRead } from "../lib/translate-on-read.js";
 
 async function readProfileContentLevel(viewerId: string | undefined, requestedLevel: string | undefined) {
   if (!viewerId) return "safe";
@@ -552,6 +553,11 @@ users.get("/:id", optionalAuthMiddleware, async (c) => {
 
   // Strip preferences from the response body — caller only needs the derived flags.
   const { preferences: _prefs, ...publicProfile } = profile;
+  // The bio in the reader's language, on the read (lib/translate-on-read.ts): a bio is read on its own page by few
+  // people, so it is translated only once someone reading another language opens it.
+  const bioTx = publicProfile.bio
+    ? (await translationsOnRead("bio", [{ id: profile.id, content: publicProfile.bio, authorId: profile.id }], readerLang(c.req.query("ui")), rd)).get(profile.id)
+    : undefined;
 
   return c.json({
     data: {
@@ -560,6 +566,7 @@ users.get("/:id", optionalAuthMiddleware, async (c) => {
       profileWorldSort,
       showcasedAchievement,
       bio: publicProfile.bio,
+      ...(bioTx ? { bioLang: bioTx.lang, bioTranslated: bioTx.content } : {}),
       location: publicProfile.location,
       website: publicProfile.website,
       followersCount: followersResult[0]?.count ?? 0,
@@ -793,8 +800,14 @@ users.get("/:id/wall", optionalAuthMiddleware, async (c) => {
     .select({ count: sql<number>`count(*)::int` })
     .from(profilePosts)
     .where(eq(profilePosts.userId, userId));
+  // Translated on the read like the bio: these are read on the profile only, by its visitors.
+  const words = await translationsOnRead("profile_post", rows.map((row) => ({ id: row.id, content: row.content, authorId: row.userId })), readerLang(c.req.query("ui")), rd);
+  const data = rows.map((row) => {
+    const tx = words.get(row.id);
+    return tx ? { ...row, lang: tx.lang, translated: tx.content } : row;
+  });
 
-  return c.json({ data: rows, total: totalRow?.count ?? 0, limit, offset });
+  return c.json({ data, total: totalRow?.count ?? 0, limit, offset });
 });
 
 // POST /api/users/me/wall (auth — create a post on your own wall)
@@ -894,7 +907,8 @@ users.on(["POST", "PATCH"], "/me", authMiddleware, rateLimitMiddleware("profile-
     if (blocksLimitlessPreference(currentUser.limitedContentOnly, parsed.data.preferences)) {
       return c.json({ error: "Limitless content is not available for this account", code: "LIMITED_CONTENT_ONLY" }, 403);
     }
-    const { discoveryStarter: _ownedStarter, [BACKGROUND_CHARGE_PENDING_PREF_KEY]: _ownedPending, ...clientPreferences } = parsed.data.preferences;
+    // A stale settings snapshot must never undo an email unsubscribe.
+    const { emailDigest: _ownedDigest, discoveryStarter: _ownedStarter, [BACKGROUND_CHARGE_PENDING_PREF_KEY]: _ownedPending, ...clientPreferences } = parsed.data.preferences;
     // The player's answers about background charges: store only known AIs and
     // choices. Answering clears the server's waiting notes; an AI still
     // unanswered leaves a new one the next time it wants to run.
@@ -918,6 +932,10 @@ users.on(["POST", "PATCH"], "/me", authMiddleware, rateLimitMiddleware("profile-
         sanitizePersonaLoras((had?.preferences as Record<string, unknown> | null)?.personaImageLoras), currentUser.id);
       await snapshotForeignTriggers(Object.values(personaLoras).map((binding) => ({ binding })), currentUser.id);
       clientPreferences.personaImageLoras = personaLoras;
+    }
+    // Personas whose picture shows beside the player's own lines: a bounded list of ids.
+    if (PERSONA_CHAT_FACE_PREF_KEY in clientPreferences) {
+      clientPreferences[PERSONA_CHAT_FACE_PREF_KEY] = normalizePersonaChatFace(clientPreferences[PERSONA_CHAT_FACE_PREF_KEY]);
     }
     if ("profileWorldOrder" in clientPreferences) {
       clientPreferences.profileWorldOrder = normalizeProfileWorldOrder(clientPreferences.profileWorldOrder);

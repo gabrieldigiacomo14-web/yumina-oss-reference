@@ -240,6 +240,9 @@ export const auth = betterAuth({
         "https://yumina.io",
         "https://www.yumina.io",
         "https://creator.yumina.io",
+        // The direct-origin host serves the same app; without it, sign-in and
+        // sign-out from a page opened there are refused with "Invalid origin".
+        "https://stream.yumina.io",
       ].filter(Boolean),
   // Cookie domain + prefix logic:
   //

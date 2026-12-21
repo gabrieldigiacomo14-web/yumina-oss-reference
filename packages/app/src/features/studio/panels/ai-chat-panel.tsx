@@ -33,10 +33,11 @@ import { CONCEPT_FOCUS_EVENT, STUDIO_ASK_EVENT, STUDIO_PICTURE_EVENT, type Conce
 import { resolveImageUrl, thumbnailImageUrl } from "@/lib/asset-url";
 import { wholeCardRequest } from "../lib/whole-card-request";
 import { useEditorStore } from "@/stores/editor";
+import { touchNewCard } from "../lib/untouched-card";
 import { useCreditStore } from "@/edition/slots.state";
 import { useFeature } from "@/edition/edition";
 import { getPlansHref } from "@/edition/routes";
-import { IMAGE_MODEL_CAPABILITIES, STUDIO_MODELS, STUDIO_RECOMMENDED_MODEL, studioDefaultModel } from "@yumina/shared";
+import { IMAGE_MODEL_CAPABILITIES, STUDIO_MODELS, STUDIO_RECOMMENDED_MODEL, applyModelRedirect, studioDefaultModel } from "@yumina/shared";
 import { useUserProfileStore } from "@/stores/user-profile";
 import { ModelBrowser } from "@/features/chat/model-browser";
 import { formatModelId } from "@yumina/shared";
@@ -51,6 +52,7 @@ import { mediaCardOf } from "@/stores/studio-media-card";
 import { ImageBatchProposalCard } from "../components/image-batch-proposal-card";
 import { DigestProgress, JobAsk, RigProgress } from "../components/agent-job-chat";
 import { RecoveryNotice } from "../components/recovery-notice";
+import { localizeStopNotices } from "../lib/stop-notices";
 import { AgentPlan } from "../components/agent-plan";
 import { BuildHandoff } from "../components/build-handoff";
 import { conversationMode, latestBuildProposal } from "../lib/build-handoff";
@@ -254,7 +256,8 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   const { t } = useTranslation(["editor", "common"]);
   const collaborator = useEditorStore((s) => s.access?.role === "editor");
   const STUDIO_STORAGE_KEY = "yumina-studio-model";
-  const [input, setInput] = useState("");
+  /** Whether the box holds anything but spaces: all the panel re-renders for while typing. */
+  const [hasInput, setHasInput] = useState(false);
   /** A block of the card's frontend the creator pointed at in the inspector. */
   const [attachedBlock, setAttachedBlock] = useState<AttachedBlock | null>(null);
   /** A picture from the canvas the next message is about (「照这张再画」). */
@@ -262,7 +265,8 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   // The creator's own pick wins; until they make one, the default follows the
   // plan (free plans start on a model the sign-up credits can actually carry).
   const [pickedModel, setPickedModel] = useState<string | null>(() => {
-    try { return localStorage.getItem(STUDIO_STORAGE_KEY); } catch { return null; }
+    // A saved pick that has since been retired moves to its successor, as it does in chat.
+    try { const saved = localStorage.getItem(STUDIO_STORAGE_KEY); return saved ? applyModelRedirect(saved) : null; } catch { return null; }
   });
   const creditPlan = useCreditStore(s => s.plan);
   const billingEnabled = useFeature("billing");
@@ -298,6 +302,18 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // What is typed lives in the box itself, not in state: this panel draws the whole conversation, and
+  // drawing it again on every key backed typing up on phones (a long chat showed text a minute late).
+  const inputValueRef = useRef("");
+  const fitInputRef = useRef<() => void>(() => {});
+  const setInput = useCallback((next: string | ((current: string) => string)) => {
+    const value = typeof next === "function" ? next(inputValueRef.current) : next;
+    inputValueRef.current = value;
+    const node = inputRef.current;
+    if (node && node.value !== value) node.value = value;
+    setHasInput(value.trim().length > 0);
+    fitInputRef.current();
+  }, []);
   const lastAskIdRef = useRef<string | undefined>(undefined);
 
   // A block's "write this one for me" lands here as a filled composer, not as
@@ -846,6 +862,7 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
     const freshWorld = !serverWorldId;
     const requestedWorldId = serverWorldId ?? await ensureServerWorld();
     if (!requestedWorldId) return false;
+    touchNewCard(requestedWorldId);
     // Another submit may have started while the card was being saved.
     if (!canSend()) return false;
     const sendId = ++conversationLoadRef.current;
@@ -913,7 +930,7 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   const retryMedia = useCallback(() => { void sendText(t("studio.aiChat.mediaRetry")); }, [sendText, t]);
 
   const handleSend = useCallback(async () => {
-    const trimmed = input.trim();
+    const trimmed = inputValueRef.current.trim();
     if (!trimmed) return;
     // A block pinned from the frontend inspector rides in front of whatever the
     // creator typed, so "把这里改成蓝色" carries the address of "这里". It stays
@@ -948,7 +965,7 @@ ${withBlock}` : withBlock;
     const wholeCard = wholeCardRequest(trimmed, String(t("studio.aiChat.suggestLoreFill")));
     // Not sent (the card could not be saved): the text goes back in the box.
     if (!await sendText(text, wholeCard ? { jobApproved: true } : undefined)) setInput((current) => current.trim() ? current : trimmed);
-  }, [input, canSend, sendText, attachedBlock, attachedPicture, isAgentWorking, otherWorldTask, hasPendingApproval, steerAgent, t]);
+  }, [setInput, canSend, sendText, attachedBlock, attachedPicture, isAgentWorking, otherWorldTask, hasPendingApproval, steerAgent, t]);
 
   // The run ended before reading what the creator added (the store kept the
   // text for its conversation): it goes back in the box, ready to send as the
@@ -1026,6 +1043,7 @@ ${withBlock}` : withBlock;
 
   // Two native rows include the active font and padding. Refit when docking
   // changes the wrap width, even if the empty input's value hasn't changed.
+  // Typing refits through fitInputRef, without a render.
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el || inputHeight !== undefined) return;
@@ -1034,9 +1052,10 @@ ${withBlock}` : withBlock;
       const limit = window.matchMedia("(max-width: 767px)").matches ? PHONE_INPUT_GROW_MAX : MAX_INPUT_HEIGHT;
       el.style.height = `${Math.min(limit, el.scrollHeight)}px`;
     };
+    fitInputRef.current = fit;
     fit();
     const parent = el.parentElement;
-    if (!parent || typeof ResizeObserver === "undefined") return;
+    if (!parent || typeof ResizeObserver === "undefined") return () => { fitInputRef.current = () => {}; };
     let width = parent.clientWidth;
     const observer = new ResizeObserver(() => {
       if (parent.clientWidth === width) return;
@@ -1044,8 +1063,8 @@ ${withBlock}` : withBlock;
       fit();
     });
     observer.observe(parent);
-    return () => observer.disconnect();
-  }, [input, placeholder, inputHeight]);
+    return () => { observer.disconnect(); fitInputRef.current = () => {}; };
+  }, [placeholder, inputHeight]);
 
   const handleInputResizeMove = useCallback((event: PointerEvent) => {
     const session = inputResizeRef.current;
@@ -1298,7 +1317,7 @@ ${withBlock}` : withBlock;
                       notice with the settings page a click away. */}
                   {msg.content && (isNoApiKeyError(msg.content) && /^\s*(Error:\s*)?No API key configured/i.test(msg.content)
                     ? <NoApiKeyNotice compact />
-                    : <MessageContent content={msg.content} />)}
+                    : <MessageContent content={localizeStopNotices(msg.content, (key, options) => String((t as (k: string, o?: object) => unknown)(key, options)))} />)}
 
                   {/* Concept boards drawn in the 构思区: a chip each, which brings it into view. */}
                   {(() => {
@@ -1695,8 +1714,12 @@ ${withBlock}` : withBlock;
             <textarea
               data-ai-composer
               ref={inputRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
+              defaultValue={inputValueRef.current}
+              onChange={(e) => {
+                inputValueRef.current = e.target.value;
+                setHasInput(e.target.value.trim().length > 0);
+                fitInputRef.current();
+              }}
               onKeyDown={composer.onKeyDown}
               onCompositionStart={composer.onCompositionStart}
               onCompositionEnd={composer.onCompositionEnd}
@@ -1741,7 +1764,7 @@ ${withBlock}` : withBlock;
             <span className="min-w-0 truncate">{formatModelId(model)}</span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
           </button>
-          {isAgentWorking && !hasPendingApproval && input.trim() && !otherWorldTask && (
+          {isAgentWorking && !hasPendingApproval && hasInput && !otherWorldTask && (
             <button
               onClick={handleSend}
               className="sa-send mr-1"
@@ -1765,7 +1788,7 @@ ${withBlock}` : withBlock;
             <button
               onClick={handleSend}
               // A message needs words: attachments ride along with one.
-              disabled={!input.trim() || isChatStreaming || isConversationLoading}
+              disabled={!hasInput || isChatStreaming || isConversationLoading}
               className="sa-send"
               aria-label={t("studio.aiChat.send")}
               title={t("studio.aiChat.send")}

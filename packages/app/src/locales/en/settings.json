@@ -111,6 +111,9 @@
       "errors": {
         "confirmationMismatch": "The confirmation text does not match your account.",
         "pendingEarnings": "Creator earnings are still awaiting settlement. Contact support before deleting your account.",
+        "clubOpen": "Your club is still open. Close it first; once your members' paid time has run out, you can delete your account.",
+        "clubPaidUntil": "Your club is closing. Your last member's paid time runs out on {{time}}; after that you can delete your account.",
+        "clubPaid": "Your club is closing. Once your last member's paid time runs out, you can delete your account.",
         "billing": "The payment service could not cancel a subscription, so deletion has stopped. Retry later; if this continues, contact support to check the subscription.",
         "creatorAccount": "Your creator payout account could not be closed. Contact support before deleting your account.",
         "notReady": "Account deletion is being prepared. Try again in a few minutes.",
@@ -131,13 +134,13 @@
         "request": "The confirmation request is invalid. Refresh the page and retry."
       },
       "preflight": {
+        "rewardYumeLost": "You have {{count}} Yume from event rewards. They will be gone with your account.",
         "title": "Issues to resolve before deleting your account",
         "loading": "Checking deletion requirements…",
         "failed": "Could not check deletion requirements. Retry before continuing.",
         "retry": "Check again",
+        "closeClub": "Close the club",
         "emailAllowed": "These issues block final deletion, but you can still receive the confirmation email. Sending it does not delete your account or cancel subscriptions.",
-        "emailBlocked": "Resolve the issues above before requesting the confirmation email. Your account remains available.",
-        "scope": "These are the issues detected so far. Final confirmation checks again, including subscriptions and payments with the payment service.",
         "records": "Linked records found: {{records}}. Records alone do not mean an active subscription or completed payout setup.",
         "recordKinds": {
           "customer": "payment customer",
@@ -320,7 +323,8 @@
       "title": "Play appearance",
       "description": "Choose dark or light for the default play interface. Saved in this browser.",
       "dark": "Dark",
-      "light": "Light"
+      "light": "Light",
+      "showClock": "Show the time"
     },
     "turnImages": {
       "title": "Story illustrations",
@@ -448,6 +452,10 @@
     "halloween": {
       "title": "Holiday decorations",
       "description": "During Halloween the mushie and the logo dress up, and a little bat flies by now and then. Worlds' own screens are never changed."
+    },
+    "christmas": {
+      "title": "Christmas decorations",
+      "description": "During Christmas week, Santa flies across the screen when you open the site, snow falls slowly, and lights and ornaments hang from the top. Cards' own screens are never changed."
     },
     "thanksgiving": {
       "title": "Holiday decorations",

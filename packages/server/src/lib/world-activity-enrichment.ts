@@ -1,5 +1,6 @@
-export type ActivityTotal = { id: string; seconds: number; interactions?: number };
-type World = { id: string; gamePath?: string | null };
+/** carriedInteractions: play recorded outside Yumina, added to a chat world's own count. */
+export type ActivityTotal = { id: string; seconds: number; interactions?: number; carriedInteractions?: number };
+type World = { id: string; gamePath?: string | null; messageCount?: number | null; carriedInteractions?: number };
 /** Bounded cache shared by feed/hero/detail requests. Separate sources keep an
  * unavailable native ledger from hiding otherwise valid narrative totals. */
 export function createWorldActivityEnricher(
@@ -35,8 +36,14 @@ export function createWorldActivityEnricher(
     await Promise.all([...new Set(rows.map(row => pending.get(key(row))).filter(Boolean))]);
     return rows.map(row => {
       const total = cache.get(key(row))?.total;
-      return { ...row,
-        ...(row.gamePath && total?.interactions !== undefined ? { messageCount: total.interactions } : {}),
+      // Rows can pass through twice (a cached feed is enriched again on read), so what
+      // was carried last time is taken off before it is added.
+      const carried = total?.carriedInteractions ?? 0;
+      const measured = typeof row.messageCount === 'number' ? row.messageCount - (row.carriedInteractions ?? 0) : null;
+      const counts: { messageCount?: number; carriedInteractions?: number } =
+        row.gamePath && total?.interactions !== undefined ? { messageCount: total.interactions }
+          : measured !== null && (carried > 0 || row.carriedInteractions) ? { messageCount: measured + carried, carriedInteractions: carried } : {};
+      return { ...row, ...counts,
         totalPlaytimeSeconds: total?.seconds ?? null,
       };
     });

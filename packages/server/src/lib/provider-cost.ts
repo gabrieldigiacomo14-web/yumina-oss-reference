@@ -30,7 +30,9 @@ export function openRouterUsageCostUsd(usage: unknown): number | undefined {
   return (cost ?? 0) + upstream;
 }
 
-/** $1 of provider cost equals 1,000 Yumina credits, rounded up to 0.1 credit. */
+/** $1 of provider cost equals 1,000 Yumina credits, rounded up to 0.1 credit. The 1e-7 takes off binary rounding
+ *  dust first, so an exact 18.0 (computed as 18.000000000000004) is not charged as 18.1; shared studioLineMushies
+ *  uses the same expression, so what the voice studio shows is what is charged. */
 export function providerCostUsdToCredits(costUsd: number, multiplier = 1): number {
-  return Math.ceil(costUsd * multiplier * 1000 * 10) / 10;
+  return Math.ceil(costUsd * multiplier * 1000 * 10 - 1e-7) / 10 || 0;
 }

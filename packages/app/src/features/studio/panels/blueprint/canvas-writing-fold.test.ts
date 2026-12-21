@@ -1,7 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { WorldEntry } from "@yumina/engine";
-import { CANVAS_WRITING_MORE_HEIGHT, GROUP_LIMIT, GROUP_ROW_LIMIT, OPEN_ALL_GROUPS, OPEN_PLAIN_ROWS, PLAIN_ROW_LIMIT, canvasWritingNodeHeight, writingSections } from "./canvas-writing-node";
+// The store graph reads Vite's import.meta.env while it loads; this stands in for it under Node, so what
+// depends on it is imported after it (the same helper stores/library-refresh.test.ts and stores/models.test.ts use).
+import "@/lib/vite-env.test-helpers";
+const { CANVAS_WRITING_MORE_HEIGHT, GROUP_LIMIT, GROUP_ROW_LIMIT, OPEN_ALL_GROUPS, OPEN_PLAIN_ROWS, PLAIN_ROW_LIMIT, canvasWritingNodeHeight, writingSections } = await import("./canvas-writing-node");
 
 const entry = (id: string, folderId: string): WorldEntry => ({ id, name: id, role: "lore", content: `Story ${id}`, position: 0, enabled: true, folderId } as WorldEntry);
 const gateBar = { label: "卷", value: "1", index: 0, size: 21, active: false, answer: "", onChange: () => {}, onClear: () => {} };

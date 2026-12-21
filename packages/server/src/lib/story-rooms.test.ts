@@ -276,7 +276,7 @@ test("the tee mirrors stream events in order, keeps the host's receipts, and end
   tee.forward({ event: "text", data: JSON.stringify({ content: "Hel" }) });
   tee.forward({ event: "ping", data: "{}" });
   tee.forward({ event: "text", data: JSON.stringify({ content: "lo" }) });
-  tee.forward({ event: "done", data: JSON.stringify({ messageId: "m2", userMessageId: "m1", content: "Hello", promptTrace: { secret: 1 }, credits: { balance: 5 }, consentNeeded: [] }) });
+  tee.forward({ event: "done", data: JSON.stringify({ messageId: "m2", userMessageId: "m1", content: "Hello", promptTrace: { secret: 1 }, credits: { balance: 5 }, consentNeeded: [], playerNote: { messageId: "m1", note: "make it darker" } }) });
   await tee.finish();
   tee.forward({ event: "text", data: "{}" });
   await tee.finish();
@@ -286,6 +286,14 @@ test("the tee mirrors stream events in order, keeps the host's receipts, and end
   assert.deepEqual(published[0]!.payload, { event: "text", data: { content: "Hel" } });
   assert.deepEqual(published[2]!.payload, { event: "done", data: { messageId: "m2", userMessageId: "m1", content: "Hello" } });
   assert.deepEqual(published[3]!.payload, { messageId: "m2", userMessageId: "m1", turnId: "turn1" });
+});
+
+test("the tee keeps the host's balance out of the error it mirrors", async () => {
+  const streamed: Array<Record<string, unknown>> = [];
+  const tee = new StoryRoomTee("r", "t", async (_k, event, payload) => { if (event === "stream") streamed.push(payload); });
+  tee.forward({ event: "error", data: JSON.stringify({ error: "Not enough mushies", code: "NO_CREDITS", balance: 12.5, userMessageId: "m1" }) });
+  await tee.finish();
+  assert.deepEqual(streamed, [{ event: "error", data: { error: "Not enough mushies", code: "NO_CREDITS", userMessageId: "m1" } }]);
 });
 
 test("the tee flags an errored or unfinished turn", async () => {

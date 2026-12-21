@@ -64,9 +64,10 @@ import { useTransientFlag } from "@/hooks/use-transient-flag";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { signOut, useSession, authClient, clearSessionCache } from "@/lib/auth-client";
 import { useUserProfileStore } from "@/stores/user-profile";
-import { DefaultStyleSetting, HiddenPumpkin, ThanksgivingExtra, useStartDm } from "@/edition/slots";
+import { DefaultStyleSetting, EmailDigestSettings, HiddenPumpkin, ThanksgivingExtra, useStartDm } from "@/edition/slots";
 import { useHalloweenDecorStore, useHalloweenSeason } from "@/lib/halloween-decor";
 import { useThanksgivingDecorStore, useThanksgivingSeason } from "@/lib/thanksgiving-decor";
+import { useChristmasDecorStore, useChristmasSeason } from "@/lib/christmas-decor";
 import { invalidateHubWorlds } from "@/edition/slots.state";
 import { useEdition } from "@/edition/edition";
 import { setCommunityTheme, useCommunityTheme, type CommunityTheme } from "@/lib/community-theme";
@@ -549,6 +550,7 @@ function createSettingsSearchItems(
 
     { id: "display", sectionId: "display", targetId: "settings-target-display", title: category.display, category: category.display },
     { id: "reading-appearance", sectionId: "display", targetId: "settings-target-reading-appearance", title: t("display.readingAppearance.title"), description: t("display.readingAppearance.description"), category: category.display },
+    { id: "show-clock", sectionId: "display", targetId: "settings-target-reading-appearance", title: t("display.readingAppearance.showClock"), category: category.display },
     { id: "font-size", sectionId: "display", targetId: "settings-target-font-size", title: t("display.fontSize.title"), description: t("display.fontSize.hint"), category: category.display },
     { id: "send-key", sectionId: "display", targetId: "settings-target-send-key", title: t("display.sendKey.title"), description: t("display.sendKey.description"), category: category.display },
     { id: "auto-fullscreen", sectionId: "display", targetId: "settings-target-auto-fullscreen", title: t("display.autoFullscreenOnPlay.title"), description: t("display.autoFullscreenOnPlay.description"), category: category.display },
@@ -2743,6 +2745,8 @@ function NotificationsSection({
           ))}
         </div>
       </Card>
+
+      <EmailDigestSettings ui={{ Card, CardIcon, ToggleSwitch }} />
     </div>
   );
 }
@@ -2769,6 +2773,8 @@ function DisplaySection({
   const setFontSize = useUiStore((s) => s.setFontSize);
   const composerSendKey = useUiStore((s) => s.composerSendKey ?? "enter");
   const setComposerSendKey = useUiStore((s) => s.setComposerSendKey);
+  const showClock = useUiStore((s) => s.showClock === true);
+  const setShowClock = useUiStore((s) => s.setShowClock);
   const forceFetchProfile = useUserProfileStore((s) => s.forceFetchProfile);
   const turnImagesOffered = useUserProfileStore((s) => s.profile?.turnImagesOffered === true);
   const filmOffered = useUserProfileStore((s) => s.profile?.filmOffered === true);
@@ -2843,6 +2849,10 @@ function DisplaySection({
           <DisplaySubsectionHeader icon={Eye} title={t("display.readingAppearance.title")} />
           <p className="text-sm text-sub">{t("display.readingAppearance.description")}</p>
           <ReadingAppearanceSettings labels={{ title: t("display.readingAppearance.title"), dark: t("display.readingAppearance.dark"), light: t("display.readingAppearance.light") }} />
+          <div className="flex items-center justify-between gap-4 px-1">
+            <div className="text-sm font-medium text-main">{t("display.readingAppearance.showClock")}</div>
+            <ToggleSwitch label={t("display.readingAppearance.showClock")} checked={showClock} onChange={setShowClock} />
+          </div>
         </div>
       </Card>
 
@@ -2923,6 +2933,7 @@ function DisplaySection({
 
       <HalloweenDecorRow />
       <ThanksgivingDecorRow />
+      <ChristmasDecorRow />
     </div>
   );
 }
@@ -2974,6 +2985,24 @@ function ThanksgivingDecorRow() {
       </div>
       <ToggleSwitch checked={!off} onChange={(v) => setOff(!v)} label={t("display.thanksgiving.title")} />
     </div>
+  );
+}
+
+/** In season only: switch the Christmas intro and snow off. */
+function ChristmasDecorRow() {
+  const { t } = useTranslation("settings");
+  const season = useChristmasSeason();
+  const off = useChristmasDecorStore((s) => s.off);
+  const setOff = useChristmasDecorStore((s) => s.setOff);
+  if (!season) return null;
+  return (
+    <ToggleRow
+      id="settings-target-christmas"
+      title={t("display.christmas.title")}
+      description={t("display.christmas.description")}
+      checked={!off}
+      onChange={(v) => setOff(!v)}
+    />
   );
 }
 

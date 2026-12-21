@@ -239,7 +239,8 @@
     "lastPlayed": "Last Played",
     "lastEdited": "Last Edited",
     "created": "Created",
-    "tokens": "Tokens",
+    "tokens": "Content tokens",
+    "turnTokens": "Tokens per turn",
     "estTime": "Est. Time",
     "share": "Share",
     "inviteTesters": "Invite friends to test",
@@ -286,6 +287,7 @@
     "totalPlaytime": "Total playtime",
     "openGallery": "Open gallery ({{count}} images)",
     "galleryImageAlt": "Gallery image {{index}} of {{total}}",
+    "galleryVideoAlt": "Gallery video {{index}} of {{total}}",
     "updateHistory": "Update history",
     "updateHistorySaveFirst": "Save this world to view its update history.",
     "updateHistoryLoading": "Loading update history...",
@@ -923,7 +925,7 @@
         "gptImage2": "Previous · slow",
         "flux2Pro": "Value",
         "flux2Max": "More detail",
-        "flux3": "Newest · rich scenes",
+        "flux31": "Newest · rich scenes",
         "qwenImage3": "Cheap · slow",
         "qwenImage3Pro": "More detail · slow",
         "grokImagine": "Cheapest · fast",
@@ -1923,7 +1925,12 @@
           "hunyuan": {
             "name": "Hunyuan 3D 3.1 Pro",
             "maker": "Tencent",
-            "facts": "Sharpest up close · about 4 minutes"
+            "facts": "About 4 minutes"
+          },
+          "hunyuan36": {
+            "name": "Hunyuan 3D 3.6",
+            "maker": "Tencent",
+            "facts": "Clearest faces · about 5 minutes"
           },
           "rodin": {
             "name": "Rodin Gen-2.5",
@@ -1941,7 +1948,7 @@
             "facts": "Fastest, about 40 seconds · soft up close, good for a draft"
           },
           "meshy": {
-            "name": "Meshy 7.1",
+            "name": "Meshy 7.5",
             "maker": "Meshy",
             "facts": "About 2 minutes"
           }
@@ -2011,6 +2018,11 @@
           "name": "Sound effect",
           "desc": "A short sound from text.",
           "placeholder": "E.g. a door creaks open"
+        },
+        "scene-audio": {
+          "name": "Audio scene",
+          "desc": "Several voices, background sound and music in one file.",
+          "placeholder": "Who says what, where, background sound and music"
         },
         "voice": {
           "name": "Voice",
@@ -2504,6 +2516,7 @@
         "voice": "Voice",
         "music": "Music",
         "sfx": "Sound effects",
+        "scene": "Audio scene",
         "bgm": "Background music",
         "song": "Song with vocals",
         "mine": "My voices",
@@ -2603,6 +2616,20 @@
       },
       "emptyStudio": "Nothing here yet",
       "moreActions": "More",
+      "own": {
+        "pin": "Pin on profile",
+        "unpin": "Unpin",
+        "hide": "Hide from profile",
+        "show": "Show on profile",
+        "remove": "Remove from the plaza",
+        "pinned": "Pinned",
+        "hidden": "Hidden",
+        "pinnedProfile": "Pinned on profile",
+        "hiddenProfile": "Hidden from profile",
+        "removeTitle": "Remove from the plaza?",
+        "removeBody": "Its likes and comments go with it. The file stays in your asset library.",
+        "removeBodyStory": "Its likes and comments go with it. The picture stays in its chat."
+      },
       "resizeSettings": "Drag to resize the settings",
       "tools": "Tools",
       "copyRef": "Copy reference",
@@ -2834,6 +2861,7 @@
         },
         "engineTag": {
           "lyria": "Pick",
+          "lyria4": "Newest",
           "bgm-mureka": "Full track",
           "song-mureka": "Pick",
           "song": "Exact length",
@@ -2878,7 +2906,8 @@
         "empty": {
           "voice": "No voice lines yet",
           "music": "No music yet",
-          "sfx": "No sound effects yet"
+          "sfx": "No sound effects yet",
+          "scene": "No scenes yet"
         },
         "emptyBody": "Write one line on the left to start",
         "kind": {
@@ -2973,6 +3002,8 @@
         "noSaved": "Nothing saved yet. Have a look at the plaza",
         "morePlaza": "Find more voices on the plaza",
         "dramaHint": "Acts the cues in brackets without reading them",
+        "per100": "{{count}} mushies / 100 characters",
+        "modelTag": { "s3": "Pick", "drama": "More acting" },
         "scenesLead": "Try",
         "scene": {
           "line": {
@@ -3001,6 +3032,8 @@
           }
         },
         "sfxPh": "Say a sound, e.g. an old wooden door slowly creaks open",
+        "scenePh": "Write who says what, where, the background sound and the music. For example:\nA tavern at night, a crackling fire, a soft lute.\nMara (rogue, amused): Sit down before someone stabs you.\nKael (young knight, nervous): You're shorter than the stories.",
+        "sceneRule": "Charged by length; a shorter result refunds the difference.",
         "loopOn": "Loop",
         "loopOff": "No loop",
         "sfxIdea": {
@@ -3249,8 +3282,7 @@
         "textOnly": "Text only",
         "seconds": "Up to {{count}}s",
         "sound": "With sound",
-        "lastFrame": "First and last frame",
-        "wait": "About {{time}}"
+        "lastFrame": "First and last frame"
       },
       "connectAi": "Connect an AI",
       "lora": {
@@ -3459,6 +3491,7 @@
       "assistant": {
         "free": "Free",
         "usedUp": "Used up today",
+        "copyAll": "Copy all",
         "perReply": "~{{low}}–{{high}} / reply",
         "newChat": "New chat",
         "view": "View large",

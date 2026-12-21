@@ -5,6 +5,11 @@ import { useEditorStore } from "@/stores/editor";
 import { cn } from "@/lib/utils";
 import { setPendingCodeJump } from "@/lib/code-jump";
 import { ModuleScenePreview } from "./module/module-scene-preview";
+import { ClubLockMark } from "@/edition/slots";
+import type { ClubLockKind } from "@yumina/shared";
+
+/** A listed object, and the mark it would be kept for the creator's club under (its folder's counts too). */
+type ChipItem = { id: string; name: string; shared?: boolean; lock: { kind: ClubLockKind; folderId?: string } };
 
 /**
  * What a module holds — by name, and reachable.
@@ -35,11 +40,12 @@ function Chips({
 }: {
   /** `shared` = the card's own object, seen from inside this module. Same
    *  object in every module; editing it here edits it everywhere. */
-  items: Array<{ id: string; name: string; shared?: boolean }>;
+  items: ChipItem[];
   onOpen: (id: string) => void;
   emptyLabel: string;
 }) {
   const { t } = useTranslation("editor");
+  const worldId = useEditorStore((s) => s.serverWorldId);
   if (items.length === 0) return <span className="text-[11px] text-muted-foreground/50">{emptyLabel}</span>;
   return (
     <>
@@ -57,7 +63,10 @@ function Chips({
           )}
         >
           {it.name}
-          {it.shared && <span className="ml-1 text-[9px] text-muted-foreground/70">{t("blueprint.block.sharedRow")}</span>}
+          {/* Kept for members: the lock and the rank, in place of 共通 (which read as "for everyone"). */}
+          <ClubLockMark worldId={worldId} kind={it.lock.kind} id={it.id} folderId={it.lock.folderId}>
+            {it.shared && <span className="ml-1 text-[9px] text-muted-foreground/70">{t("blueprint.block.sharedRow")}</span>}
+          </ClubLockMark>
         </button>
       ))}
       {items.length > SHOW && (
@@ -127,8 +136,9 @@ export function ModuleContents({ book, editVia = "classic", ownOnly = false, onO
   const order = <T extends { worldbookId?: string }>(list: T[]) =>
     [...list.filter((x) => !isShared(x.worldbookId)), ...list.filter((x) => isShared(x.worldbookId))];
 
-  const chip = (x: { id: string; worldbookId?: string }, name: string) =>
-    ({ id: x.id, name, shared: isShared(x.worldbookId) });
+  // a folder's mark reaches its lore, never its openings (lib/member-parts.ts)
+  const chip = (x: { id: string; worldbookId?: string; folderId?: string }, name: string, kind: ClubLockKind, inFolder = false): ChipItem =>
+    ({ id: x.id, name, shared: isShared(x.worldbookId), lock: { kind, folderId: inFolder ? x.folderId : undefined } });
 
   const openings = order(allEntries.filter((e) => e.role === "greeting" && belongsHere(e.worldbookId)));
   const loreByTrigger = new Map<EntryTrigger, WorldEntry[]>();
@@ -185,7 +195,7 @@ export function ModuleContents({ book, editVia = "classic", ownOnly = false, onO
     icon: typeof BookOpen;
     tint: string;
     label: string;
-    items: Array<{ id: string; name: string; shared?: boolean }>;
+    items: ChipItem[];
     empty: string;
     onOpen: (id: string) => void;
     onAdd: () => void;
@@ -194,7 +204,7 @@ export function ModuleContents({ book, editVia = "classic", ownOnly = false, onO
     // A module has no openings of its own: they are the card's.
     ...(ownOnly ? [] : [{
       key: "openings", icon: MessageCircle, tint: "text-emerald-300", label: t("blueprint.blocks.opening"),
-      items: openings.map((e) => chip(e, e.name || untitled)),
+      items: openings.map((e) => chip(e, e.name || untitled, "entries")),
       empty: t("blueprint.blocks.empty.opening"),
       onOpen: (id: string) => focusObject("greeting", id, ownerId), onAdd: addOpening, page: "first-message" as const,
     }]),
@@ -206,20 +216,20 @@ export function ModuleContents({ book, editVia = "classic", ownOnly = false, onO
       return [{
         key: `lore:${trigger}`, icon: BookOpen, tint: "text-violet-300",
         label: t(`blueprint.blocks.lore.${trigger}` as never) as string,
-        items: order(list).map((e) => chip(e, e.name || untitled)),
+        items: order(list).map((e) => chip(e, e.name || untitled, "entries", true)),
         empty: t("blueprint.blocks.empty.lore"),
         onOpen: openEntry, onAdd: addEntry, page: "entries" as const,
       }];
     }),
     {
       key: "behaviors", icon: Zap, tint: "text-orange-300", label: t("blueprint.blocks.behavior"),
-      items: reactions.map((r) => chip(r, r.name)),
+      items: reactions.map((r) => chip(r, r.name, "behaviors")),
       empty: t("blueprint.blocks.empty.behavior"),
       onOpen: (id) => focusObject("reaction", id, ownerId), onAdd: addReaction, page: "rules",
     },
     {
       key: "vars", icon: VariableIcon, tint: "text-sky-300", label: t("blueprint.blocks.state"),
-      items: variables.map((v) => chip(v, v.name)),
+      items: variables.map((v) => chip(v, v.name, "variables")),
       empty: t("blueprint.blocks.empty.state"),
       onOpen: (id) => focusObject("variable", id, ownerId), onAdd: addVariable, page: "variables",
     },

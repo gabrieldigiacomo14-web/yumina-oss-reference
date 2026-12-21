@@ -1,5 +1,5 @@
 import { openStoryPublish, StyleLoraPickerHost } from "@/edition/slots";
-import { canNeverShow, composeAssistModel, FOLLOW_STORY_MODEL, makeNeverShowRule, REGEX_RULES_MAX } from "@yumina/shared";
+import { canNeverShow, composeAssistModel, FOLLOW_STORY_MODEL, makeNeverShowRule, REGEX_RULES_MAX, storyPlayerName } from "@yumina/shared";
 import { fetchAssetBytes } from "@/lib/fetch-asset-bytes";
 import { browserAskToSave, browserSaveFileEnv, cardSaveFileGate, saveCardFile } from "./card-save-file";
 import { PersonaImportDialog } from "./persona-import-dialog";
@@ -70,6 +70,7 @@ import type {
   SandboxMode,
 } from "@/../sandbox/protocol";
 import { useLocalModelStore } from "@/features/local-model/store";
+import { useRemoteLocalOnline } from "@/features/local-model/remote-online";
 import { runtimeNames } from "@/features/local-model/detect";
 import { localThinkingFor, localTurnEffort, toLocalEffort, useLocalThinkingStore } from "@/features/local-model/thinking";
 import { useUserProfileStore } from "@/stores/user-profile";
@@ -207,7 +208,7 @@ interface WorldRendererProps {
   /** Persona-aware user. Same branching as {{user}}: persona if active, else account.
    *  Used by the sandbox `useYumina().user` API. If absent, falls back to account-only
    *  derived from `api.currentUser`. */
-  user?: { name: string; avatar: string | null };
+  user?: { name: string; avatar: string | null; chatFace?: string | null };
   /** Additional CSS class */
   className?: string;
   /** Whether this renderer is the visible/active session. When false, we pause all
@@ -383,6 +384,7 @@ export function WorldRenderer({
   // A size the player picked for this card in the "+" menu wins over Settings.
   const worldFontSize = useUiStore((s) => s.worldFontSizes?.[worldId] ?? null);
   const uiFontScale = FONT_SIZE_SCALE[worldFontSize ?? uiFontSize] ?? 1;
+  const showClock = useUiStore((s) => s.showClock === true);
   // The player's own machine as a model source. Subscribed field by field
   // rather than as one object so the selectors stay reference-stable; the UI
   // channel effect below re-pushes on any of them changing, which is what puts
@@ -401,6 +403,9 @@ export function WorldRenderer({
   const mixActive = useConfigStore((s) => s.mixMode && s.modelPool.length > 1);
   const localThinkingState = { settings: localThinkingSettings, models: localThinkingModels };
   const composerLocalModel = !mixActive && selectedModel.startsWith("local/") ? selectedModel : null;
+  // Playing a local model this browser doesn't run (a phone, the model on the computer):
+  // the composer's dot follows whether the tab that runs it is online.
+  const localRemoteOnline = useRemoteLocalOnline(!localArmed && composerLocalModel !== null);
   const composerEffort = composerLocalModel
     ? localTurnEffort(localThinkingFor(composerLocalModel, localThinkingState), localThinkingSettings[composerLocalModel])
     : reasoningEffort;
@@ -756,6 +761,16 @@ export function WorldRenderer({
             args[2] as any,
           );
           return;
+        case "setVariables": {
+          // The sandbox's api.setVariable calls from one run of the card's
+          // code, in order. Applied in one go, they reach the server as one save.
+          const writes = Array.isArray(args[0]) ? args[0] : [];
+          for (const write of writes) {
+            if (!Array.isArray(write)) continue;
+            currentApi.setVariable(write[0] as string, write[1] as any, write[2] as any);
+          }
+          return;
+        }
         case "setLoreSlotActive": {
           const slotId = args[0] as string;
           const active = args[1] as boolean;
@@ -810,18 +825,42 @@ export function WorldRenderer({
         case "executeAction":
           currentApi.executeAction?.(args[0] as string);
           return;
-        case "executeActionAndWait":
-          return dispatchAwaitedAction(args,
-            // A story room member's press counts too: the server checks the room.
-            mode === "session" && !!sessionIdRef.current && sessionIdRef.current === useChatStore.getState().session?.id && capabilities.canUseSessionApis && canWriteGameState(useChatStore.getState()),
-            currentApi.executeActionAndWait);
+        case "executeActionAndWait": {
+          // A story room member's press counts too: the server checks the room.
+          const available = mode === "session" && !!sessionIdRef.current && sessionIdRef.current === useChatStore.getState().session?.id && capabilities.canUseSessionApis && canWriteGameState(useChatStore.getState());
+          // The sandbox may add the card's variable writes from just before the press
+          // as a third argument (see variableWritesWithActions).
+          const writes = args.length === 3 && Array.isArray(args[2])
+            ? (args[2] as unknown[]).filter((w): w is unknown[] => Array.isArray(w) && typeof w[0] === "string")
+            : null;
+          const actionArgs = writes ? (args[1] == null ? [args[0]] : [args[0], args[1]]) : args;
+          const withWrites = currentApi.executeActionWithWrites;
+          if (writes && available && withWrites) {
+            const carried = writes.map((w) => [w[0] as string, w[1]] as const);
+            return dispatchAwaitedAction(actionArgs, true, (actionId, params) => withWrites(actionId, params, carried));
+          }
+          // Anywhere else the writes go the ordinary way first, as if sent on their own.
+          for (const w of writes ?? []) currentApi.setVariable(w[0] as string, w[1] as any, w[2] as any);
+          return dispatchAwaitedAction(actionArgs, available, currentApi.executeActionAndWait);
+        }
         case "callAi":
           // The card's screen calls one of its AIs and waits for the answer.
           if (mode === "session" && !!sessionIdRef.current && sessionIdRef.current === useChatStore.getState().session?.id && capabilities.canUseSessionApis && !useChatStore.getState().readOnly && typeof args[0] === "string") {
-            return useChatStore.getState().callAi(args[0], args[1]);
+            const cancel = (args[2] as { cancel?: unknown } | undefined)?.cancel;
+            return useChatStore.getState().callAi(args[0], args[1], typeof cancel === "string" ? { cancelId: cancel } : undefined);
           }
           hostOnlyNotice();
           return null;
+        case "cancelAiCall":
+          // The card's screen has moved on: the call is stopped and its answer is not applied.
+          if (typeof args[0] === "string") useChatStore.getState().cancelAiCall(args[0]);
+          return;
+        case "addToMemory":
+          // The card's screen adds a line to a memory the game writes to. In a preview or a read-only view nothing is kept.
+          if (mode === "session" && !!sessionIdRef.current && sessionIdRef.current === useChatStore.getState().session?.id && capabilities.canUseSessionApis && !useChatStore.getState().readOnly && typeof args[0] === "string" && !!args[1] && typeof args[1] === "object") {
+            return useChatStore.getState().addToMemory(args[0], args[1] as { who?: string; text: string; data?: unknown });
+          }
+          return false;
         case "emitEvent":
           // TODO: Route through ReactionEvaluator in Phase 2
           console.log("[WorldRenderer] emitEvent:", args[0]);
@@ -1070,6 +1109,9 @@ export function WorldRenderer({
           }
           return;
         }
+        case "setShowClock":
+          if (typeof args[0] === "boolean") useUiStore.getState().setShowClock(args[0]);
+          return;
         case "setComposerPins":
           if (Array.isArray(args[0])) useUiStore.getState().setComposerPins(args[0]);
           return;
@@ -2805,6 +2847,7 @@ export function WorldRenderer({
     sendVoicePlaybackFrame,
     sendFaceFrame,
     restoreComposerDraft,
+    restoreKeptNote,
     restoreTranscriptPosition,
     sendRoomFrame,
     sendVoiceEvent,
@@ -2992,6 +3035,11 @@ export function WorldRenderer({
     const saved = loadComposerDraft(sessionId);
     if (saved) restoreComposerDraft(saved);
   }, [worldRendered, sessionId, restoreComposerDraft]);
+
+  // 给 AI 的话 the player keeps for this chat (src/lib/kept-note.ts); none in a preview or replay.
+  useEffect(() => {
+    if (worldRendered) restoreKeptNote(mode === "session" ? sessionId : "");
+  }, [worldRendered, sessionId, mode, restoreKeptNote]);
 
   useEffect(() => {
     if (worldRendered) restoreTranscriptPosition(api.currentUser?.id ?? "guest", sessionId);
@@ -3321,6 +3369,7 @@ export function WorldRenderer({
       worldId,
       worldName: api.worldName,
       worldCover: api.worldCover ?? null,
+      club: api.club ?? null,
       fullscreenActive, supportAvailable,
       sessionId: oncinGallerySessionKey(sessionId,mediaShareId),
       // Resolved here as well as in chat-view: this effect IS the sandbox
@@ -3335,9 +3384,7 @@ export function WorldRenderer({
         // value ends up rendered as {user.name} in custom TSX, so "Player" is the
         // anchor label.
         name:
-          (api.currentUser as { username?: string | null } | null)?.username
-          || (api.currentUser as { displayUsername?: string | null } | null)?.displayUsername
-          || api.currentUser?.name
+          storyPlayerName(api.currentUser ?? {})
           || "Player",
         avatar: absoluteImageUrl(api.currentUser?.image) ?? null,
       },
@@ -3349,7 +3396,7 @@ export function WorldRenderer({
       ...(composeAssistOff ? { composeAssistOff: true } : {}),
     };
     pushIfChanged("session", data);
-  }, [fullscreenActive, supportAvailable, worldId, sessionId, mediaShareId, api.worldName, api.worldCover, api.currentUser, user, entries, loreUiBindings, worldbooks, replyRules, speakerBubbles, composeAssistOff]);
+  }, [fullscreenActive, supportAvailable, worldId, sessionId, mediaShareId, api.worldName, api.worldCover, api.club, api.currentUser, user, entries, loreUiBindings, worldbooks, replyRules, speakerBubbles, composeAssistOff]);
 
   // Push UI channel. Intentionally left without a dependency array: it carries
   // ~15 small fields (pendingChoices, model picker, checkpoints, volumes, …),
@@ -3383,6 +3430,7 @@ export function WorldRenderer({
             }),
           }
         : null,
+      localRemoteOnline,
       mixMode: (api as any).mixMode ?? false,
       modelPool: (api as any).modelPool ?? [],
       reasoningEffort: composerEffort,
@@ -3402,6 +3450,7 @@ export function WorldRenderer({
       composerSendKey,
       uiFontScale,
       worldFontSize,
+      showClock,
       sendFailureNonce: (api as any).sendFailureNonce ?? 0,
       errorCode: (api as any).error ? chatErrorCode : null,
       playerPrompts,
@@ -3437,6 +3486,8 @@ export function WorldRenderer({
       storyRoom: ((api as any).storyRoom ?? null) as UIChannelData["storyRoom"],
       storyRoomOffer: (api as any).storyRoomOffer === true,
       ...(studioImageWorldId ? { studioImages: true } : {}),
+      batchedVariableWrites: true,
+      variableWritesWithActions: true,
     };
     pushIfChanged("ui", data);
   });

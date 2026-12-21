@@ -26,7 +26,9 @@ test("notice displays every blocker and the safe email-only distinction", () => 
   ] });
   assert.ok(multiple.includes("最后一个管理员"));
   assert.ok(multiple.includes("创作者收入等待结算"));
-  assert.ok(multiple.includes("请先处理以上问题"));
+  // the list says what to do; no line under it repeats that, nor how the check works
+  assert.ok(!multiple.includes("请先处理以上问题"));
+  assert.ok(!multiple.includes("最终确认时还会重新检查"));
 });
 
 test("loading, unavailable and clean diagnostics have distinct recoverable states", () => {
@@ -42,4 +44,23 @@ test("billing failure categories and cooldown are not collapsed into a generic s
   assert.ok(deletionErrorMessage(t, "ACCOUNT_DELETION_COOLDOWN", "2026-10-19T00:00:00Z").includes("2026"));
   assert.equal(deletionErrorMessage(t, "ACCOUNT_DELETION_COOLDOWN", "invalid"), t("account.deleteAccount.errors.cooldown"));
   assert.equal(deletionErrorMessage(t, "unknown"), t("account.deleteAccount.errors.generic"));
+});
+
+test("reward Yume that go with the account are named, and do not block", () => {
+  const html = render({ issues: [], canSendEmail: true, canDelete: true, rewardYumeLost: 100 });
+  assert.ok(html.includes("100 Yume"));
+  assert.ok(html.includes("活动奖励"));
+  assert.ok(!html.includes("请先处理以上问题"));
+});
+
+test("a club holds the account back in two ways, each said with its own way out", () => {
+  const open = render({ canSendEmail: false, canDelete: false, issues: [{ code: "CLUB_NOT_CLOSED", blocksEmail: true }] });
+  assert.ok(open.includes("社团还开着"));
+  assert.ok(open.includes("href=\"/creator?tab=club\""));
+  const closing = render({ canSendEmail: false, canDelete: false, issues: [{ code: "CLUB_MEMBERS_PAID", blocksEmail: true, blockedUntil: "2027-01-15T12:00:00Z" }] });
+  assert.ok(closing.includes("社团正在关闭"));
+  assert.ok(closing.includes("2027"));
+  assert.ok(!closing.includes("/creator?tab=club"));
+  const t = i18n.getFixedT("zh", "settings");
+  assert.equal(deletionErrorMessage(t, "CLUB_MEMBERS_PAID"), t("account.deleteAccount.errors.clubPaid"));
 });

@@ -6,6 +6,7 @@ import {
   type WorldDefinition,
 } from "@yumina/engine";
 import { checkBalance, validateModelAccess } from "./credit-service.js";
+import { applyModelRedirect } from "./llm/model-redirects.js";
 import { resolveProviderForModel } from "./resolve-provider.js";
 
 /**
@@ -38,7 +39,9 @@ export async function pickNarratorModel(opts: {
   const narrator = activeNarrator(books, computeActiveWorldbookIds(books, state));
   if (!narrator) return { model: playerModel, station: null };
 
-  const wanted = resolveStation(narrator)?.model?.trim();
+  // A retired model a station is still pinned to runs on its successor, like a player's saved choice.
+  const pinned = resolveStation(narrator)?.model?.trim();
+  const wanted = pinned ? applyModelRedirect(pinned) : pinned;
   if (!wanted || wanted === playerModel) {
     return { model: playerModel, station: { id: narrator.id, name: narrator.name } };
   }

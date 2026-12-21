@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { WorldEntry } from "@yumina/engine";
-import { slotPositions } from "./editor";
+// The store graph reads Vite's import.meta.env while it loads; this stands in for it under Node, so what
+// depends on it is imported after it (the same helper stores/library-refresh.test.ts and stores/models.test.ts use).
+import "@/lib/vite-env.test-helpers";
+const { slotPositions } = await import("./editor");
 
 const e = (id: string, position: number, section = "system-presets") => ({ id, position, section }) as unknown as WorldEntry;
 const order = (all: WorldEntry[], pos: Map<string, number>) =>

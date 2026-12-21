@@ -17,11 +17,14 @@
  * longer matches its source is sent with the source as before, and restamped.
  */
 import { COMPILED_FORMAT_VERSION } from "@yumina/shared";
+import { dropUntrustedRef } from "./store.js";
 import { compiledOnly, rewrittenInBrowser, type RootLike } from "./compiled-only.js";
 import { compileKeptNow, stampCompiledLater } from "./stamp.js";
 import { MIN_KEPT_UI_CHARS, minifiedStandInReady } from "../sealed-entries.js";
 
 export const CARD_CODE_HEADER = "x-card-code";
+/** Sent by a browser that fetches a CDN-kept compiled copy itself (store.ts). */
+export const CARD_CODE_REF_HEADER = "x-card-code-ref";
 /** Below this much source the saving is noise, and small roots (the default
  *  chat) are read by the client to decide how to show the card. */
 const MIN_SOURCE_CHARS = 20_000;
@@ -36,20 +39,24 @@ function disabled(): boolean {
  */
 export function playerSchema<S>(
   world: { id: string; updatedAt: Date | string | null; schema: S },
-  opts: { clientFormat: string | undefined; isCreator: boolean },
+  opts: { clientFormat: string | undefined; isCreator: boolean; clientRefs?: string | undefined },
 ): S {
-  if (disabled() || opts.isCreator || opts.clientFormat !== String(COMPILED_FORMAT_VERSION)) return world.schema;
-  const schema = world.schema as unknown as { rootComponent?: RootLike } | null;
+  const base = dropUntrustedRef(world.schema);
+  if (disabled() || opts.isCreator || opts.clientFormat !== String(COMPILED_FORMAT_VERSION)) return base;
+  const schema = base as unknown as { rootComponent?: RootLike } | null;
   const rc = schema?.rootComponent;
   const result = compiledOnly(world.id, rc);
-  if (result.size < MIN_SOURCE_CHARS) return world.schema;
+  if (result.size < MIN_SOURCE_CHARS) return base;
   if (result.kind === "stale") {
     // Stamped from older source (players compile live, as before stamps
     // existed, until the restamp lands), or rewritten in the browser.
     if (!rewrittenInBrowser((rc?.files ?? {}) as Record<string, string>)) stampCompiledLater(world, { stale: true });
-    return world.schema;
+    return base;
   }
-  if (result.kind !== "ok") return world.schema;
+  if (result.kind !== "ok") return base;
+  // Code kept on the CDN stands in only for a browser that fetches it; any
+  // other gets the source and compiles it, as before stamps existed.
+  if (typeof result.root.compiled?.code !== "string" && opts.clientRefs !== "1") return base;
   return { ...(schema as object), rootComponent: result.root } as unknown as S;
 }
 

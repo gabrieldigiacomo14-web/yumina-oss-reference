@@ -36,6 +36,7 @@ test("creation, import, and reopening preserve content and choose the intended e
     worldDraft: { id: "empty", name: "", entries: [] } as { id: string; [key: string]: unknown },
     serverWorldId: null as string | null, isDirty: false, layoutDirty: false, saving: false, loadingWorld: false,
     language: "zh", guestMode: false, readOnlyInspect: false, loadError: null,
+    canUndo: false, canRedo: false, worldIsPublished: false,
     setGuestMode: (value: boolean) => { store.guestMode = value; },
     stopAutosave: () => {},
     releaseDiscardedWorld: () => {},
@@ -55,8 +56,11 @@ test("creation, import, and reopening preserve content and choose the intended e
   };
   const useEditorStore = Object.assign(
     (selector: (state: typeof store) => unknown) => useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => selector(store)),
-    { getState: () => store },
+    { getState: () => store, subscribe: (fn: (state: typeof store) => void) => { const heard = () => fn(store); listeners.add(heard); return () => { listeners.delete(heard); }; } },
   );
+  // The one copy both pages share: the create page marks the new card, Studio asks about it on the way out.
+  const untouched = require("@/features/studio/lib/untouched-card") as typeof import("@/features/studio/lib/untouched-card");
+  const deleted: Array<{ id: string; options?: { undo?: boolean; quiet?: boolean } }> = [];
   const router = { history: {}, navigate: async (args: typeof navigations[number]) => {
     assert.equal(store.isDirty, false, "never navigate with unsaved content"); navigations.push(args);
   } };
@@ -67,6 +71,8 @@ test("creation, import, and reopening preserve content and choose the intended e
     "lucide-react": new Proxy({}, { get: () => () => null }),
     "react-i18next": { useTranslation: () => ({ t: translate }) },
     "@/stores/editor": { useEditorStore, saveBeforeLeaving: () => {} },
+    "@/stores/worlds": { useWorldsStore: { getState: () => ({ deleteWorld: async (id: string, options?: { undo?: boolean; quiet?: boolean }) => { deleted.push({ id, options }); return true; } }) } },
+    "@/features/studio/lib/untouched-card": untouched,
     // Starting a card from a market pack, and Studio opened with one to install: neither is exercised here.
     "@/lib/feedback": { feedback: { error: () => {}, notice: () => {} } },
     // Both reach the market through the edition seam.
@@ -119,6 +125,7 @@ test("creation, import, and reopening preserve content and choose the intended e
     preference = null; authenticated = true; allowSave = true; creates = 0; saves = 0; imports = 0; coverUploads = 0; importedCover = undefined; navigations.length = 0;
     store.serverWorldId = null; store.isDirty = false; store.saving = false; store.worldDraft = { id: "empty", entries: [] };
     store.layoutDirty = false; store.guestMode = false; store.readOnlyInspect = false; localStorage.clear(); sessionStorage.clear();
+    store.canUndo = false; deleted.length = 0; untouched.takeUntouchedNewCard("saved-card", store);
   };
   const withPage = async (Page: React.ComponentType, check: () => Promise<void>) => {
     document.body.innerHTML = "<div id='root'></div>";
@@ -277,6 +284,47 @@ test("creation, import, and reopening preserve content and choose the intended e
         assert.equal(localStorage.getItem("yumina-stage-ai"), "closed");
         assert.equal(localStorage.getItem("yumina-stage-tree-v2"), "open");
       });
+    });
+    const makeBlankCard = async () => {
+      reset(); preference = "advanced";
+      await withPage(CreatePage, async () => { await click("templates.blank"); });
+      assert.deepEqual(toStudio(), ["/app/studio/$worldId"]);
+      assert.equal(store.serverWorldId, "saved-card", "the card is saved as the canvas opens");
+      // Leaving goes somewhere else in the app (an earlier case may have left the address on this card's list editor).
+      dom.reconfigure({ url: "http://localhost/app/library" });
+    };
+    await suite.test("a new card left with nothing done to it does not stay in the library", async () => {
+      await makeBlankCard();
+      const before = creates;
+      await withPage(StudioPage, async () => { assert.ok(document.body.textContent?.includes("STUDIO")); });
+      assert.deepEqual(deleted, [{ id: "saved-card", options: { undo: false, quiet: true } }]);
+      assert.equal(creates, before + 1, "the copy in memory is forgotten with it");
+    });
+    await suite.test("a new card that was edited stays, also once the edit is saved", async () => {
+      await makeBlankCard();
+      await withPage(StudioPage, async () => {
+        await act(async () => { store.isDirty = true; emit(); });
+        await act(async () => { store.isDirty = false; emit(); });
+      });
+      assert.deepEqual(deleted, []);
+    });
+    await suite.test("a new card with words on a sticky note stays", async () => {
+      await makeBlankCard();
+      await withPage(StudioPage, async () => { store.canUndo = true; });
+      assert.deepEqual(deleted, []);
+    });
+    await suite.test("an unmount that goes nowhere (the list editor, React's staged one) keeps the card and the question", async () => {
+      await makeBlankCard();
+      dom.reconfigure({ url: "http://localhost/app/studio/saved-card" });
+      try { await withPage(StudioPage, async () => {}); } finally { dom.reconfigure({ url: "http://localhost/app/library" }); }
+      assert.equal(deleted.length, 0);
+      await withPage(StudioPage, async () => {});
+      assert.deepEqual(deleted.map(d => d.id), ["saved-card"]);
+    });
+    await suite.test("a card that was not made just now is never taken on the way out", async () => {
+      reset(); store.serverWorldId = "saved-card";
+      await withPage(StudioPage, async () => {});
+      assert.deepEqual(deleted, []);
     });
     await suite.test("Studio captures immediate edits on page hide, while successful saves leave no recovery backup", async () => {
       reset(); store.serverWorldId = "saved-card"; store.worldDraft = { id: "saved", entries: ["刚编辑的内容"] };

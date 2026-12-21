@@ -18,5 +18,5 @@ test("Studio folds same-price versions into one row and keeps every model reacha
 test("the recommended Studio model is not hidden inside a family row", () => {
   const groups = groupPlayModels(STUDIO_MODELS.filter(m => m.id !== STUDIO_RECOMMENDED_MODEL));
   assert.ok(!groups.some(g => g.variants.some(v => v.model.id === STUDIO_RECOMMENDED_MODEL)));
-  assert.ok(groups.some(g => g.variants.some(v => v.model.id === "anthropic/claude-sonnet-5.5")));
+  assert.ok(groups.some(g => g.variants.some(v => v.model.id === "anthropic/claude-sonnet-5")));
 });

@@ -86,6 +86,10 @@ export interface GraphLayout {
   /** What the creator calls the card's own tile on the canvas (「这张卡」
    *  by default). Editor-only, like the rest of the layout. */
   cardTitle?: string;
+  /** What the creator calls an AI the card has no settings for (the card's own, one its code calls,
+   *  one of the platform's), by the AI's key ("narrator", "code:index.tsx:61"). An AI living in a
+   *  situation is named in that situation's own settings. Editor-only, like the rest of the layout. */
+  aiNames?: Record<string, string>;
   nodes: Record<string, { x: number; y: number; collapsed?: boolean; pinned?: boolean; loose?: boolean }>;
   /** Sticky notes. With `on` (a canvas id: a block, a scenario's frame, an
    *  entry…) the note is stuck beside that thing and `x`/`y` are its offset

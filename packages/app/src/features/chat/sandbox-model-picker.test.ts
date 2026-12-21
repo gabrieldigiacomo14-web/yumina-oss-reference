@@ -155,3 +155,40 @@ test("constrained selectors, guest previews and native game overrides retain an 
     } finally { await act(async () => root.unmount()); }
   }
 });
+
+test("a mix slider stays under the finger while the page's pool catches up, then follows the pool", async () => {
+  const pool = [
+    { modelId: "google/gemini-3-flash-preview", weight: 34 },
+    { modelId: "deepseek/deepseek-v3.2", weight: 33 },
+    { modelId: "z-ai/glm-4.7", weight: 33 },
+  ];
+  const sent: Array<[string, number]> = [];
+  const base = {
+    ...makeApi(() => {}),
+    mixMode: true, modelPool: pool,
+    setPoolWeight: (id: string, weight: number) => { sent.push([id, weight]); },
+    addToPool: () => {}, removeFromPool: () => {}, togglePoolLock: () => {}, setMixMode: () => {},
+    getModels: async () => ({ models: pool.map((p) => ({ id: p.modelId, name: p.modelId, provider: "x", contextLength: 1 })), pinnedModels: [], recentlyUsed: [] }),
+  } as unknown as Api;
+  const { mode: _mode, openModelPicker: _open, ...native } = base;
+  const root = createRoot(container);
+  const render = (modelPool: typeof pool) => act(async () => root.render(createElement(ModelControlsContext.Provider, { value: { ...native, modelPool } as never },
+    createElement(ModelPickerModal, { open: true, onClose: () => {} }))));
+  try {
+    await render(pool);
+    const pill = [...inlineDialog()!.querySelectorAll("button")].find((b) => b.textContent === "3");
+    assert.ok(pill, "the mix pill");
+    await act(async () => pill.click());
+    const first = () => inlineDialog()!.querySelector<HTMLInputElement>('input[type="range"]')!;
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => { setter.call(first(), "70"); first().dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
+    assert.deepEqual(sent, [["google/gemini-3-flash-preview", 70]]);
+    assert.equal(first().value, "70", "not snapped back to the pool the page has not answered yet");
+    await act(async () => { first().dispatchEvent(new dom.window.Event("pointerup", { bubbles: true })); });
+    assert.equal(first().value, "70", "still held until the page answers");
+    await render([{ ...pool[0]!, weight: 70 }, { ...pool[1]!, weight: 15 }, { ...pool[2]!, weight: 15 }]);
+    assert.equal(first().value, "70");
+    await render([{ ...pool[0]!, weight: 50 }, { ...pool[1]!, weight: 25 }, { ...pool[2]!, weight: 25 }]);
+    assert.equal(first().value, "50", "once caught up, the slider is the pool's again");
+  } finally { await act(async () => root.unmount()); }
+});

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  GameTurnError, WORLD_CARD_MAX_BYTES, cleanDisplayText, continueWorldTurn, stripOwnName, openWorld, runAiCall, runQuietTurn, runWorldTurn, startWorldTurn, worldAis,
-  type AiCallAnswer, type AiModelCall, type WorldCall, type WorldDefinition, type WorldEvent, type WorldSession,
+  GameTurnError, WORLD_CARD_MAX_BYTES, addToWorldMemory, cleanDisplayText, continueWorldTurn, stripOwnName, openWorld, runAiCall, runQuietTurn, runWorldTurn, startWorldTurn, worldAis,
+  type AiCallAnswer, type AiModelCall, type MemoryLine, type WorldCall, type WorldDefinition, type WorldEvent, type WorldSession,
   type MakeEvent, type MadeEvent,
 } from "@yumina/engine";
 import { GatewayError } from "../ai-gateway/errors.js";
@@ -89,6 +89,16 @@ export type WorldOpenRequest = z.infer<typeof worldOpenSchema>;
 export type WorldQuietRequest = z.infer<typeof worldQuietSchema>;
 export type WorldTurnRequest = z.infer<typeof worldTurnSchema>;
 export type WorldAiRequest = z.infer<typeof worldAiSchema>;
+
+export const worldMemorySchema = z.object({
+  card: cardSchema,
+  /** The memory's id, as the card declares it (`memories: [{ id, name, kind: "transcript" }]`). */
+  memory: z.string().min(1).max(128),
+  /** Who said or did it, the words, and optionally a small stamp of the moment. The engine cuts what is too long. */
+  line: z.object({ who: z.string().max(200).optional(), text: z.string().min(1).max(8000), data: z.unknown().optional() }).strict(),
+  session: sessionSchema,
+}).strict();
+export type WorldMemoryRequest = z.infer<typeof worldMemorySchema>;
 
 /** One model call of a world, as a host makes it. */
 export interface WorldModelCall {
@@ -278,6 +288,18 @@ export async function callWorldAi(host: WorldHost, args: { card: WorldDefinition
       }),
     });
     return { answer: step.answer, skipped: step.skipped, say: step.say, events: await fulfilMakes(host, step.events, { wait: true }), session: step.session };
+  } catch (error) { return worldError(error); }
+}
+
+/**
+ * One more line in a memory the card lets the game write to. No model is called and nothing is paid;
+ * the session comes back with the line in it, and an AI that names the memory reads its last lines
+ * the next time it is called.
+ */
+export function addWorldMemory(args: { card: WorldDefinition | Record<string, unknown>; req: WorldMemoryRequest }): { line: MemoryLine; session: WorldSession } {
+  const { req } = args;
+  try {
+    return addToWorldMemory({ card: args.card as Record<string, unknown>, session: (req.session ?? null) as WorldSession | null, memory: req.memory, line: req.line });
   } catch (error) { return worldError(error); }
 }
 

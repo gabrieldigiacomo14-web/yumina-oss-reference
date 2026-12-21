@@ -27,6 +27,12 @@ export const DEPRECATED_MODEL_REDIRECTS: Record<string, string> = {
   // until then). K2.6 is on the free plan too. Left in the picker after the
   // date, it showed as chosen while every reply was written by K2.6 (zxchj, 11/24).
   "moonshotai/kimi-k2.5": "moonshotai/kimi-k2.6",
+  // 2026-12-14: no provider serves these on OpenRouter any more (Hunyuan 3 since
+  // 12/11). All free tier, as are the targets: Hunyuan 4 Flash is Tencent's own
+  // cheaper successor, LongCat goes to MiniMax M3 at the same price, Kimi K2 to K2.6.
+  "tencent/hy3": "tencent/hy4-flash",
+  "meituan/longcat-2.0": "minimax/minimax-m3",
+  "moonshotai/kimi-k2-0905": "moonshotai/kimi-k2.6",
 };
 
 /**

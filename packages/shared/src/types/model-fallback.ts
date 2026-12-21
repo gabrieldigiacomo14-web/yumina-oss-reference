@@ -17,6 +17,10 @@ export const DEFAULT_MODEL_FALLBACK_POLICY: ModelFallbackPolicy = {
   privateKeyId: null,
 };
 
+/** Offered when the default backup comes from the same maker as the model that failed:
+ * when one maker is down, all of its models usually are. */
+export const OTHER_MAKER_BACKUP_MODEL = "deepseek/deepseek-v4.1-flash";
+
 /** Stored on the resulting swipe so the explanation survives reloads. */
 export interface ModelFallbackRecord {
   requestedModel: string;

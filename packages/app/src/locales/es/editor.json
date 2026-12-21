@@ -10,6 +10,8 @@
   },
   "twoTapConfirm": "Toca de nuevo para confirmar",
   "shell": {
+    "overviewInPrimary": "Los ajustes de la carta se editan en la versión principal.",
+    "openPrimary": "Abrir la principal",
     "namePlaceholder": "Ponle nombre a esta tarjeta",
     "moreActions": "Más acciones",
     "importBundle": "Importar paquete",
@@ -710,6 +712,9 @@
     "tagExistsError": "La etiqueta ya existe",
     "tagLengthError": "La etiqueta debe tener 50 caracteres o menos",
     "maxGalleryError": "Máximo 8 imágenes de galería permitidas",
+    "galleryVideoAdd": "Vídeo",
+    "galleryVideoLimit": "El vídeo debe ser MP4 de 60 MB como máximo",
+    "galleryVideoRemoveFailed": "No se pudo quitar el vídeo",
     "saveWorldFirst": "Primero guarda el mundo",
     "saveWorldForAssets": "Primero guarda el mundo para explorar recursos",
     "saveWorldForCover": "Guarda el mundo para añadir portada",
@@ -763,7 +768,8 @@
     "deleteFailed": "No se pudo eliminar esta versión",
     "createFailed": "No se pudo crear la versión",
     "setPrimaryFailed": "No se pudo fijar la versión principal",
-    "languageVersions": "Versiones por idioma"
+    "languageVersions": "Versiones por idioma",
+    "needsUpdate": "Por actualizar"
   },
   "updateNotify": {
     "title": "¿Avisar a tus jugadores?",
@@ -776,6 +782,47 @@
     "failed": "No se pudo guardar la nota. Tu texto sigue aquí.",
     "heldDescription": "Se publicará cuando se apruebe tu actualización.",
     "heldNotify": "Guardar nota"
+  },
+  "submitGroup": {
+    "together": "Enviar también los otros idiomas",
+    "updateTranslations": "Actualizar traducciones ({{count}})",
+    "inReview": "Ya en revisión: {{list}}",
+    "notPublished": "Aún no publicados, no se envían aquí: {{list}}",
+    "draftsTitle": "Publicar también los idiomas que aún no están en línea",
+    "otherNotices": "El aviso en otros idiomas",
+    "otherNoticesHint": "Ya están traducidos. Revísalos y envía. Un idioma con el título vacío se envía sin aviso.",
+    "otherNoticesHintNone": "Esta vez no se pudo traducir. Escribe cada uno tú, o deja un título vacío para no enviar aviso.",
+    "retranslate": "Traducir de nuevo",
+    "translateFailed": "No se pudo traducir este. Escribe una línea o déjalo vacío para no enviar aviso.",
+    "submitCount": "Enviar {{count}} idiomas",
+    "submitCountWithNotice": "Enviar {{count}} idiomas con aviso",
+    "translateFirst": "Traducir el aviso y revisarlo",
+    "resultsTitle": "Enviado",
+    "done": "OK",
+    "outcome": {
+      "submitted": "Enviado a revisión",
+      "live": "Publicado",
+      "in_review": "Ya en revisión",
+      "no_changes": "Sin cambios nuevos",
+      "not_published": "Aún no publicado, no enviado",
+      "failed": "No se envió. Inténtalo de nuevo."
+,
+      "unpublished": "Retirado",
+      "not_live": "No publicado"
+    },
+    "versionCount_one": "{{count}} versión",
+    "versionCount_other": "{{count}} versiones",
+    "versionNumber": "Versión {{n}}",
+    "issue": {
+      "LANGUAGE_REQUIRED": "Sin idioma",
+      "NAME_REQUIRED": "Falta el nombre",
+      "COVER_REQUIRED": "Falta la portada",
+      "COVER_ART_REQUIRED": "Portadas sin configurar",
+      "GAME_PATH_NOT_ALLOWED": "Página de juego no permitida",
+      "REMIX_SOURCE_NOT_PUBLIC": "El original no está en Descubrir",
+      "REMIX_NOT_ALLOWED": "El original ya no permite ediciones",
+      "other": "Aún no se puede publicar"
+    }
   },
   "submitUpdate": {
     "title": "Aviso de actualización",
@@ -1211,7 +1258,8 @@
     "messageRendererOverwrite": "Reemplazará tu renderizador de mensajes actual",
     "messageRendererNew": "Se establecerá como tu renderizador de mensajes",
     "unrecognizedFileFormat": "Formato de archivo no reconocido",
-    "incompletePack": "A este archivo de paquete le falta o tiene mal el tipo de: {{fields}}. No se importó nada.",
+    "incompletePack": "Este archivo no es un paquete completo. No se importó nada.",
+    "official": "De Yumina",
     "wholeCardFile": "Este archivo es una tarjeta completa, no un paquete. Importarlo reemplaza todo el contenido de esta tarjeta.",
     "keepThisCard": "Mantener esta tarjeta",
     "replaceThisCard": "Reemplazar esta tarjeta",
@@ -1488,6 +1536,11 @@
       "blueprint": "Lienzo"
     },
     "aiChat": {
+      "stopNotice": {
+        "duplicateWrite": "Detenido: el asistente hizo exactamente el mismo cambio dos veces seguidas, así que se paró para no entrar en un bucle. El primer cambio ya está guardado. Revísalo y dile al asistente qué falta cambiar.",
+        "playStall": "Detenido para no gastar tus mushies: varios playtests seguidos no avanzaron (el modelo de juego se negó o la vista previa no pudo pulsar un botón). Elige otro modelo de juego o dile al asistente con cuál probar.",
+        "readSpiral": "Detenido: el asistente leyó «{{id}}» tres veces de la misma forma y obtuvo siempre lo mismo. Dile qué quieres cambiar o pídele que revise si la tarjeta tiene errores."
+      },
       "imageProposal": {
         "title": "El asistente quiere generar una imagen",
         "promptLabel": "Descripción (editable)",
@@ -1975,6 +2028,7 @@
         "apply_changes": "Varios cambios",
         "edit_ui_doc": "Editar la interfaz",
         "read_ui_doc": "Leer la interfaz",
+        "read_map": "Mirar el Mapa",
         "read_entities": "Revisar la tarjeta",
         "read_entity": "Revisar la tarjeta",
         "grep_world": "Buscar en la tarjeta",
@@ -3645,6 +3699,14 @@
       "actionShort": "Botón",
       "open": "Ver qué pasó en este turno",
       "title": "Este turno",
+      "bg": {
+        "title": "IA en segundo plano",
+        "running": "En marcha…",
+        "waiting": "No se ejecutó",
+        "wrote": "Cambió",
+        "nothing": "No cambió nada",
+        "waitingWhy": "Se ejecuta desde el siguiente turno, cuando le permitas gastar mushies."
+      },
       "yourHint": "Escribiste: {{hint}}",
       "noHint": "Aún no has escrito cuándo cambia.",
       "src": {
@@ -4137,6 +4199,7 @@
       "chipRejected": "Rechazado",
       "chipHeldDraft": "Cambios sin publicar",
       "chipNotLive": "No publicado",
+      "chipLive": "Publicado",
       "notLiveTitle": "Esta versión aún no está publicada",
       "notLiveBody": "Solo tú ves este borrador. Publícalo para enviarlo a revisión.",
       "publishBtn": "Publicar"
@@ -4163,6 +4226,19 @@
     "savePublish": "Guardar y publicar"
   },
   "bundleEditor": {
+    "translations": {
+      "label": "Traducciones",
+      "write": "Escribir una",
+      "waiting": "Esperando revisión",
+      "outdated": "El original cambió",
+      "writtenIn": "Escrito en",
+      "translating": "Traduciendo…",
+      "done": "Traducido · {{count}} mushies",
+      "failed": "Sin traducir: {{languages}}.",
+      "afterReview": "Los lectores la verán cuando pase la revisión.",
+      "language": "Idioma",
+      "settings": "Formulario de ajustes"
+    },
     "namePlaceholder": "Nombre del paquete",
     "descPlaceholder": "Describe qué hace este paquete...",
     "editTitle": "Editar paquete",
@@ -4664,6 +4740,108 @@
     }
   },
   "blueprint": {
+    "cardMap": {
+      "canvas": "Lienzo",
+      "move": {
+        "one": "Pasar a la tarjeta",
+        "prompt": "Pasa a la tarjeta la llamada de IA de {{where}}. Declárala como una IA con su tarea, lo que el juego le pasa y lo que responde, y haz que el código la llame por su nombre con api.callAi. Lo que ve el jugador debe quedar igual.",
+        "named": " El creador lo llamó \"{{name}}\" en el lienzo: dale ese nombre a la IA de la tarjeta."
+      },
+      "share": {
+        "with": "Compartir con {{name}}",
+        "stop": "Dejar de compartir"
+      },
+      "entry": {
+        "copyOrMove": "Copiar o mover",
+        "copyTo": "Copiar a",
+        "moveTo": "Mover a",
+        "fewer": "Mostrar menos"
+      },
+      "game": {
+        "cap": "Juego",
+        "title": "El juego",
+        "sub": "su propio código · llama a las IA por nombre",
+        "subCode": "su propio código · pregunta a las IA en el código",
+        "subBoth": "su propio código · unas IA por nombre, otras en el código",
+        "copy": "Copiar la llamada",
+        "copied": "Copiado"
+      },
+      "map": "Mapa",
+      "lorebooks": "Lorebooks",
+      "variables": "Variables",
+      "memory": "Memoria",
+      "whoActs": "Quién actúa",
+      "in": "Recibe",
+      "knows": "Sabe",
+      "out": "Hace",
+      "gives": {
+        "reply": "Una respuesta",
+        "fields": "una respuesta con {{fields}}",
+        "notes": "Notas",
+        "sets": "cambia {{name}}",
+        "setsVariables": "cambia variables",
+        "keptIn": "se guarda en {{name}}",
+        "speaksLive": "Habla, en vivo"
+      },
+      "rules": "Reglas",
+      "thisCard": "Esta tarjeta",
+      "aRule": "Una regla",
+      "whenMentioned": "si se menciona",
+      "code": "escrita en el código de la tarjeta",
+      "nothingIn": "no recibe nada",
+      "scope": {
+        "onlyDuring": "Solo durante {{name}}",
+        "sometimes": "Solo cuando se activa",
+        "savedForNext": "Guardado para la próxima vez",
+        "perPlayer": "Cada jugador tiene el suyo"
+      },
+      "group": {
+        "title": "Lorebooks que se activan",
+        "label": "{{n}} lorebooks · solo cuando se activan",
+        "amount": "{{n}} lorebooks · {{how}}",
+        "count": "{{n}} lorebooks"
+      },
+      "keeps": {
+        "conversation": "todo lo dicho · las escenas antiguas se guardan resumidas",
+        "pool": "solo lo que pasa allí",
+        "thread": "sus propias llamadas anteriores",
+        "notes": "lo que escribe para otras IA",
+        "transcript": "lo que se dice, añadido por el juego y sus IA"
+      },
+      "memName": {
+        "conversation": "La conversación",
+        "pool": "Memoria de {{name}}",
+        "thread": "Historial de {{name}}",
+        "notes": "Notas de {{name}}"
+      },
+      "model": {
+        "player": "Texto · el modelo del jugador",
+        "textNamed": "Texto · {{model}}",
+        "textBuiltIn": "Texto · integrado",
+        "speech": "Voz · integrada",
+        "listening": "Escucha · integrada",
+        "video": "Vídeo · integrado",
+        "picture": "Imagen · integrada",
+        "voiceLive": "Voz · en vivo"
+      },
+      "into": {
+        "line": "La línea del jugador",
+        "voice": "La voz del jugador",
+        "game": "lo que pasa el juego",
+        "gameTakes": "lo que pasa el juego: {{what}}"
+      },
+      "when": {
+        "called": "cuando el juego la llama",
+        "wholeCall": "toda la llamada"
+      },
+      "amount": {
+        "all": "todo",
+        "allN": "{{n}}",
+        "nOf": "{{n}} de {{total}}",
+        "alwaysSent": "solo lo que siempre se envía",
+        "whileOn": "solo cuando está activo"
+      }
+    },
     "folder": {
       "fileIn": "Meter en carpeta",
       "new": "Nueva carpeta",
@@ -4786,7 +4964,7 @@
       "add": "Añadir una IA aquí",
       "open": "Abrir ajustes",
       "narratorStays": "la IA de la tarjeta sigue aquí",
-      "narratorAway": "aquí responden las IA de abajo",
+      "narratorAway": "aquí responden las IA propias de este escenario",
       "keepNarrator": "También la IA de la tarjeta",
       "dropNarrator": "Sin la IA de la tarjeta",
       "memAll": "recuerda todo el chat principal",
@@ -4804,7 +4982,7 @@
       "jobConditions": "entre bastidores · cuando un valor cumple la condición",
       "jobClosed": "entre bastidores · al cerrar un escenario",
       "jobBehind": "entre bastidores",
-      "codeCallName": "Código de la interfaz · {{file}}",
+      "codeCallName": "Una IA en {{file}}",
       "jobFromCode": "llamada desde el código · {{file}} línea {{line}}",
       "jobFromCodeHere": "llamada desde el código en este escenario",
       "memLoreMatched": "lee entradas por palabra clave",
@@ -5001,7 +5179,31 @@
       "makeOwn": "Darle a esta situación su propia IA",
       "toPlace": "Quitar esta IA y volver a un escenario normal",
       "addTyped": "Añadir una IA {{type}} a la tarjeta",
-      "cardTypeHint": "La IA propia de la tarjeta responde al jugador y no cambia de tipo; elegir otro tipo añade una IA nueva."
+      "cardTypeHint": "La IA propia de la tarjeta responde al jugador y no cambia de tipo; elegir otro tipo añade una IA nueva.",
+      "alsoKnows": "También conoce"
+    },
+    "aiBlock": {
+      "caption": "Las IA",
+      "unpin": "Cerrar",
+      "copyCall": "Copiar la llamada",
+      "copied": "Copiado",
+      "knowsNothing": "nada",
+      "knowsHanded": "solo lo que recibe",
+      "stopSharing": "Dejar de compartir",
+      "rename": "Renombrar"
+    },
+    "memoryBox": {
+      "adds": "Lo escribe",
+      "reads": "Lo lee",
+      "game": "El juego",
+      "byCode": "las líneas que escribe su código",
+      "says": "lo que dice",
+      "last": "las últimas {{n}} líneas"
+    },
+    "aiTouch": {
+      "knows": "conoce",
+      "changes": "cambia",
+      "both": "conoce · cambia"
     },
     "aiTable": {
       "view": "Tabla de IA",
@@ -5250,6 +5452,7 @@
       "triggerQuiet": "Tras un rato de silencio",
       "afterWho": "Después de que responda «{{name}}»",
       "afterCard": "Después de que responda la IA de la tarjeta",
+      "afterAny": "Después de que responda cualquier IA",
       "afterPick": "Elige una IA que responda al jugador",
       "triggerAfter": "Justo después de que responda otra IA",
       "quietSeconds": "Nadie habla durante",
@@ -5321,8 +5524,9 @@
       "code": "Código (corre en la tarjeta mientras se juega)",
       "elseMessagePlaceholder": "No hay oro suficiente, hace falta {param.precio}",
       "elseMessage": "Si no se cumplen las condiciones, decir",
-      "formulaPlaceholder": "p. ej. Ataque base * (1 + Nivel * 0.1)",
-      "formula": "Fórmula (se calcula sola)",
+      "formulaPlaceholder": "p. ej. Ataque base + Nivel * 2",
+      "formulaHint": "Con esto rellenado, sigue a las otras variables sola y la IA ya no la cambia. Para 2 de ataque más por nivel, escribe: Ataque base + Nivel * 2",
+      "formula": "Calcularla con otras variables",
       "sceneImageIntro": "Sube una imagen y escribe cuándo mostrarla. Cuando la historia llegue ahí, aparecerá sola.",
       "deleteSceneImageConfirm": "¿Eliminar la imagen de escena «{{name}}»? La IA ya no podrá mostrarla.",
       "name": "Nombre",
@@ -6221,7 +6425,10 @@
         "subtract": "menos",
         "multiply": "por",
         "toggle": "alternar",
-        "append": "añadir"
+        "append": "añadir",
+        "merge": "fusionar con",
+        "push": "agregar a la lista",
+        "delete": "borrar"
       }
     },
     "tray": {
@@ -6382,6 +6589,7 @@
       "wakeQuiet": "Tras {{n}} s de silencio · decide si habla",
       "wakeAfter": "Se activa justo después de que responda «{{name}}»",
       "wakeAfterCard": "Se ejecuta justo después de que responda la IA de la tarjeta",
+      "wakeAfterAny": "Se ejecuta justo después de que responda cualquier IA",
       "doesInterject": "Interviene con una línea · cambia valores",
       "seesScene": "La escena en vivo · la cuenta la interfaz",
       "seesSceneHint": "La interfaz de la tarjeta usa setScene para decirle a la IA qué hay en pantalla. Va en cada llamada.",
@@ -7493,6 +7701,7 @@
   "packUpdate": {
     "title": "Actualizar «{{name}}»",
     "versions": "Tienes la v{{from}}. En el mercado está la v{{to}}.",
+    "versionsOwn": "Tienes la v{{from}}. El paquete ya va por la v{{to}}.",
     "authorNote": "Lo que el autor dice que es nuevo",
     "added": "Añadido:",
     "changed": "Cambiado:",
@@ -7511,7 +7720,13 @@
     "applyShort": "Actualizar",
     "done": "«{{name}}» ya está en la v{{version}}",
     "unavailable": "No se puede cargar la nueva versión ahora.",
-    "badge": "v{{version}} disponible"
+    "badge": "v{{version}} disponible",
+    "interface": "Interfaz",
+    "nothingChanged": "Sus entradas, variables, comportamientos e interfaz coinciden con los de esta tarjeta.",
+    "doneSame": "«{{name}}» está actualizado",
+    "chooseSource": "Elige la nueva versión.",
+    "chooseFile": "Elegir un archivo",
+    "updateFrom": "Actualizar desde…"
   },
   "bundleVersion": {
     "newPack": "Paquete nuevo",
@@ -7627,6 +7842,7 @@
     "publishGo": "Publicar",
     "publishedToast": "Publicado en la Plaza",
     "unpublishedToast": "Retirado de la Plaza",
+    "savedToast": "Guardado",
     "samplesFailed": "Las muestras no salieron. Inténtalo más tarde",
     "errors": {
       "family": "Este LoRA no sirve para este modelo base",
@@ -7681,7 +7897,8 @@
       "unavailable": "La traducción no está disponible ahora. Inténtalo más tarde.",
       "running": "Este idioma ya se está traduciendo.",
       "unknown": "Algo salió mal. Inténtalo más tarde.",
-      "too_many": "Puedes tener 2 traducciones a la vez. Inténtalo cuando termine una."
+      "too_many": "Puedes tener 2 traducciones a la vez. Inténtalo cuando termine una.",
+      "nothing_changed": "El original no cambió desde la última traducción."
     },
     "fail": {
       "interrupted": "La traducción se interrumpió (reinicio del servidor).",
@@ -7689,11 +7906,13 @@
       "model_error": "El servicio de IA falló o tardó demasiado con la mayor parte del texto. Reintentar suele funcionar.",
       "save_failed": "La traducción terminó, pero no se pudo guardar el borrador.",
       "not_found": "La carta original se borró durante la traducción.",
-      "unavailable": "La traducción no está disponible ahora. Inténtalo más tarde."
+      "unavailable": "La traducción no está disponible ahora. Inténtalo más tarde.",
+      "source_changed": "El original cambió después de mostrar el precio, así que no se tradujo ni se cobró nada. Abre la actualización otra vez para ver el precio nuevo."
     },
     "notCharged": "No se te cobró.",
     "connectionLost": "Conexión inestable. La traducción sigue en segundo plano.",
     "changeLanguage": "Poner el idioma de la carta",
+    "keptWords": "Se quedan como estaban, porque las reglas o el código de la tarjeta comprueban estas palabras:",
     "problem": {
       "refused": "La IA se negó a traducir esto; queda en el original:",
       "missing": "Sin traducir; queda en el original:",
@@ -7711,11 +7930,34 @@
       "entry": "Entrada",
       "variable": "Variable",
       "behavior": "Regla",
-      "interface": "Interfaz"
+      "interface": "Interfaz",
+      "situation": "Escenario",
+      "media": "Audio o imagen",
+      "settings": "Ajustes de la carta"
     },
     "where": "{{field}} «{{name}}»",
     "listSep": ", ",
-    "openExisting": "Abrirla"
+    "openExisting": "Abrirla",
+    "changesLabel": "Cambios",
+    "changes": "{{count}} cambios",
+    "changes_one": "1 cambio",
+    "changes_other": "{{count}} cambios",
+    "noChanges": "Sin cambios",
+    "nothingChanged": "El original no cambió desde la última traducción. No hay nada que actualizar ni que pagar.",
+    "wholeCard": "Tarjeta entera, esta vez",
+    "updateAll": "Actualizar todas las versiones de idioma",
+    "notUpdatable": "No se puede actualizar desde aquí",
+    "total": "Total",
+    "startAll": "Actualizar {{count}} idiomas",
+    "startAll_one": "Actualizar 1 idioma",
+    "startAll_other": "Actualizar {{count}} idiomas",
+    "queueNote": "Se traducen hasta {{max}} idiomas a la vez. Los demás esperan y empiezan solos.",
+    "queued": "En espera",
+    "doneRow": "Listo · {{count}} mushies",
+    "failedRow": "Falló, sin cobro",
+    "nothingDone": "No había nada que actualizar. No se te cobró.",
+    "allUpToDate": "Todas las versiones de idioma están al día.",
+    "backToLanguages": "Volver a los idiomas"
   },
   "collab": {
     "liveRestoredDeleted": "Alguien eliminó «{{label}}» mientras lo editabas: se conservaron tus cambios",

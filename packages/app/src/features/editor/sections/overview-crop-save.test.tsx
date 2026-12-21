@@ -7,6 +7,9 @@ import { clientDom, loadClientModule } from "@/lib/feed-beacon.test-helpers";
 for (const outcome of ["false", "throw"] as const) {
   test(`legacy crop save keeps the dialog and selection after ${outcome}, then closes on retry`, async () => {
     const env = clientDom();
+    // The page's click handler asks "is this an Element" (phone-chrome's note fold): the class a browser has.
+    const hadElement = Object.getOwnPropertyDescriptor(globalThis, "Element");
+    Object.defineProperty(globalThis, "Element", { value: env.dom.window.Element, configurable: true, writable: true });
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async () => Response.json({ data: { galleryImages: [] } });
     const nextCrop = { x: 5, y: -10, zoom: 0.65, fit: "cover" };
@@ -42,6 +45,8 @@ for (const outcome of ["false", "throw"] as const) {
       "@/edition/slots": { IllustrationLoraField: empty, useIllustrationLorasOffered: () => false },
       "../components/debounced-field": { DebouncedInput: empty, DebouncedTextarea: empty },
       "../components/description-field": { DescriptionField: empty },
+      // The trailer video field (19 Dec) draws gallery thumbs, whose module loads a stylesheet.
+      "../components/gallery-video-field": { GalleryVideoField: empty },
       "@/features/studio/panels/blueprint/live-canon": { LiveCanonGroup: empty },
       "@/features/studio/panels/blueprint/multiplayer-group": { MultiplayerGroup: empty },
       "@/features/collab/held-for-review": { noteHeldForReview: () => {} },
@@ -80,6 +85,7 @@ for (const outcome of ["false", "throw"] as const) {
       await act(async () => root.unmount());
       globalThis.fetch = originalFetch;
       env.restore();
+      if (hadElement) Object.defineProperty(globalThis, "Element", hadElement); else Reflect.deleteProperty(globalThis, "Element");
     }
   });
 }

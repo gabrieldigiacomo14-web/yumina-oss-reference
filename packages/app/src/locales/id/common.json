@@ -117,7 +117,11 @@
       "saveWorldsToLibrary": "menyimpan dunia ke pustakamu",
       "sendMessages": "mengirim pesan",
       "viewSensitiveContent": "melihat konten Limitless",
-      "writeReviews": "menulis ulasan"
+      "writeReviews": "menulis ulasan",
+      "openChristmasPresents": "membuka hadiah Natal",
+      "bakeAtHearth": "memanggang di Perapian Emas",
+      "hangAWish": "menggantung harapan di pohon",
+      "spinChristmasWheel": "memutar roda Natal"
     },
     "signUpToContinue": "Daftar untuk melanjutkan",
     "signUpFree": "Daftar gratis",
@@ -863,6 +867,261 @@
       "sleepy": "Zzz… lima menit lagi…"
     }
   },
+  "christmas": {
+    "nav": "Natal",
+    "santa": {
+      "hello": "Selamat Natal!",
+      "claim": "Putaran hari ini belum dipakai.",
+      "signIn": "Masuk untuk putaran hari ini!",
+      "skip": "Lewati"
+    },
+    "home": {
+      "title": "Desa Natal",
+      "goEvent": "Kunjungi"
+    },
+    "calendar": {
+      "title": "Roda Harian",
+      "signInButton": "Masuk",
+      "playFirst": "Mainkan satu giliran di cerita mana saja, lalu kembali untuk putaran hari ini.",
+      "got": "Kamu dapat {{n}} mushies!",
+      "comeBack": "Kembali besok untuk putaran berikutnya.",
+      "lastDone": "Itu putaran terakhir. Selamat Natal!",
+      "over": "Roda Natal tahun ini sudah selesai.",
+      "today": "Hari ini",
+      "missed": "Terlewat",
+      "canMakeUp": "Tersedia",
+      "makeUp": "Ganti putaran yang terlewat"
+    },
+    "wheel": {
+      "spin": "Putar"
+    },
+    "failed": "Roda gagal diputar. Coba lagi sebentar lagi.",
+    "page": {
+      "leave": "Keluar dari desa",
+      "howTitle": "Cara mainnya",
+      "findStory": "Cari cerita untuk dimainkan",
+      "loadFailed": "Desa Natal gagal dimuat.",
+      "back": "Kembali ke desa",
+      "ruleWheel": "Mainkan satu giliran cerita apa saja, lalu putar roda sekali sehari. Yang terlewat bisa diganti, satu per hari.",
+      "ruleHearth": "Bermain memberimu bahan. Panggang jadi kue, {{n}} mushies per kue. Setiap kue membesarkan api bersama.",
+      "ruleFeast": "Semua kue yang dipanggang di situs ini ada di meja ini. Lihat siapa memanggang apa."
+    },
+    "hearth": {
+      "title": "Perapian Emas",
+      "goTo": "Ke Perapian Emas",
+      "step1": "Mainkan cerita atau game apa saja: kamu dapat satu bahan di menit ke-1, 3, 5, 10, dan 15 setiap hari. {{finds}} lagi tersembunyi di halaman situs setiap hari.",
+      "step2": "Panggang kue dari resep di bawah. Setiap kue memberi {{n}} mushies.",
+      "step3": "Setiap kue menambah api bersama. Saat api mencapai target, semua yang sudah memanggang otomatis mendapat bonus.",
+      "soon": "Perapian menyala pada {{date}}. Datang lagi nanti.",
+      "closed": "Perapian sudah padam untuk tahun ini. Terima kasih sudah memanggang.",
+      "closedGoals": "Target yang sudah tercapai masih bisa diambil sampai {{date}}.",
+      "signIn": "Masuk untuk mengumpulkan bahan dan memanggang kue.",
+      "signInButton": "Masuk",
+      "pantry": "Lemari bahanmu",
+      "today": "{{n}}/{{cap}} hari ini",
+      "todayFull": "Semua {{cap}} hari ini terkumpul.",
+      "bake": "Panggang",
+      "bakeLabel": "Panggang {{treat}}",
+      "bakedNow": "Dipanggang: {{treat}}. +{{n}} mushies.",
+      "bakedCount": "Dipanggang: {{n}}",
+      "book": "Panggang semua {{all}} sekali: +{{n}} mushies",
+      "bookIntro": "Buku resep: panggang keenam kue masing-masing sekali untuk +{{n}} mushies.",
+      "bookDone": "Buku resep lengkap: +{{n}} mushies",
+      "fireTitle": "Api bersama",
+      "goalNeed": "+{{reward}} mushies untuk semua yang memanggang",
+      "missing": "Bahan untuk itu masih kurang.",
+      "failed": "Gagal memanggang. Coba lagi sebentar lagi.",
+      "loadFailed": "Perapian Emas tidak bisa dimuat.",
+      "treat": {
+        "cocoa": "Cokelat Panas",
+        "gingerbread": "Kue Jahe",
+        "cookies": "Kue Gula",
+        "eggnog": "Eggnog",
+        "yule": "Kue Yule Log",
+        "tart": "Tart Cranberry"
+      },
+      "ing": {
+        "flour": "Tepung",
+        "sugar": "Gula",
+        "butter": "Mentega",
+        "egg": "Telur",
+        "milk": "Susu",
+        "cocoa": "Kakao",
+        "ginger": "Jahe",
+        "cranberry": "Cranberry"
+      },
+      "ownTitle": "Targetmu",
+      "ownGoal": "Panggang {{n}} kue",
+      "ownReward": "+{{reward}} mushies",
+      "ownNote": "Targetmu langsung dibayar saat kamu memanggang kue yang mencapainya.",
+      "nextMin": "Bahan berikutnya setelah {{n}} menit bermain.",
+      "bakeAll": "Panggang semua",
+      "bakedAll": "Kue dipanggang: {{count}} · +{{n}} mushies",
+      "allDone": "Semua tercapai",
+      "bakeOne": "Panggang satu kue untuk dapat +{{reward}} mushies",
+      "glowPaid": "Api bersama mencapai {{goal}} kue: +{{n}} mushies"
+    },
+    "tabs": {
+      "presents": "Roda Harian",
+      "wishes": "Pohon Natal",
+      "hearth": "Perapian Emas",
+      "feast": "Meja Pesta"
+    },
+    "feast": {
+      "title": "Meja Pesta",
+      "count": "hidangan di meja",
+      "start": "Kembali ke awal",
+      "newest": "Terbaru",
+      "yours": "Tempatmu",
+      "yoursCount": "Kamu memanggang {{n}}.",
+      "yoursNone": "Panggang kue dan kuenya muncul di sini.",
+      "soon": "Kue baru sampai di meja dalam semenit.",
+      "signIn": "Masuk untuk dapat kursimu sendiri.",
+      "findMine": "Cari kursiku",
+      "empty": "Meja sudah siap. Panggang kue pertama.",
+      "loadFailed": "Meja gagal dimuat.",
+      "someone": "seorang pemain",
+      "you": "Kamu",
+      "hint": "Gulir atau seret untuk menyusuri meja.",
+      "tableLabel": "Meja Pesta, {{n}} kursi",
+      "hintTouch": "Geser untuk melihat semua orang.",
+      "seatsCount": "{{n}} pembuat kue",
+      "walk": {
+        "label": "Berjalan ke Meja Pesta",
+        "skip": "Lewati"
+      }
+    },
+    "find": {
+      "label": "Bahan tersembunyi! Ambil",
+      "title": "Kamu menemukan {{ingredient}}!",
+      "line": "Sudah masuk lemari bahanmu.",
+      "more": "{{n}}/{{all}} ditemukan hari ini.",
+      "all": "Semua {{all}} hari ini sudah ketemu.",
+      "keepLooking": "Cari lagi",
+      "close": "Tutup",
+      "failed": "Gagal mengambil. Coba lagi.",
+      "hiding": "Tersembunyi hari ini:",
+      "gathered": "+1 {{ingredient}} untuk Perapian Emas ({{n}} dari {{cap}} hari ini)",
+      "gatheredMany": "+{{count}} bahan untuk Perapian Emas ({{n}} dari {{cap}} hari ini)"
+    },
+    "village": {
+      "close": "Tutup",
+      "ask": "Minta {{name}} untuk",
+      "loves": "Suka {{what}}",
+      "notNow": "Tidak sekarang",
+      "whyNot": {
+        "campfire": "Semua kursi di dekat api sudah terisi",
+        "build": "Manusia saljunya sudah selesai",
+        "snowballs": "Tidak ada yang cukup dekat untuk diajak main",
+        "tree": "Terlalu ramai di pohon sekarang",
+        "dance": "Terlalu ramai di pohon sekarang",
+        "sing": "Paduan suaranya sudah bernyanyi",
+        "follow": "Gerakkan penunjukmu di atas salju dulu",
+        "catch": "Perlu teman yang berdiri di dekatnya",
+        "tag": "Perlu teman di dekatnya, dan belum ada yang main kejar-kejaran",
+        "sleep": "Semua rumah sudah penuh"
+      },
+      "who": {
+        "Maple": {
+          "trait": "Ceria",
+          "likes": "main seluncur salju"
+        },
+        "Pip": {
+          "trait": "Ceroboh",
+          "likes": "main seluncur bersama Maple"
+        },
+        "Clove": {
+          "trait": "Tenang",
+          "likes": "marshmallow di dekat api unggun"
+        },
+        "Dozy": {
+          "trait": "Mengantuk",
+          "likes": "tidur siang di dekat api"
+        },
+        "Pepper": {
+          "trait": "Jenaka",
+          "likes": "perang bola salju"
+        },
+        "Sprout": {
+          "trait": "Usil",
+          "likes": "mengerjai teman"
+        },
+        "Bramble": {
+          "trait": "Rajin",
+          "likes": "membuat manusia salju"
+        },
+        "Holly": {
+          "trait": "Baik hati",
+          "likes": "menghias pohon"
+        },
+        "Juniper": {
+          "trait": "Suka musik",
+          "likes": "menari dan bernyanyi"
+        }
+      },
+      "do": {
+        "campfire": "Bakar marshmallow",
+        "build": "Buat manusia salju",
+        "snowballs": "Perang bola salju",
+        "tree": "Hias pohon",
+        "dance": "Menari",
+        "sing": "Nyanyi lagu Natal",
+        "sleep": "Tidur siang",
+        "angel": "Malaikat salju",
+        "cocoa": "Cokelat panas",
+        "stars": "Lihat bintang",
+        "catch": "Main lempar tangkap",
+        "tag": "Main kejar-kejaran",
+        "follow": "Ikuti aku"
+      }
+    },
+    "wish": {
+      "rule": "Gantung satu harapan atau doa di Pohon Natal dan dapatkan {{n}} mushies. Satu per orang; nama boleh tidak dicantumkan.",
+      "placeholder": "Panjatkan harapan, kirimkan doa!",
+      "deskTitle": "Buat harapan, kirim doa baik",
+      "deskPlaceholder": "Harapanmu, atau kata-kata hangat untuk semua",
+      "deskGift": "Gantung dan dapat {{n}} mushies",
+      "write": "Tulis harapan",
+      "hint": "Setiap hiasan menyimpan harapan seseorang. Buka satu untuk membacanya.",
+      "noName": "Tanpa nama",
+      "hang": "Gantung +{{n}}",
+      "save": "Simpan",
+      "change": "Ubah",
+      "anon": "Anonim",
+      "report": "Laporkan",
+      "hide": "Turunkan",
+      "top": "Kembali ke bintang",
+      "translate": "Terjemahkan",
+      "original": "Asli",
+      "hungPaid": "Sudah tergantung di pohon. +{{n}} mushies",
+      "noLinks": "Tautan tidak boleh ditulis di sini.",
+      "empty": "Tulis sesuatu dulu.",
+      "playFirst": "Main 1 giliran cerita apa saja dulu.",
+      "closed": "Pohon tahun ini sudah disimpan.",
+      "muted": "Akunmu sedang tidak bisa memposting.",
+      "failed": "Gagal menggantung. Coba lagi sebentar lagi.",
+      "careLink": "Layanan bantuan",
+      "care": "Kalau kamu sedang berat, kamu bisa bicara dengan seseorang."
+    },
+    "gifts": {
+      "title": "Hadiah di bawah pohon",
+      "tag": "Hadiah",
+      "packsTag": "Bonus Natal",
+      "packs": "Mushies di setiap paket Yume",
+      "once": "Sekali per paket",
+      "onceUntil": "Sekali per paket, sampai {{date}}",
+      "until": "Sampai {{date}}",
+      "left": "Sisa {{time}}",
+      "days": "{{d}} hr",
+      "plus": "+{{n}} mushies",
+      "xmas": "Natal",
+      "shop": "Ke toko",
+      "failed": "Belum berhasil. Tekan hadiahnya sekali lagi.",
+      "here": "Hadiahmu sudah tiba: +{{n}} mushies",
+      "ruleFree": "Tekan hadiah di bawah pohon untuk dapat {{n}} mushies.",
+      "rule": "Selama desa buka, setiap paket Yume juga membawa mushies tambahan saat pertama kali dibeli. Langsung masuk setelah kamu membayar."
+    }
+  },
   "thanksgiving": {
     "title": "Kantin Thanksgiving",
     "navLabel": "Kantin",
@@ -1189,6 +1448,7 @@
     "later": "Oke"
   },
   "storyRoom": {
+    "playerCapacity": "{{seats}} pemain",
     "title": "Ruangan",
     "online": "Multipemain",
     "openFailed": "Tidak bisa membuka ruang",

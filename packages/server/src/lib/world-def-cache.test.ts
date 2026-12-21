@@ -90,6 +90,27 @@ test("the held working copy never reaches anyone outside the card's team", async
   assert.equal((await loadSessionWorldDef(worldId, creator))?.name, "Held copy", "a warm live cache does not hide the held edit from its creator");
 });
 
+test("the team's held copy is parsed once per save of it, not once per request", async () => {
+  pendingWorldDefCache.clear();
+  const first = await loadSessionWorldDef(worldId, creator);
+  assert.equal(first?.name, "Held copy");
+  assert.equal(await loadSessionWorldDef(worldId, creator), first, "an unchanged held copy is the same parsed object, not read whole again");
+  const [row] = await db.select({ updatedAt: worldPendingEdits.updatedAt }).from(worldPendingEdits).where(eq(worldPendingEdits.worldId, worldId));
+  await db.update(worldPendingEdits).set({ schema: { ...pendingSchema, name: "Held copy v2" }, updatedAt: new Date(row!.updatedAt!.getTime() + 60_000) }).where(eq(worldPendingEdits.worldId, worldId));
+  try {
+    assert.equal((await loadSessionWorldDef(worldId, creator))?.name, "Held copy v2", "a newer save of the held copy is read");
+    assert.equal((await loadSessionWorldDef(worldId, stranger))?.name, "Live copy", "and it still reaches nobody outside the team");
+    // approved or withdrawn (no held row any more): the team plays the live copy, and the old parse is dropped
+    await db.delete(worldPendingEdits).where(eq(worldPendingEdits.worldId, worldId));
+    assert.equal((await loadSessionWorldDef(worldId, creator))?.name, "Live copy");
+    assert.equal(pendingWorldDefCache.size, 0);
+  } finally {
+    await db.delete(worldPendingEdits).where(eq(worldPendingEdits.worldId, worldId));
+    await db.insert(worldPendingEdits).values({ worldId, createdBy: creator, groupKey: worldId, status: "draft", schema: pendingSchema });
+  }
+  assert.equal((await loadSessionWorldDef(worldId, creator))?.name, "Held copy");
+});
+
 test("context requirement answers the same whether or not the version is cached", async t => {
   t.mock.method(auth.api, "getSession", async ({ headers }: { headers: Headers }) => {
     const actor = headers.get("x-test-user");

@@ -12,6 +12,7 @@ import {
 import type { StateChannel } from "@yumina/engine";
 import { loadTranscriptPosition, saveTranscriptPosition } from "../../lib/transcript-position-storage";
 import { isTranscriptPosition } from "../../../sandbox/chat/transcript-position-types";
+import { loadKeptNote, saveKeptNote } from "../../lib/kept-note";
 
 // Origins a sandbox message may legitimately carry. The iframe runs
 // `allow-scripts` WITHOUT `allow-same-origin`, so its origin is OPAQUE and
@@ -70,6 +71,8 @@ export class SandboxBridge {
   private onPlayInteraction: () => void;
   private boundListener: (event: MessageEvent) => void;
   private transcriptScope: { accountId: string; sessionId: string } | null = null;
+  /** The chat whose kept 给 AI 的话 the composer shows and reports. */
+  private keptNoteSessionId = "";
   private voiceSessionId = "";
   private voiceReadOnly = true;
   private voiceAvailable = false;
@@ -129,6 +132,7 @@ export class SandboxBridge {
       ...(install ? [install] : []),
       ...channels.values(),
       ...(suspend ? [suspend] : []),
+      ...(this.keptNoteSessionId ? [{ type: "restore-kept-note" as const, note: loadKeptNote(this.keptNoteSessionId) }] : []),
       ...this.messageQueue,
     ];
   }
@@ -234,6 +238,12 @@ export class SandboxBridge {
     if (position) this.send({ type: "restore-transcript-position", position });
   }
 
+  /** Show this chat's kept 给 AI 的话 (or none) and store the player's changes to it. */
+  restoreKeptNote(sessionId: string): void {
+    this.keptNoteSessionId = sessionId;
+    this.send({ type: "restore-kept-note", note: loadKeptNote(sessionId) });
+  }
+
   /** Tell the sandbox a parent-side SDK audio track finished, so creator code
    *  subscribed via `api.onAudioEnded` can react (e.g. play the next track). */
   sendAudioEnded(trackId: string): void {
@@ -327,6 +337,7 @@ export class SandboxBridge {
     this.messageQueue = [];
     this.pendingVoiceFrame = null;
     this.voiceSessionId = "";
+    this.keptNoteSessionId = "";
   }
 
   private handleMessage(event: MessageEvent): void {
@@ -450,6 +461,9 @@ export class SandboxBridge {
         break;
       case "composer-draft":
         this.onComposerDraft(msg.text);
+        break;
+      case "kept-note":
+        if (this.keptNoteSessionId) saveKeptNote(this.keptNoteSessionId, msg.note);
         break;
 
       case "transcript-position":

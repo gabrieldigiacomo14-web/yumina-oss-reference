@@ -5,7 +5,7 @@
 import { and, desc, eq, ilike, notInArray, or, sql } from "drizzle-orm";
 import { WORKBENCH_ELEMENT_KINDS, WORKBENCH_ELEMENTS_PER_USER_MAX, WORKBENCH_SKILL_MODES } from "@yumina/shared";
 import { db } from "../../db/index.js";
-import { user, workbenchElements, workbenchSkills } from "../../db/schema.js";
+import { user, workbenchElements, workbenchSkillMarks, workbenchSkills } from "../../db/schema.js";
 import type { ToolDefinition } from "../llm/types.js";
 import { listBlockedUsersForHiding } from "../blocks.js";
 import { generationRestricted } from "../generation/restriction.js";
@@ -14,7 +14,7 @@ import { liveCharactersForUser } from "../rig/jobs.js";
 import { createElementSchema } from "./element-schema.js";
 import { notLiveSkillSql, skillMakesLive } from "./recipes.js";
 import { elementToJson, foreignImageAssets, publicElementToJson, sharedElementSql } from "./elements.js";
-import { lockedItems } from "../club-items.js";
+import { itemLockFor, lockedItems } from "../club-items.js";
 import { viewerContentLevel } from "../../routes/image-posts.js";
 
 type Result = { ok: boolean; result?: unknown; error?: string };
@@ -170,9 +170,12 @@ export async function runListSkills(userId: string, input: Record<string, unknow
         ...(liveOpen ? [] : [notLiveSkillSql()]),
         ...(hide.length ? [notInArray(workbenchSkills.userId, hide)] : [])])))
     .orderBy(input.sort === "new" || mine ? desc(workbenchSkills.createdAt) : desc(hot)).limit(40);
+  // A recipe in its maker's club, still locked to this creator: listed, and use_recipe says it is for the club.
+  const clubOnly = await lockedItems(userId, "recipe", rows.filter((r) => r.skill.userId !== userId).map((r) => r.skill.id));
   const items = rows.map(({ skill: s, author }) => ({
     id: s.id, title: s.title, description: s.description, mode: s.mode, slots: s.slots, useCount: s.useCount, likeCount: s.likeCount,
     official: s.isOfficial, author: author ?? "", sealed: s.recipeHidden && s.userId !== userId,
+    ...(clubOnly.has(s.id) ? { clubOnly: true } : {}),
   }));
   return { ok: true, result: { recipes: items } };
 }
@@ -188,6 +191,12 @@ export async function runUseSkill(userId: string, input: Record<string, unknown>
   // A sealed recipe is never handed out (the workbench runs it on the server).
   if (row.skill.recipeHidden && row.skill.userId !== userId) {
     return { ok: false, error: "This recipe is sealed by its maker: it runs only in the workbench, which does not show its steps. The creator can use it there." };
+  }
+  // one they used while they could is theirs already (routes/workbench.ts, the same rule)
+  const usedBefore = row.skill.userId === userId || (await db.select({ usedAt: workbenchSkillMarks.usedAt }).from(workbenchSkillMarks)
+    .where(and(eq(workbenchSkillMarks.userId, userId), eq(workbenchSkillMarks.skillId, id))).limit(1))[0]?.usedAt;
+  if (!usedBefore && await itemLockFor(userId, "recipe", id)) {
+    return { ok: false, error: "This recipe is for its maker's club members. The creator can join the club from the recipe's page in the workbench." };
   }
   await db.update(workbenchSkills).set({ useCount: sql`${workbenchSkills.useCount} + 1` }).where(eq(workbenchSkills.id, id));
   return { ok: true, result: { id, title: row.skill.title, mode: row.skill.mode, slots: row.skill.slots, recipe: row.skill.recipe,

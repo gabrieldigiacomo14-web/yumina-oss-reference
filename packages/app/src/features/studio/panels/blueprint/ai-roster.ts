@@ -1,5 +1,10 @@
-import { ANY_MODULE, CARD_AI, UNPLACED_WORLDBOOK_ID, blockId, isAlwaysSendEntry, isVariableBoundEntry, resolveStation, type ModuleStation, type WorldDefinition, type Worldbook } from "@yumina/engine";
+import { ANY_MODULE, CARD_AI, UNPLACED_WORLDBOOK_ID, blockId, isAlwaysSendEntry, isVariableBoundEntry, resolveStation, type WorldDefinition, type Worldbook } from "@yumina/engine";
+import { stationName, voiceOf, workerReaders, type AiVoice } from "@yumina/engine";
 import { lensAis, type LensKind } from "./ai-lens";
+
+// Worked out in the engine, beside the rows the board and the Map draw from them.
+export { stationName, voiceOf, workerReaders };
+export type { AiVoice };
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -28,13 +33,6 @@ export interface RosterAi {
   presentIn: string[];
 }
 
-/** Who an AI talks to: the player on its turn, the player when it goes
- *  quiet, or only the other AIs. */
-export type AiVoice = "reply" | "quiet" | "behind";
-export const voiceOf = (station: Pick<ModuleStation, "kind" | "trigger">): AiVoice =>
-  station.kind === "narrator" ? "reply" : station.trigger?.on === "quiet" ? "quiet" : "behind";
-
-export const stationName = (book: Worldbook): string => book.station?.name?.trim() || book.name;
 
 /**
  * Renaming an AI renames the name it is shown and called by — `stationName`,
@@ -53,14 +51,6 @@ export function renameAiPatch(book: Worldbook, next: string): Partial<Worldbook>
   return voice ? { name, station: { ...book.station!, name } } : { name };
 }
 
-/** The AIs that read what this worker writes. Only one that talks to the
- *  player on its turn reads its wires: one that speaks when it goes quiet
- *  reads the conversation and nothing else. */
-export function workerReaders(books: Worldbook[], workerId: string): Worldbook[] {
-  return books.filter((b) => b.id !== workerId && resolveStation(b)?.kind === "narrator" && (resolveStation(b)?.inputs ?? []).some(
-    (input) => input.kind === "worker" && (input.from === workerId || input.from === ANY_MODULE),
-  ));
-}
 
 const inOrder = (a: Worldbook, b: Worldbook) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id);
 // Only a situation that is its own AI takes the narrator's place. An AI that
@@ -235,7 +225,7 @@ export function aiFrameLine(world: WorldDefinition, book: Worldbook, activationL
     : trigger.on === "turns" ? String(t("blueprint.ai.wakeTurns", { n: trigger.every }))
     : trigger.on === "conditions" ? String(t("blueprint.ai.wakeConditions"))
     : trigger.on === "quiet" ? String(t("blueprint.ai.wakeQuiet", { n: trigger.seconds }))
-    : trigger.on === "after" ? (trigger.from === CARD_AI ? String(t("blueprint.ai.wakeAfterCard")) : String(t("blueprint.ai.wakeAfter", { name: books.find((b) => b.id === trigger.from)?.name ?? "?" })))
+    : trigger.on === "after" ? (trigger.from === CARD_AI ? String(t("blueprint.ai.wakeAfterCard")) : trigger.from === ANY_MODULE ? String(t("blueprint.ai.wakeAfterAny")) : String(t("blueprint.ai.wakeAfter", { name: books.find((b) => b.id === trigger.from)?.name ?? "?" })))
     : closedName ? String(t("blueprint.ai.wakeClosed", { name: closedName })) : String(t("blueprint.ai.wakeAnyClosed"));
   const readers = workerReaders(books, book.id).map(stationName);
   // It runs only while its frame is in, so a frame that is not always in

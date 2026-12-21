@@ -39,6 +39,8 @@ const STRINGS = {
   recapStop: { en: "Stop", zh: "停止", zhHant: "停止", ja: "停止", es: "Detener", ko: "중지", id: "Berhenti", ru: "Стоп" },
   allThinking: { en: "This model spent its whole reply thinking and wrote no recap. Pick a model that doesn't think for the recap.", zh: "这个模型把整段回复都用在思考上，没写出前情提要。请给前情提要换一个不思考的模型。", zhHant: "這個模型把整段回覆都用在思考上，沒寫出前情提要。請給前情提要換一個不思考的模型。", ja: "このモデルは返答をすべて思考に使い、あらすじを書けませんでした。思考しないモデルを選んでください。", es: "Este modelo gastó toda la respuesta pensando y no escribió el resumen. Elige un modelo que no piense para el resumen.", ko: "이 모델이 답변 전체를 생각하는 데 쓰느라 요약을 작성하지 못했어요. 요약에는 생각하지 않는 모델을 선택해 주세요.", id: "Model ini menghabiskan seluruh balasannya untuk berpikir dan tidak menulis ringkasan cerita. Pilih model yang tidak berpikir untuk ringkasan cerita.", ru: "Эта модель потратила весь ответ на размышления и не написала краткое содержание. Выбери для него модель, которая не размышляет." },
   autoFold: { en: "Auto-fold · word for word {now} / {max} tokens", zh: "自动整理 · 原文 {now} / {max} token", zhHant: "自動整理 · 原文 {now} / {max} token", ja: "自動まとめ · 原文 {now} / {max} トークン", es: "Resumen automático · tal cual {now} / {max} tokens", ko: "자동 정리 · 원문 {now} / {max} 토큰", id: "Lipat otomatis · kata per kata {now} / {max} token", ru: "Автосжатие · дословно, токенов: {now} / {max}" },
+  lastPrompt: { en: "Last turn the AI read {share} of what it can read", zh: "上一回合 AI 读了可读上限的 {share}", zhHant: "上一回合 AI 讀了可讀上限的 {share}", ja: "前回 AI が読んだのは、読める上限の {share}", es: "En el último turno la IA leyó el {share} de lo que puede leer", ko: "지난 턴에 AI가 읽을 수 있는 양의 {share}를 읽었어요", id: "Giliran terakhir AI membaca {share} dari batas yang bisa dibacanya", ru: "В прошлый ход ИИ прочитал {share} от того, что может прочитать" },
+  lastPromptExact: { en: "{now} / {max} tokens", zh: "{now} / {max} token", zhHant: "{now} / {max} token", ja: "{now} / {max} トークン", es: "{now} / {max} tokens", ko: "{now} / {max} 토큰", id: "{now} / {max} token", ru: "токенов: {now} / {max}" },
   pending: { en: "{n} more after the next reply", zh: "下回合后再整理 {n} 条", zhHant: "下回合後再整理 {n} 條", ja: "次の返信後に {n} 件追加", es: "{n} más tras la próxima respuesta", ko: "다음 답변 후 {n}개 더 정리돼요", id: "{n} lagi setelah balasan berikutnya", ru: "Ещё после следующего ответа: {n}" },
   shareLean: { en: "Lean", zh: "省", zhHant: "省", ja: "節約", es: "Ligero", ko: "간결", id: "Hemat", ru: "Кратко" },
   shareStandard: { en: "Standard", zh: "标准", zhHant: "標準", ja: "標準", es: "Estándar", ko: "표준", id: "Standar", ru: "Стандарт" },
@@ -257,6 +259,39 @@ export function MemoryOverviewBar({ overview }: { overview: MemoryOverview }) {
   );
 }
 
+/** "2%", "<1%", "100%": a share of the context limit, in the reader's language. */
+export function contextShare(tokens: number, limit: number, language?: string): string {
+  const ratio = limit > 0 ? Math.max(0, tokens) / limit : 0;
+  const format = (value: number) => {
+    try {
+      return new Intl.NumberFormat(language || undefined, { style: "percent", maximumFractionDigits: 0 }).format(value);
+    } catch {
+      return `${Math.round(value * 100)}%`;
+    }
+  };
+  if (ratio > 0 && ratio < 0.01) return `<${format(0.01)}`;
+  return format(Math.min(ratio, 1));
+}
+
+/** How much of what the AI can read the newest reply used (lore, memory, history, as the provider counted it),
+ *  as a share; the exact count on hover. Its own line, apart from the bar of messages above. */
+export function LastPromptLine({ overview }: { overview: MemoryOverview }) {
+  const api = useYumina();
+  const lang = useLang();
+  const s = (key: keyof typeof STRINGS) => STRINGS[key][lang];
+  const last = overview.lastPrompt;
+  if (!last || !(last.limit > 0)) return null;
+  return (
+    <p
+      data-last-prompt=""
+      className="text-[11px] text-white/45"
+      title={fill(s("lastPromptExact"), { now: last.tokens.toLocaleString(), max: last.limit.toLocaleString() })}
+    >
+      {fill(s("lastPrompt"), { share: contextShare(last.tokens, last.limit, api.language) })}
+    </p>
+  );
+}
+
 /** The player's pinned notes: free, never auto-edited, sent every turn.
  *  `readOnly`: a guest in a public story room reads the host's notes. */
 export function PinnedNotesEditor({ overview, onSaved, readOnly = false, tall = false }: { overview: MemoryOverview; onSaved: (next: MemoryOverview) => void; readOnly?: boolean; tall?: boolean }) {
@@ -384,6 +419,7 @@ export function CoreMemoryPanel({ open, onClose }: { open: boolean; onClose: () 
               <>
                 <MemoryOverviewBar overview={overview} />
                 <RecapSection overview={overview} onChanged={setOverview} onNavigate={onClose} />
+                <LastPromptLine overview={overview} />
                 <PinnedNotesEditor overview={overview} onSaved={setOverview} />
                 <section className="flex items-center gap-2 border-t border-white/[0.06] pt-3">
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden="true" />

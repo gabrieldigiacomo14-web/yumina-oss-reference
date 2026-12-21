@@ -41,7 +41,14 @@ async function fetchWorldPayload(worldId: string, asAdmin = false): Promise<Worl
     // A taken-down card answers with its name and cover alone when it cannot be downloaded. Writing that out
     // made a file with no card in it, which then failed to import.
     if (!data?.schema || typeof data.schema !== "object") return null;
-    const schema = data.schema;
+    let schema = data.schema;
+    // A compiled copy kept on this site's CDN is only a name for a file the
+    // file's next home does not have; the card is rebuilt from its source.
+    const root = (schema as { rootComponent?: { compiled?: { codeRef?: unknown; code?: unknown } } }).rootComponent;
+    if (root?.compiled && typeof root.compiled.code !== "string") {
+      const { compiled: _ref, ...sourceRoot } = root;
+      schema = { ...schema, rootComponent: sourceRoot };
+    }
     return {
       // Stamp which project the file came from, so importing it back offers to
       // update that same card instead of making another copy. Stripped again

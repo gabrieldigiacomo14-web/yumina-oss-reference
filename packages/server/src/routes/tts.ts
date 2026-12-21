@@ -48,7 +48,8 @@ import { playerTtsPrefs, ttsOptedIn, TTS_OFF_BODY } from "../lib/tts/opt-in.js";
 import {
   TTS_MODEL,
   TTS_PRICE_USD_PER_UTF8_BYTE,
-  STUDIO_TTS_MODEL,
+  normalizeStudioLine,
+  studioTtsModel,
   TTS_MARKUP,
   TTS_MAX_TEXT_CHARS,
   isValidTtsVoice,
@@ -57,6 +58,8 @@ import {
   type TtsReadingMode,
 } from "@yumina/shared";
 import type { AppEnv } from "../lib/types.js";
+import { clubLockView, clubWithheldVoices } from "../lib/member-parts-gate.js";
+import { withoutClubLocked } from "../lib/member-parts.js";
 
 const ttsRoutes = new Hono<AppEnv>();
 
@@ -120,6 +123,21 @@ function parseVoice(raw: unknown): string | undefined {
   return typeof raw === "string" && isValidTtsVoice(raw) ? resolveTtsVoiceAlias(raw) : undefined;
 }
 
+/** Whether a voice is one of these withheld ones (a mark may name a retired id: it maps forward like a request's). */
+export function clubVoiceCheck(withheld: ReadonlySet<string>): (voice: string | undefined) => boolean {
+  if (withheld.size === 0) return () => false;
+  const resolved = new Set([...withheld, ...[...withheld].map((v) => parseVoice(v)).filter((v): v is string => !!v)]);
+  return (voice) => !!voice && resolved.has(voice);
+}
+
+/** The voice a line is read in when the one asked for may be kept for the creator's club: the asked one when it is
+ *  not, else the card's narrator voice when that one is not, else the player's fallback (or the default). */
+export function clubVoiceFor(asked: string | undefined, narrator: string | undefined, fallback: string | undefined, locked: (voice: string | undefined) => boolean): string | undefined {
+  if (!locked(asked)) return asked;
+  if (narrator && !locked(narrator)) return narrator;
+  return locked(fallback) ? undefined : fallback;
+}
+
 /** Provider statuses that mean "this request can't be served as asked" —
  *  with a voice set, overwhelmingly a voice that no longer exists upstream
  *  (fish.audio owners can delete marketplace voices at any time). */
@@ -176,7 +194,7 @@ async function synthesizeAndBill(opts: {
   /** Already-resolved key for this request (the session endpoint resolves it
    *  once for casting and every segment). */
   key?: TtsKey | null;
-  /** The voice model; readouts use TTS_MODEL, the audio studio STUDIO_TTS_MODEL. */
+  /** The voice model; readouts use TTS_MODEL, the audio studio one of STUDIO_TTS_MODELS. */
   model?: string;
 }): Promise<
   | { ok: true; body: { url: string; cached: boolean; credits: number; voiceFallback?: boolean; hash: string; words?: WordTiming[] } }
@@ -396,19 +414,29 @@ async function synthesizeAndBill(opts: {
   return { ok: true, body: { url, cached: false, credits: charged, hash, ...fallbackMark, ...(words?.length ? { words } : {}) } };
 }
 
-/** The card's characters, narrator voice and language, for casting. */
-async function loadCastWorld(worldId: string | null): Promise<CastWorld & { stamp: string }> {
+/** The card's characters, narrator voice and language, for casting. With a viewer: what the creator keeps for their
+ *  club above that viewer's rank is not in it (characters of a withheld situation, withheld voices). */
+async function loadCastWorld(worldId: string | null, viewer?: { userId: string; sessionId: string }): Promise<CastWorld & { stamp: string }> {
   if (!worldId) return { entries: [], stamp: "none" };
   const [row] = await db
-    .select({ schema: worlds.schema, language: worlds.language, updatedAt: worlds.updatedAt })
+    .select({ schema: worlds.schema, language: worlds.language, updatedAt: worlds.updatedAt, creatorId: worlds.creatorId, clubLocked: worlds.clubLocked })
     .from(worlds)
     .where(eq(worlds.id, worldId));
-  const schema = (row?.schema ?? {}) as { entries?: CastWorld["entries"]; settings?: { narratorVoice?: string } };
+  let schema = (row?.schema ?? {}) as { entries?: CastWorld["entries"]; settings?: { narratorVoice?: string } };
+  let stamp = row?.updatedAt ? new Date(row.updatedAt).getTime().toString(36) : "0";
+  if (row && viewer && row.clubLocked) {
+    const view = await clubLockView({ id: worldId, creatorId: row.creatorId, clubLocked: row.clubLocked }, schema, viewer.userId, { sessionId: viewer.sessionId });
+    if (view.withheld) {
+      schema = withoutClubLocked(schema, view.locked, view.standing);
+      // two viewers who miss different parts never share a cast plan
+      stamp += `:club-${createHash("sha256").update(JSON.stringify(view.standing)).digest("hex").slice(0, 10)}`;
+    }
+  }
   return {
     entries: Array.isArray(schema.entries) ? schema.entries : [],
     narratorVoice: schema.settings?.narratorVoice ?? null,
     language: row?.language ?? null,
-    stamp: row?.updatedAt ? new Date(row.updatedAt).getTime().toString(36) : "0",
+    stamp,
   };
 }
 
@@ -546,10 +574,18 @@ ttsRoutes.post("/sessions/:sessionId/tts", async (c) => {
     return c.json({ error: "Nothing speakable in this message", code: "EMPTY_TEXT" }, 400);
   }
 
-  const voice = parseVoice(body.voice);
+  // A voice the creator keeps for their club above this player's rank (or the room's lowest player's) is never
+  // spoken for them: the card's narrator voice stands in when that one is theirs, else their own voice, else the
+  // default (lib/member-parts.ts).
+  const [clubWorld] = await db.select({ id: worlds.id, creatorId: worlds.creatorId, clubLocked: worlds.clubLocked, narrator: sql<string | null>`${worlds.schema} #>> '{settings,narratorVoice}'` })
+    .from(worlds).where(eq(worlds.id, session.worldId)).limit(1);
+  const withheldVoices = clubWorld ? await clubWithheldVoices(clubWorld, currentUser.id, { sessionId }) : new Set<string>();
+  const voiceLocked = clubVoiceCheck(withheldVoices);
+  const allowedVoice = (v: string | undefined) => (voiceLocked(v) ? undefined : v);
   // A card's (or custom) voice can vanish upstream; the client names what to
   // fall back to — normally the player's own voice.
-  const fallbackVoice = parseVoice(body.fallbackVoice);
+  const fallbackVoice = allowedVoice(parseVoice(body.fallbackVoice));
+  const voice = clubVoiceFor(parseVoice(body.voice), parseVoice(clubWorld?.narrator ?? undefined), fallbackVoice, voiceLocked);
 
   // ── Concurrency gate (shares the side-call pool with api.ai.complete) ──
   // Credits are deducted only after synthesis, so without this cap the
@@ -566,14 +602,14 @@ ttsRoutes.post("/sessions/:sessionId/tts", async (c) => {
     if (body.casting === true && castingEnabled()) {
       const cast: Record<string, string> = {};
       if (body.cast && typeof body.cast === "object") {
-        for (const [k, v] of Object.entries(body.cast).slice(0, 64)) if (typeof v === "string" && k.length <= 32) cast[k] = v;
+        for (const [k, v] of Object.entries(body.cast).slice(0, 64)) if (typeof v === "string" && k.length <= 32 && !voiceLocked(parseVoice(v))) cast[k] = v;
       }
       const picks: Record<string, string> = {};
       if (body.picks && typeof body.picks === "object") {
-        for (const [k, v] of Object.entries(body.picks).slice(0, 64)) if (typeof v === "string" && k.length <= 32) picks[k] = v;
+        for (const [k, v] of Object.entries(body.picks).slice(0, 64)) if (typeof v === "string" && k.length <= 32 && !voiceLocked(parseVoice(v))) picks[k] = v;
       }
-      const playerVoice = parseVoice(body.playerVoice) ?? fallbackVoice;
-      const world = await loadCastWorld(session.worldId);
+      const playerVoice = allowedVoice(parseVoice(body.playerVoice)) ?? fallbackVoice;
+      const world = await loadCastWorld(session.worldId, { userId: currentUser.id, sessionId });
       // Casting runs on the player's own OpenRouter key when the readout will.
       const key = await resolveTtsKey(currentUser.id);
       const plan = await planCached({
@@ -602,7 +638,7 @@ ttsRoutes.post("/sessions/:sessionId/tts", async (c) => {
           sessionId,
           text: seg.plain.trim(),
           spoken: seg.spoken.trim(),
-          voice: seg.voice,
+          voice: voiceLocked(seg.voice) ? (world.narratorVoice ?? playerVoice ?? undefined) : seg.voice,
           fallbackVoice: playerVoice,
           key,
         }),
@@ -639,7 +675,7 @@ ttsRoutes.post("/sessions/:sessionId/tts", async (c) => {
     // The card named the voice: say whose line it is when the request says so, or when the voice is one
     // character's own.
     const named = typeof body.speaker === "string" ? body.speaker.trim().slice(0, 64) : "";
-    const speaker = named || (voice ? speakerForVoice(await loadCastWorld(session.worldId).catch(() => ({ entries: [] })), voice) : undefined);
+    const speaker = named || (voice ? speakerForVoice(await loadCastWorld(session.worldId, { userId: currentUser.id, sessionId }).catch(() => ({ entries: [] })), voice) : undefined);
     if (!speaker) return c.json(result.body);
     const { url, words } = result.body;
     return c.json({ ...result.body, segments: [{ url, ...(words ? { words } : {}), ...segmentMeta({ speaker, kind: "dialogue" }) }] });
@@ -719,7 +755,8 @@ ttsRoutes.post("/tts/preview", async (c) => {
 
 // ── POST /tts/say — a line in a chosen voice: the audio studio's 配音 and 我的声音's 试一句 ──
 //
-// Read by STUDIO_TTS_MODEL (Fish Drama 3: bracketed cues are acted, not read). `keep: true` is 配音: the line is
+// Read by the model the creator picked (`model`, one of STUDIO_TTS_MODELS: Fish S3 Pro by default, or Drama 3; both act
+// bracketed cues instead of reading them), STUDIO_TTS_MODEL when none is sent. `keep: true` is 配音: the line is
 // also saved as the creator's own audio asset (users/<id>/audio/voice/…), listed with their music and tools'
 // runs, and usable in a card. A kept line is billed like any other line; keeping it costs nothing more.
 
@@ -731,7 +768,7 @@ const KEEP_EXPECTED_BYTES = 1024 * 1024;
 
 ttsRoutes.post("/tts/say", async (c) => {
   const currentUser = c.get("user");
-  let body: { voice?: unknown; text?: unknown; keep?: unknown; name?: unknown };
+  let body: { voice?: unknown; text?: unknown; keep?: unknown; name?: unknown; model?: unknown };
   try {
     body = await c.req.json();
   } catch {
@@ -740,7 +777,8 @@ ttsRoutes.post("/tts/say", async (c) => {
   const keep = body.keep === true;
   const max = keep ? KEEP_MAX_CHARS : SAY_MAX_CHARS;
   const voice = parseVoice(body.voice);
-  const text = typeof body.text === "string" ? body.text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim() : "";
+  const text = typeof body.text === "string" ? normalizeStudioLine(body.text) : "";
+  const model = studioTtsModel(body.model);
   if (!voice) return c.json({ error: "Pick a voice", code: "INVALID_VOICE" }, 400);
   if (!text || text.length > max) return c.json({ error: `Write a line (up to ${max} characters)`, code: "INVALID_TEXT" }, 400);
 
@@ -766,8 +804,8 @@ ttsRoutes.post("/tts/say", async (c) => {
     return c.json({ error: "Too many voice requests in flight. Please wait.", code: "CONCURRENT_LIMIT", retryAfter: 5 }, 429);
   }
   try {
-    // The creator writes their own cues for Drama 3; nothing is added to the line.
-    const result = await synthesizeAndBill({ userId: currentUser.id, sessionId: null, text, voice, model: STUDIO_TTS_MODEL });
+    // The creator writes their own cues; nothing is added to the line.
+    const result = await synthesizeAndBill({ userId: currentUser.id, sessionId: null, text, voice, model });
     if (!result.ok) {
       if (result.retryAfter !== undefined) c.header("Retry-After", String(result.retryAfter));
       return c.json(errorBody(result), result.status);

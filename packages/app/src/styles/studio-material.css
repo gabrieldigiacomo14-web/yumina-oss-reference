@@ -101,6 +101,18 @@
   border-color: var(--studio-line);
   box-shadow: var(--studio-top-light), var(--studio-bottom-shade), var(--studio-drop);
 }
+/* A block that is a sheet of its own inside a tile: the lore, the variables, the memory each read as
+   one box (owner, 12/14). Lighter than a sheet standing alone: the tile's tray is under it. */
+@utility studio-glass-box {
+  background: rgba(24, 26, 36, 0.66);
+  border-color: var(--studio-line);
+  box-shadow: var(--studio-top-light), 0 10px 24px -18px rgba(0, 0, 0, 0.9);
+}
+/* The open tile those boxes stand in: an outline and a breath of fill, so the boxes are the sheets. */
+@utility studio-glass-tray {
+  background: rgba(24, 26, 36, 0.22);
+  border-color: rgba(255, 255, 255, 0.06);
+}
 /* Floating chrome over the desk: the toolbar, the zoom buttons, menus. */
 @utility studio-pill {
   background: rgba(24, 26, 36, 0.7);

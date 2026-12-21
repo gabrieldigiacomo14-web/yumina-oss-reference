@@ -39,6 +39,8 @@ import { PHONE_VIEW_MODE_STORAGE_KEY, VIEW_MODE_STORAGE_KEY, matchesPhone, readS
 import { prepareStudioEntry } from "@/features/editor/editor-entry";
 import { NoApiKeyNotice, isNoApiKeyError } from "../components/no-api-key-notice";
 import { playtestAffectingChange } from "./playtest-stale";
+import { ClubPlayAsPicker } from "@/edition/slots";
+import { setPlaytestTier, usePlaytestTier } from "../lib/playtest-tier";
 import type { WorldDefinition } from "@yumina/engine";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
@@ -127,6 +129,15 @@ function PlaytestSession({ desk, banner, onStop }: { desk: boolean; banner: stri
   const aiPlaytest = useStudioStore((s) => s.aiPlaytest);
   const aiPlaying = !!aiPlaytest && !aiPlaytest.done;
   const stageAssistant = useStudioStore((s) => s.stageAssistant);
+  // Who the creator plays as (a club tier, a non-member, or everything): the session is started that way, and a new
+  // choice starts it again (lib/playtest-tier.ts).
+  const tier = usePlaytestTier(serverWorldId);
+  const tierRef = useRef(tier);
+  tierRef.current = tier;
+  const tierPicker = (compact: boolean) => serverWorldId ? (
+    <ClubPlayAsPicker worldId={serverWorldId} value={tier} onChange={(next) => setPlaytestTier(serverWorldId, next)}
+      disabled={status === "booting" || streaming || aiPlaying} compact={compact} />
+  ) : null;
 
   const updateViewMode = (mode: ViewMode) => {
     setViewMode(mode);
@@ -181,7 +192,7 @@ function PlaytestSession({ desk, banner, onStop }: { desk: boolean; banner: stri
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ worldId: serverWorldId, ephemeral: true }),
+        body: JSON.stringify({ worldId: serverWorldId, ephemeral: true, ...(tierRef.current ? { clubPlayAs: tierRef.current } : {}) }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -230,6 +241,8 @@ function PlaytestSession({ desk, banner, onStop }: { desk: boolean; banner: stri
   // ── Delete the current session (called on unmount and on reset) ──
   async function deletePlaytestSession(id: string | null) {
     if (!id) return;
+    // The assistant's finished run is gone once deleted: the next playtest must not open it.
+    if (useStudioStore.getState().aiPlaytest?.sessionId === id) useStudioStore.setState({ aiPlaytest: null });
     useChatStore.getState().stopRuntimeRecording(id);
     if (useChatStore.getState().session?.id === id) {
       const chat = useChatStore.getState();
@@ -295,6 +308,15 @@ function PlaytestSession({ desk, banner, onStop }: { desk: boolean; banner: stri
     return () => clearTimeout(timer);
   }, [worldDraft, status, stale]);
 
+  // A new tier is a new session: what the player gets is decided when it starts.
+  const tierShown = useRef(tier);
+  useEffect(() => {
+    if (tierShown.current === tier) return;
+    tierShown.current = tier;
+    void handleReset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tier]);
+
   // ── Reset: delete current session, create a fresh one. ──
   async function handleReset(startId = selectedStartId) {
     if (useChatStore.getState().isStreaming || status === "booting" || aiPlaying) return;
@@ -314,6 +336,7 @@ function PlaytestSession({ desk, banner, onStop }: { desk: boolean; banner: stri
   // start row instead of taking a header row of their own.
   const controls = (
     <>
+      {tierPicker(true)}
       <div
         className="flex items-center gap-0.5 rounded-md border border-border/70 bg-card/50 p-0.5"
         role="group"
@@ -410,6 +433,7 @@ function PlaytestSession({ desk, banner, onStop }: { desk: boolean; banner: stri
             {serverWorldId && <>
               <PlaytestStarts worldId={serverWorldId} sessionId={sessionId} selectedId={selectedStartId}
                 onSelect={setSelectedStartId} onRun={handleReset} busy={status === "booting"} desk />
+              {tierPicker(tight)}
               <DeskSep />
             </>}
             <div className="flex items-center gap-1" role="group" aria-label={t("studio.playtest.viewModeGroup")}>
@@ -522,6 +546,7 @@ function PlaytestSession({ desk, banner, onStop }: { desk: boolean; banner: stri
               <PlaytestStarts worldId={serverWorldId} sessionId={sessionId} selectedId={selectedStartId}
                 onSelect={setSelectedStartId} onRun={handleReset} busy={status === "booting"} desk />
             </div>}
+            {tierPicker(true)}
             <button type="button" onClick={() => void handleReset()} disabled={status === "booting" || streaming} className={deskBtn(false, true)}
               title={t("studio.playtest.restart")} aria-label={t("studio.playtest.restart")} data-phone-play-restart="">
               <RotateCcw className={cn("h-[18px] w-[18px]", status === "booting" && "animate-spin")} />

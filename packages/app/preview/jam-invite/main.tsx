@@ -28,7 +28,7 @@ const data: InviteHomeData = {
     { name: "Rei", state: "joined" }, { name: "Haruka with a long name", state: "joined" },
   ],
   race: { prizes: ["$1,000", "$600", "$400", "$300", "$200"], rank: fresh ? null : 12, gap: fresh ? null : 4 },
-  when: { season: "Dec 2 to Mar 14", yume: "7 days after a friend starts playing", mushies: "every Thursday", cash: "on Mar 18" },
+  when: { season: "Dec 2 to Mar 14", yume: "7 days after a friend starts playing", mushies: "every week, next Thu, Dec 10, 8:00 AM", cash: "on Mar 18" },
 };
 
 function Old() {

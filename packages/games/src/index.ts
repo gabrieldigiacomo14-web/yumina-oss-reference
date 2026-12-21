@@ -118,8 +118,8 @@ export type ListenEvent =
   | { k: "ready"; model: string }
   /** Input loudness, 0 to 1, for an "I'm listening" ring. */
   | { k: "level"; v: number }
-  /** The player started speaking. */
-  | { k: "speech" }
+  /** The player started speaking; `id`, when the model gives one, is the utterance's, as its `partial` and `final` will carry it. */
+  | { k: "speech"; id?: string }
   /** The player stopped speaking. */
   | { k: "pause" }
   /** The words so far for one utterance; `id` stays the same until its `final`. */
@@ -127,7 +127,7 @@ export type ListenEvent =
   /** One utterance, finished. This is what to send as the player's line. */
   | { k: "final"; id: string; text: string };
 
-export type ListenResult = { ok: true } | { ok: false; reason: "busy" | "unsupported" | "denied" | "unavailable" | "rate-limited" | "error" };
+export type ListenResult = { ok: true } | { ok: false; reason: "busy" | "unsupported" | "denied" | "unavailable" | "rate-limited" | "no-balance" | "error" };
 
 export interface ListenOptions {
   onEvent: (e: ListenEvent) => void;
@@ -137,10 +137,12 @@ export interface ListenOptions {
   hint?: string;
   /**
    * "mini" (default): the line a moment after the player stops. "4o": the same from a larger
-   * model. "live": words while they are still talking and no `final`, so take a `partial` once
-   * its text has stopped changing; it does not use `hint` or `silenceMs`.
+   * model. "gpt": the same from gpt-transcribe, the model OpenAI replaces both with (they shut
+   * down 2027-02-26); paid only for speech. "live": words while they are still talking and no
+   * `final`, so take a `partial` once its text has stopped changing; it does not use `hint` or
+   * `silenceMs`, and it costs every second the session is open, silence included.
    */
-  variant?: "mini" | "4o" | "live";
+  variant?: "mini" | "4o" | "gpt" | "live";
   /** How long a silence ends an utterance, 200 to 1200 ms. Defaults to 450. */
   silenceMs?: number;
 }
@@ -156,6 +158,9 @@ export interface Listening {
 /** A listening session runs at most this long; open another one to go on. */
 const LISTEN_MAX_MS = 15 * 60_000;
 const LISTEN_LEVEL_INTERVAL_MS = 66;
+const LISTEN_STUCK_TURN_MS = 2200;
+/** A session reports the speech it carried (which the player pays for) once a minute of it has gathered. */
+const LISTEN_REPORT_MS = 60_000;
 
 export class YuminaError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -230,7 +235,7 @@ export interface Capabilities {
   pays: string;
   /** Whether the player must sign in before the game can call. */
   signIn: boolean;
-  /** Each feature by name: turns, turnStream, memory, cards, worlds, worldStream, worldCallAi, worldQuiet, ownKey, playerAccount, chatCompletions, models, speech, quests. */
+  /** Each feature by name: turns, turnStream, memory, cards, worlds, worldStream, worldCallAi, worldQuiet, ownKey, playerAccount, chatCompletions, models, speech, quests, and later ones such as worldMemory. */
   features: Record<string, boolean>;
 }
 
@@ -329,6 +334,8 @@ export interface AiAnswer {
   fields: Record<string, unknown>;
   /** True when the model failed and the card's own fallback line stands in. */
   fallback: boolean;
+  /** True when the last try ran out of the time the card gives this AI. Only set with `fallback`. */
+  timedOut?: boolean;
 }
 
 /**
@@ -394,6 +401,21 @@ export class World {
         spoke: out.spoke === true, reason: (out.reason as "none" | "not-due" | null) ?? null, speaker: (out.speaker as { id: string; name: string } | null) ?? null,
         events: (out.events as WorldEvent[]) ?? [], variables: this.session.state.variables, cost: ((out.yumina ?? {}) as { cost?: number }).cost ?? 0,
       };
+    });
+  }
+
+  /**
+   * Adds a line to a memory the card lets your game write to (the card declares it:
+   * `memories: [{ id, name, kind: "transcript" }]`). Say who spoke, the words, and optionally a small
+   * stamp of the moment (`data`). An AI that names the memory is handed its last lines when you call
+   * it, so your game keeps no transcript of its own. No model is called and nothing is charged.
+   * Ask `supports("worldMemory")` first on a host that may be older.
+   */
+  addToMemory(memory: string, line: { who?: string; text: string; data?: unknown }, options: { signal?: AbortSignal } = {}): Promise<{ line: { who: string; text: string; data?: unknown } }> {
+    return this.client.enqueue(async () => {
+      const out = await this.client.post("/worlds/memory", { card: this.card, memory, line, ...(this.session ? { session: this.session } : {}) }, options.signal);
+      this.session = out.session as WorldSession;
+      return { line: out.line as { who: string; text: string; data?: unknown } };
     });
   }
 
@@ -807,7 +829,9 @@ export class Yumina {
   /**
    * Open the microphone and hear the player (browsers only). One WebRTC connection carries the
    * microphone to a transcription session that Yumina opens, so no key is in the page; the words
-   * come back through `onEvent` while the player talks. Free to the player.
+   * come back through `onEvent` while the player talks. The player pays for the speech a session
+   * carries, at cost x 1.2 (about 5.4 mushies a minute of speech with "gpt"); with none left it ends
+   * with `no-balance`.
    *
    * It runs beside turns, not in their queue: send each `final` to `say`, and `pause(true)`
    * while a character's voice plays. One session at a time; a second call ends with `busy`.
@@ -835,11 +859,34 @@ export class Yumina {
     // Speech sent, as this page counts it: reported when the session closes.
     let speechMs = 0;
     let speechAt = 0;
+    // live is paid for every second it is open; the others for the speech they hear
+    let openAt = 0;
+    // the turn detector now and then hears speech start and never its end: after this long quiet the page ends the turn itself
+    let lastLoud = 0;
+    let events: RTCDataChannel | null = null;
     let over = false;
     let settle!: (result: ListenResult) => void;
     const ended = new Promise<ListenResult>((resolve) => { settle = resolve; });
     const emit = (event: ListenEvent) => { if (!over) options.onEvent(event); };
-    const endSpeech = () => { if (speechAt) { speechMs += Date.now() - speechAt; speechAt = 0; } };
+    // The player pays for the speech a session carries: it is reported (and charged) a minute of speech at a time,
+    // whatever is left when the session ends, and what is pending when the page is hidden or closed.
+    let reported = 0;
+    const carried = () => model === "gpt-live-transcribe" ? (openAt ? Date.now() - openAt : 0) : speechMs + (speechAt ? Date.now() - speechAt : 0);
+    const report = (all: boolean) => {
+      const ms = Math.round(carried() - reported);
+      if (!model || ms <= 0 || (!all && ms < LISTEN_REPORT_MS)) return;
+      reported += ms;
+      // keepalive: the report still leaves when the page is closing.
+      void this.call("/listen/usage", {
+        method: "POST", keepalive: true, headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model, speechMs: ms }),
+      }).catch(() => undefined);
+    };
+    const doc = typeof document === "undefined" ? null : document;
+    const onHide = () => { if (!doc || doc.visibilityState === "hidden") report(true); };
+    if (typeof addEventListener === "function") addEventListener("pagehide", onHide);
+    doc?.addEventListener("visibilitychange", onHide);
+    const endSpeech = () => { if (speechAt) { speechMs += Date.now() - speechAt; speechAt = 0; report(false); } };
     const finish = (result: ListenResult) => {
       if (over) return;
       over = true;
@@ -849,13 +896,9 @@ export class Yumina {
       stream?.getTracks().forEach((t) => t.stop());
       void ctx?.close().catch(() => {});
       endSpeech();
-      if (model && speechMs > 0) {
-        // keepalive: the report still leaves when the page is closing.
-        void this.call("/listen/usage", {
-          method: "POST", keepalive: true, headers: { "content-type": "application/json" },
-          body: JSON.stringify({ model, speechMs: Math.round(speechMs) }),
-        }).catch(() => undefined);
-      }
+      report(true);
+      if (typeof removeEventListener === "function") removeEventListener("pagehide", onHide);
+      doc?.removeEventListener("visibilitychange", onHide);
       if (this.listening === session) this.listening = null;
       settle(result);
     };
@@ -877,15 +920,15 @@ export class Yumina {
         const track = mic.getAudioTracks()[0]!;
         track.enabled = !paused;
         peer.addTrack(track, mic);
-        const channel = peer.createDataChannel("oai-events");
+        const channel = events = peer.createDataChannel("oai-events");
         const items = new Map<string, string>();
         channel.onmessage = (message) => {
           let ev: { type?: string; item_id?: string; delta?: string; transcript?: string };
           try { ev = JSON.parse(String(message.data)); } catch { return; }
           switch (ev.type) {
             case "input_audio_buffer.speech_started":
-              if (!speechAt) speechAt = Date.now();
-              emit({ k: "speech" });
+              if (!speechAt) speechAt = lastLoud = Date.now();
+              emit(ev.item_id ? { k: "speech", id: String(ev.item_id) } : { k: "speech" });
               break;
             case "input_audio_buffer.speech_stopped":
               endSpeech();
@@ -925,13 +968,14 @@ export class Yumina {
         } catch (error) {
           const status = error instanceof YuminaError ? error.status : 0;
           // 404: a host from before it could listen.
-          finish({ ok: false, reason: status === 429 ? "rate-limited" : status === 503 || status === 404 ? "unavailable" : "error" });
+          finish({ ok: false, reason: status === 429 ? "rate-limited" : status === 402 ? "no-balance" : status === 503 || status === 404 ? "unavailable" : "error" });
           return;
         }
         if (over) return;
         model = res.headers.get("x-voice-model") ?? "";
         await peer.setRemoteDescription({ type: "answer", sdp: await res.text() });
         if (over) return;
+        openAt = Date.now();
 
         // Input level, for the game's "I'm listening" ring.
         try {
@@ -948,6 +992,13 @@ export class Yumina {
             let sum = 0;
             for (const value of samples) sum += ((value - 128) / 128) ** 2;
             const level = Math.round(Math.min(1, Math.sqrt(sum / samples.length) * 4) * 20) / 20;
+            const now = Date.now();
+            if (level > 0.08) lastLoud = now;
+            else if (speechAt && model !== "gpt-live-transcribe" && now - lastLoud > LISTEN_STUCK_TURN_MS && events?.readyState === "open") {
+              try { events.send(JSON.stringify({ type: "input_audio_buffer.commit" })); } catch { /* closed */ }
+              endSpeech();
+              emit({ k: "pause" });
+            }
             if (level !== last) { last = level; emit({ k: "level", v: level }); }
           }, LISTEN_LEVEL_INTERVAL_MS);
         } catch { /* the level is optional */ }

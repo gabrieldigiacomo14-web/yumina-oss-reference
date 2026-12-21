@@ -2945,6 +2945,7 @@
         "apply_changes": "Several changes",
         "edit_ui_doc": "Edit the interface",
         "read_ui_doc": "Read the interface",
+        "read_map": "Look at the Map",
         "read_entities": "Look through the card",
         "read_entity": "Look through the card",
         "grep_world": "Search the card",

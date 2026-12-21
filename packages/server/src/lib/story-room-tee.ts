@@ -5,7 +5,9 @@ import { findOpenRoomForSession, storyRoomChannel } from "./story-rooms.js";
 type SSEMessage = Parameters<SSEStreamingApi["writeSSE"]>[0];
 
 /** The host's own receipts: never forwarded to the other people in the room. */
-const PRIVATE_DONE_KEYS = ["promptTrace", "credits", "consentNeeded"] as const;
+const PRIVATE_DONE_KEYS = ["promptTrace", "credits", "consentNeeded", "playerNote"] as const;
+/** An "out of mushies" error says how many the host has left: that number stays with the host too. */
+const PRIVATE_ERROR_KEYS = ["balance"] as const;
 
 type Publish = (key: string, event: string, payload: Record<string, unknown>) => Promise<void>;
 
@@ -37,7 +39,14 @@ export class StoryRoomTee {
     if (typeof message.data !== "string") return;
     let data: unknown = message.data;
     try { data = JSON.parse(message.data); } catch { /* keep the raw string */ }
-    if (event === "error") this.errored = true;
+    if (event === "error") {
+      this.errored = true;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        const failure = { ...(data as Record<string, unknown>) };
+        for (const key of PRIVATE_ERROR_KEYS) delete failure[key];
+        data = failure;
+      }
+    }
     if (event === "done" && data && typeof data === "object") {
       const done = { ...(data as Record<string, unknown>) };
       if (typeof done.messageId === "string") this.messageId = done.messageId;

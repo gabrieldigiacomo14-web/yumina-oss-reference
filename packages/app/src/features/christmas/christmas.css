@@ -1,0 +1,317 @@
+/* Christmas 2026: the site's own dark card and gold, a little warm red, light snow.
+   Motion is transforms and opacity only (no filters, masks or blur on big areas). */
+
+/* ── Top-bar gift ───────────────────────────────────────────────────────── */
+.christmas-entry {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  transition: background-color 150ms ease-out;
+}
+.christmas-entry:hover { background: rgba(255, 255, 255, 0.05); }
+.christmas-entry svg { transform-origin: 50% 90%; transition: transform 200ms ease-out; }
+.christmas-entry:hover svg { transform: rotate(-6deg) scale(1.08); }
+.christmas-entry__dot {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--color-gold);
+  box-shadow: 0 0 0 2px var(--color-card);
+}
+
+/* Something in the village is yours to take right now: a small red dot at the top right of it. Flat: one red,
+   no highlight, no ring, no shadow under it, only a breath of its own colour round the edge (Jason, Dec 21, after
+   a ringed dot, a painted bauble and a shaded dot: "就是小红点，不需要这样的质感…不要立体"). Never on the ways in
+   to the village. */
+.xmas-dot { position: absolute; width: 6px; aspect-ratio: 1; border-radius: 50%; background: #EA443C; box-shadow: 0 0 3px rgba(255, 84, 70, 0.55); pointer-events: none; }
+@keyframes xmas-dot-in { from { opacity: 0; scale: 0.2; } }
+
+/* ── Shared ─────────────────────────────────────────────────────────────── */
+.christmas-title { margin: 0; font-size: 21px; font-weight: 800; color: #F4ECDD; }
+.christmas-line { margin: 0; max-width: 360px; color: rgba(236, 228, 214, 0.78); font-size: 13.5px; line-height: 1.6; }
+.christmas-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+  min-width: 180px;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  background: var(--color-gold);
+  color: #1D1508;
+  font-size: 14.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.christmas-button:not(:disabled):hover { transform: translateY(-1px); filter: brightness(1.08); }
+.christmas-button:disabled { opacity: 0.6; }
+
+/* Light snow, inside its parent. */
+.christmas-snow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.christmas-snow span {
+  position: absolute;
+  top: -8px;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.6);
+  opacity: var(--op);
+  animation: christmas-snow-fall var(--dur) linear infinite;
+  animation-delay: var(--delay);
+}
+.christmas-snow--screen { position: fixed; }
+
+@keyframes christmas-snow-fall {
+  to { transform: translate3d(16px, 105vh, 0); }
+}
+
+/* ── The popup (the daily wheel) ─────────────────────────────────────────── */
+.modal-backdrop.christmas-overlay { background-color: rgb(8 8 12 / 55%); }
+.christmas-card.christmas-card {
+  isolation: isolate;
+  overflow-x: hidden;
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--color-gold) 35%, transparent);
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(158, 59, 53, 0.22) 0%, transparent 60%),
+    var(--color-card);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+}
+
+.painted-mushie { display: block; height: auto; }
+.painted-mushie--flip { transform: scaleX(-1); }
+
+/* ── Home page: the banner ─────────────────────────────────────────── */
+.christmas-home { margin-bottom: 18px; }
+.christmas-banner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 112px;
+  padding: 26px 24px 18px;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--color-gold) 45%, transparent);
+  background:
+    radial-gradient(90% 140% at 0% 100%, rgba(158, 59, 53, 0.42) 0%, transparent 60%),
+    radial-gradient(70% 120% at 100% 0%, rgba(47, 90, 63, 0.28) 0%, transparent 60%),
+    linear-gradient(180deg, #24161A 0%, var(--color-card) 100%);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.3);
+}
+.christmas-banner > *:not(.christmas-snow) { position: relative; z-index: 1; }
+.christmas-banner__copy { flex: 1; min-width: 0; }
+.christmas-banner__title { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.15; color: #F4ECDD; }
+.christmas-banner__line { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: rgba(236, 228, 214, 0.78); }
+.christmas-banner__button { margin-top: 0; flex: none; }
+
+@media (max-width: 640px) {
+  .christmas-banner { flex-wrap: wrap; padding: 26px 16px 16px; }
+  .christmas-banner__title { font-size: 21px; }
+  .christmas-banner__button { width: 100%; }
+  
+}
+
+/* ── The intro: Santa's sleigh, the thrown gift, the reminder ───────────── */
+.christmas-flyby { position: fixed; inset: 0; z-index: 90; pointer-events: none; overflow: hidden; }
+.christmas-sleigh {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: clamp(130px, 13vw, 190px);
+  will-change: transform;
+}
+/* The Mushie on its sled (the painting heads left, as the ride does: from the top right toward the left). */
+.christmas-sleigh__ride { display: block; width: 100%; height: auto; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.35)); }
+.christmas-bubble {
+  position: absolute;
+  z-index: 2;
+  left: -38%;
+  bottom: 90%;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: #F7F3EA;
+  color: #2A1A12;
+  font-size: clamp(14px, 1.4vw, 18px);
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translateY(6px) scale(0.9);
+  transform-origin: 30% 100%;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.christmas-bubble::after {
+  content: "";
+  position: absolute;
+  left: 30%;
+  top: 100%;
+  border: 8px solid transparent;
+  border-top-color: #F7F3EA;
+}
+.christmas-bubble--on { opacity: 1; transform: translateY(0) scale(1); }
+.christmas-flyby__dim { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(circle at 50% 47%, rgba(12, 12, 18, 0.5), rgba(12, 12, 18, 0.62) 72%); will-change: opacity; }
+.christmas-thrown { position: absolute; top: 0; left: 0; opacity: 0; will-change: transform, opacity; }
+/* (the friend who hops off with the present: the painted Mushie, about as tall as a card's cover) */
+.christmas-thrown__gift { display: block; width: clamp(120px, 11vw, 160px); height: auto; filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.4)); }
+.christmas-thrown__line {
+  position: absolute;
+  top: calc(44vh + clamp(62px, 6vw, 80px));
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 10px 20px;
+  border-radius: 22px;
+  text-align: center;
+  border: 1px solid color-mix(in srgb, var(--color-gold) 45%, transparent);
+  background: rgba(23, 24, 29, 0.92);
+  color: #F4ECDD;
+  font-size: clamp(14px, 1.2vw, 16px);
+  font-weight: 700;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+.christmas-skip {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  background: rgba(23, 24, 29, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(236, 228, 214, 0.8);
+  font-size: 13px;
+  pointer-events: auto;
+}
+.christmas-skip:hover { color: #F4ECDD; }
+
+/* ── Page-wide: slow snow and the garland under the top bar ─────────────── */
+.christmas-page-decor { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
+/* a gust in the Mushies' village (snow-world.tsx sets --xmas-wind, -1..1): the snow over the page drifts with it
+   and the ornaments on the garland swing (the separate translate and rotate add to their own animations) */
+/* (the snow keeps to the page: the left menu's labels are small, and a flake over one hides it) */
+.christmas-page-snow { position: absolute; top: 0; right: 0; bottom: 0; left: var(--sidebar-collapsed-width, 96px); translate: calc(var(--xmas-wind, 0) * 70px) 0; }
+.christmas-garland__ornament { rotate: calc(var(--xmas-wind, 0) * 16deg); }
+/* Real snowflakes: a six-armed flake drawn once, drifting and slowly turning, plus soft round flakes.
+   Each flake gets its own --x, --size, --op, --dur, --delay, --drift from the code (CSS has no modulo). */
+.christmas-page-snow span {
+  position: absolute;
+  top: -30px;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  opacity: var(--op);
+  animation: christmas-page-snow var(--dur) linear infinite;
+  animation-delay: var(--delay);
+  will-change: transform;
+}
+.christmas-page-snow .christmas-flake {
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Cg%20stroke%3D%22white%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M20%203V37M5.3%2011.5L34.7%2028.5M5.3%2028.5L34.7%2011.5%22%2F%3E%3Cpath%20d%3D%22M15%206.5L20%2010.5L25%206.5M15%2033.5L20%2029.5L25%2033.5M6.5%2017L11.5%2018.5L10%2013.5M33.5%2023L28.5%2021.5L30%2026.5M6.5%2023L11.5%2021.5L10%2026.5M33.5%2017L28.5%2018.5L30%2013.5%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+.christmas-page-snow .christmas-dot { border-radius: 9999px; background: radial-gradient(circle, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.55) 55%, rgba(255,255,255,0) 72%); }
+@keyframes christmas-page-snow {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(var(--drift), 52vh, 0) rotate(170deg); }
+  100% { transform: translate3d(calc(var(--drift) * -0.4), 108vh, 0) rotate(340deg); }
+}
+
+/* The garland hangs just under the top bar's row of buttons (44px tall, below the bar's top padding: .topbar-shell and
+   .topbar-shell--discover in globals.css), so the wire never crosses the search box or the buttons, and it is shallow
+   enough to end above a page's title (the Library's starts 15px under the buttons). --topbar-height is the bar's
+   minimum, less than the row's lower edge on a desktop, which put the wire through the search box. */
+.christmas-garland { position: absolute; top: calc(clamp(0.75rem, 0.55rem + 0.45vw, 1.125rem) + 45px); left: var(--sidebar-collapsed-width, 96px); right: 0; height: 18px; }
+/* (Discover's bar is taller and its row sits in the middle of it: the search box ends 64px down at every width) */
+html:has(.topbar-shell--discover) .christmas-garland { top: 66px; }
+.christmas-garland__wire { position: absolute; inset: 0; width: 100%; height: 100%; }
+.christmas-garland__bulb {
+  position: absolute;
+  top: 8px;
+  width: 6px;
+  height: 8px;
+  margin-left: -3px;
+  border-radius: 50% 50% 45% 45%;
+  opacity: 0.9;
+}
+.christmas-garland--scrolled .christmas-garland__ornament { opacity: 0; }
+.christmas-garland__ornament {
+  transition: opacity 0.3s ease;
+  position: absolute;
+  top: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform-origin: 50% 0;
+  animation: christmas-sway var(--dur) ease-in-out infinite alternate;
+  animation-delay: var(--delay);
+}
+.christmas-garland__thread { width: 1px; height: var(--drop); background: rgba(217, 178, 106, 0.55); }
+.christmas-garland__charm { display: block; width: 19px; height: 22px; margin-top: -2px; }
+.christmas-garland__charm svg { width: 100%; height: 100%; }
+@keyframes christmas-sway {
+  from { transform: translateX(-50%) rotate(-4deg); }
+  to { transform: translateX(-50%) rotate(4deg); }
+}
+@media (max-width: 767px) {
+  /* The phone layout (no left menu; its top bar has a second row of buttons where the garland would hang). */
+  .christmas-garland { display: none; }
+  .christmas-page-snow { left: 0; }
+  .christmas-page-snow span:nth-child(2n) { display: none; }
+}
+/* While a popup with a blurred backdrop is open, the page's snow and garland
+   step aside: each moving flake under a backdrop blur made Chrome redo the
+   whole-screen blur every frame (Discover with its welcome popup: 85 ms a
+   frame, about 12 fps; 17 ms without). The popup covers the page anyway. */
+html:has(.modal-backdrop:not(.mobile-nav-backdrop--closed), [role="dialog"][data-state="open"]) .christmas-page-decor { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .christmas-page-snow { display: none; }
+  .christmas-garland__ornament { animation: none; transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-snow { display: none; }
+}
+
+/* ── The event page (/app/christmas) and the home shortcut ──────────────── */
+.christmas-banner--link { cursor: pointer; transition: transform 0.15s ease, border-color 0.15s ease; }
+.christmas-banner--link:hover { transform: translateY(-1px); border-color: var(--color-gold); }
+.christmas-banner__button { position: relative; }
+.christmas-banner__dot { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 9999px; background: #e8463c; box-shadow: 0 0 0 2px var(--color-card); }
+
+/* Painted banners (presents, Golden Hearth, Feast Table): a painting made in Atelier fills the
+   right side from top to bottom, and its plain dark left wall (--banner-wall, the colour at the
+   picture's left edge) fades into the banner behind the title. Paintings are 2.357 : 1. */
+.christmas-banner > .christmas-banner__painting { position: absolute; z-index: 0; top: 0; right: 0; bottom: 0; height: 100%; aspect-ratio: 2.357; }
+.christmas-banner__painting::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; background: linear-gradient(90deg, var(--banner-wall) 0%, transparent 100%); }
+.christmas-banner__art { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* The home page banner: the presents painting at its right end, faded in; room kept for it. */
+.christmas-banner--home { --banner-wall: #170C0F; background: radial-gradient(90% 140% at 0% 100%, rgba(158, 59, 53, 0.35) 0%, transparent 60%), var(--banner-wall); padding-right: 150px; }
+.christmas-banner--home .christmas-banner__mushie { flex: none; width: 62px; }
+/* Tablets and phones: the painting stays behind the banner's right end, fainter, instead of becoming a strip. */
+@media (max-width: 900px) {
+  .christmas-banner--home { padding-right: 24px; }
+  .christmas-banner.christmas-banner--home > .christmas-banner__painting { order: 0; position: absolute; top: 0; right: 0; bottom: 0; width: auto; height: 100%; aspect-ratio: 2.357; margin: 0; opacity: 0.4; }
+}
+@media (max-width: 640px) {
+  .christmas-banner--home { padding-right: 16px; }
+  .christmas-banner--home .christmas-banner__mushie { width: 48px; }
+}
+
+@media (max-width: 640px) {
+  /* Phones: the painting's right part as a strip under the title, edge to edge. */
+  /* the page banners keep the hero padding (30px 28px) on phones too */
+  .christmas-banner__art { object-position: 85% 50%; }
+  /* the strip shows the painting from 30.9% to 94.5% across, so spots are remapped */
+}
+

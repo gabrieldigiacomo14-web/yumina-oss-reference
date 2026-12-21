@@ -3,13 +3,13 @@ name: tsx
 description: Write React TSX for a world's custom visual layer, the rootComponent: one React root per world, multi-file virtual filesystem. Use when the user wants custom UI, visual design, interactive elements or code. 3D scenes are in tsx-3d; voice (speaking, microphone, live characters, live calls) in tsx-voice; leaderboards, player creations and shared player data in tsx-social.
 ---
 
-# Skill: Custom TSX — rootComponent
+# Skill: Custom TSX (rootComponent)
 
-Every world has exactly **one** rootComponent — a virtual filesystem of `.tsx` files that renders the entire visual experience. One root React component; compose what you need inside it using the building blocks (`<Chat>`, `<MessageList>`, `<MessageInput>`) the platform provides.
+Every world has exactly **one** rootComponent: a virtual filesystem of `.tsx` files that renders the whole visual experience. One root React component composes everything, using the platform's building blocks (`<Chat>`, `<MessageList>`, `<MessageInput>`) where it needs them.
 
-Two tools for modifying TSX:
-- **`edit_custom_ui`** — Search-replace for modifications. Sends only the changed section. **PREFER this for edits** — avoids output truncation on large files.
-- **`write_custom_ui`** — Full file replacement. Use for new files or complete rewrites. Every file is TSX (`language` is ignored for the card's interface).
+Two tools write it:
+- **`edit_custom_ui`**: search-replace; sends only the changed section. **Prefer it for edits**: it avoids output truncation on large files.
+- **`write_custom_ui`**: whole-file replacement, for new files and rewrites. Every file is TSX (`language` is ignored for the card's interface).
 
 ## File System
 
@@ -23,16 +23,14 @@ ROOT COMPONENT:
     file: "bubble.tsx"
 ```
 
-**Use filenames as IDs** to read and write individual files:
+Filenames are the ids:
 
 | Action | How |
 |---|---|
 | Read a file | `read_entities(["homepage.tsx"])` |
 | Edit part of a file | `edit_custom_ui({ id: "homepage.tsx", old_code: "exact code to find", new_code: "replacement" })` |
-| Rewrite a whole file | `write_custom_ui({ id: "homepage.tsx", tsxCode: "..." })` |
-| Update the entry file | `write_custom_ui({ id: "index.tsx", tsxCode: "..." })` (non-filename IDs also resolve to the entry file) |
-| Create a new file | `write_custom_ui({ id: "helpers.tsx", tsxCode: "..." })` |
-| Delete a sub-file | `delete_entities(["homepage.tsx"])` (entry file cannot be deleted, only reset) |
+| Rewrite or create a file | `write_custom_ui({ id: "homepage.tsx", tsxCode: "..." })` (an id that is not a filename writes the entry file) |
+| Delete a sub-file | `delete_entities(["homepage.tsx"])`. Deleting the entry file resets the whole interface: every file is removed and the entry becomes `<Chat />`. On a visual-editor card it is refused. |
 
 ## Installed interface packs (`_bundles/<slug>/`)
 
@@ -44,7 +42,7 @@ When the creator asks you to fit an installed interface to their card ("适配�
 3. If a panel needs something the card does not have (a map with no locations, a 5-stat wheel on a 4-stat card), ask whether to add a variable or remove the panel. Do not invent data silently.
 4. Edit only files inside that pack's folder, then `validate_world`.
 
-The install dialog may already have fitted the pack's sample data without you: a json variable holding a list or map of people (each with a `name`) is filled from the card's character entries (name, a one-line bio, portrait as `avatar`), sample histories that pointed at the old people are emptied, and other sample lists may have been emptied. Read the pack's variables before changing them; don't put the samples back.
+The install dialog may already have fitted the pack's sample data: a json variable holding a list or map of people (each with a `name`) is filled from the card's character entries (name, a one-line bio, portrait as `avatar`), sample histories that pointed at the old people are emptied, and other sample lists may have been emptied. Read the pack's variables before changing them; don't put the samples back.
 
 When writing an interface meant to be shared as a pack (or the creator asks whether others can use it), store what it shows as data the install dialog can swap, and have the code only read it. Never hard-code names in the code.
 - People: one json variable whose id names them (`npcs`, `characters`, `contacts`, `cast`…), a map keyed by person id: `{ "aria": { "name": "Aria", "bio": "…", "avatar": "@asset:…" } }`. `avatar` may also be a URL or one letter; numbers like `affinity` are fine. Anyone installing it gets their own characters there.
@@ -52,54 +50,47 @@ When writing an interface meant to be shared as a pack (or the creator asks whet
 - Other samples (items, places): a list or map where every item has a `name`; the installer can keep or empty them.
 - When the creator packs it (canvas top bar ⋮ → Export Bundle, Visual layer ticked), the dialog shows "When others install it" (别人套用时) with each list and what will happen to it; if it says there is no list of people, the people are still hard-coded.
 
-## Keep files small — author across multiple files, and split monsters
+## Keep files small: author across files, split monsters
 
-A rootComponent is a multi-file project. Treat it like one.
-
-- **Author new complex UIs as several small files from the start.** One component or screen per file (`index.tsx` mounts + routes; `phone.tsx`, `inventory.tsx`, `bubble.tsx`, `theme.ts`, etc.). Do NOT grow one giant `index.tsx`. Files over ~600-800 lines are a smell.
-- **Why it matters:** a single broken bracket re-fails EVERY edit to a file until fixed, and a huge file you can't see in full is where edits go wrong. Small files keep each edit cheap and safe, and the whole world keeps compiling.
-- **When a file is already a monster (1,000+ lines):** split it. Move a self-contained chunk into its own file:
-  1. `write_custom_ui({ id: "phone.tsx", tsxCode: "...the extracted component, with its own imports + an `export`..." })`
+- **Write a new complex UI as several small files from the start**: one component or screen per file (`index.tsx` mounts and routes; `phone.tsx`, `inventory.tsx`, `bubble.tsx`, `theme.ts`…). Files over ~600-800 lines are a smell.
+- Why: one broken bracket fails every later edit to that file until fixed, and edits go wrong in a file you can't see whole.
+- **A file over 1,000 lines: split it.** Move a self-contained chunk into its own file:
+  1. `write_custom_ui({ id: "phone.tsx", tsxCode: "...the extracted component, with its own imports and an export..." })`
   2. `edit_custom_ui` the source: remove the moved code and add the relative import (`import { Phone } from "./phone";`).
-  3. Call `validate_world` to confirm BOTH files still compile.
-- **The one hazard — shared state.** A nested function that reads its parent's `useState`/variables via closure will BREAK if you move it to another file (it loses access). Before extracting such a component, **lift the state it needs into explicit props** (`<Phone messages={messages} onSend={handleSend} />`) so the new file is self-contained. If a chunk is too entangled to make prop-driven cleanly, leave it in the entry file rather than splitting it into a broken module.
+  3. `validate_world` to confirm both files still compile.
+- **Shared state is the hazard.** A nested function that reads its parent's `useState`/variables through closure breaks when moved to another file. Lift what it needs into props first (`<Phone messages={messages} onSend={handleSend} />`). If a chunk is too entangled to make prop-driven, leave it in the entry file.
 
 ## Patterns by Intent
 
-Every visual intent is a way to compose the entry file:
-
-| User wants... | Pattern |
+| User wants... | Entry file |
 |---|---|
-| Default chat with platform rendering | Entry file: `export default function App() { return <Chat />; }` |
-| Custom message styling | Entry file: `<Chat renderBubble={Bubble} />`; `bubble.tsx` contains the Bubble component |
-| Full-screen custom UI (no chat) | Entry file: `export default function App() { return <YourApp />; }` — `<Chat>` not imported |
-| Chat + persistent widgets alongside | Entry file: `<><Sidebar /><Chat /></>` — compose children around `<Chat>` |
-| Custom messages + floating widgets | Entry file: `<><HUD /><Chat renderBubble={Bubble} /></>` — combine both |
+| Default chat with platform rendering | `export default function App() { return <Chat />; }` |
+| Custom message styling | `<Chat renderBubble={Bubble} />`; `bubble.tsx` holds `Bubble` |
+| Full-screen custom UI (no chat) | `export default function App() { return <YourApp />; }`, no `<Chat>` |
+| Chat + persistent widgets | `<><Sidebar /><Chat /></>` |
+| Custom messages + floating widgets | `<><HUD /><Chat renderBubble={Bubble} /></>` |
 
 Prefer `<Chat />` for anything that shows the story: it gives messages, input, streaming, editing, swipes, checkpoints and auto-scroll. Build the chat by hand only when the creator needs control over every part of it.
 
 Load these before writing in their domain:
-- `load_skill("tsx-3d")` — a 3D place the player walks around in, 3D models made for the card, or plain three.js.
-- `load_skill("tsx-voice")` — characters who speak lines aloud, the player answering by voice (hold-to-talk or the always-on microphone), live phone-style calls, a live character (`RigCharacter`), the VTuber camera, a companion floating above other apps.
-- `load_skill("tsx-social")` — leaderboards, a gallery of what players make in the card, an X-style social simulator, a player's own image gallery.
-- `load_skill("play-settings")` — the Settings button and navigation of a card's own interface.
+- `load_skill("tsx-3d")`: a 3D place the player walks around in, 3D models made for the card, or plain three.js.
+- `load_skill("tsx-voice")`: characters who speak lines aloud, the player answering by voice (hold-to-talk or the always-on microphone), live phone-style calls, a live character (`RigCharacter`), the VTuber camera, a companion floating above other apps.
+- `load_skill("tsx-social")`: leaderboards, a gallery of what players make in the card, an X-style social simulator, a player's own image gallery.
+- `load_skill("play-settings")`: the Settings button and navigation of a card's own interface.
 
 ## TSX Compile Rules
 
-1. `export default function ComponentName` -- REQUIRED
-2. Never import platform globals (React, useYumina, Chat, MessageList, Icons) -- they are pre-injected; use them directly. Relative imports between a rootComponent's OWN files (`import Bubble from "./bubble"`) are supported.
-3. `React.useState()` not `useState()` -- React is in scope, not individual hooks
-4. `const`/`let`/`var` all work — no scoping issues in the sandbox runtime
-5. Standard TypeScript type annotations (`interface`, `type`, generics, `as` casts) ARE supported and stripped at compile time — avoid runtime-only TS constructs like `namespace` or `const enum`
-6. No external/npm imports -- define helpers inline. 3D is the one thing built in (`loadWorld()`, `loadThree()`; tsx-3d skill).
+1. `export default function ComponentName` is required.
+2. Never import platform globals (React, useYumina, Chat, MessageList, Icons…): they are injected; use them directly. Relative imports between the rootComponent's own files (`import Bubble from "./bubble"`) work.
+3. `React.useState()`, not `useState()`: React is in scope, its hooks are not. `const`, `let` and `var` all work.
+4. TypeScript annotations (`interface`, `type`, generics, `as`) are stripped at compile time; avoid runtime-only TS (`namespace`, `const enum`).
+5. No npm imports: define helpers inline. 3D is built in (`loadWorld()`, `loadThree()`; tsx-3d skill).
 
-> TSX is compiled server-side before approval. If your code has a syntax error the write tool returns a compile error — read it, fix the code, and call the write tool again.
+The write tools compile the TSX; a syntax error comes back as a `TSX compile error`. Fix the code and write again.
 
-## Styling Architecture — CSS Classes vs Inline Styles
+## Styling Architecture: CSS Classes vs Inline Styles
 
-**Use CSS classes (via `<style>` tag) for visual design. Use inline `style={{}}` for dynamic values that change with React state.** This is the most important styling decision — it determines whether the UI looks polished or flat.
-
-Inline styles cannot do `::before` / `::after`, `:hover` / `:focus`, `@media`, `@keyframes`, or descendant/sibling selectors.
+**Use CSS classes (in a `<style>` tag) for the visual design. Use inline `style={{}}` only for values that change with React state.** Inline styles can't do `::before`/`::after`, `:hover`/`:focus`, `@media`, `@keyframes` or descendant selectors.
 
 **Tailwind:** the platform's Tailwind is compiled when Yumina itself is built, so a class exists in a card only if Yumina's own interface already uses it. Common utilities (`flex`, `grid`, `gap-2`, `p-4`, `rounded-lg`, `text-sm`, `hidden`, `md:grid-cols-2`) and the theme colours below are reliable; arbitrary values (`max-w-[80%]`, `bg-[#123]`) and uncommon colours or sizes silently do nothing. Put the card's visual design in a `<style>` tag.
 
@@ -107,23 +98,16 @@ Inline styles cannot do `::before` / `::after`, `:hover` / `:focus`, `@media`, `
 var STYLES = `
   @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&display=swap');
 
-  .myt-card {
-    background: #d4c9a8;
-    position: relative;
-  }
+  .myt-card { background: #d4c9a8; position: relative; }
   .myt-card::before {
-    content: "";
-    position: absolute;
-    inset: 0;
+    content: ""; position: absolute; inset: 0; pointer-events: none;
     background: radial-gradient(ellipse at 15% 80%, rgba(100,70,30,0.12) 0%, transparent 50%);
-    pointer-events: none;
   }
   .myt-card:hover { transform: scale(1.02); box-shadow: 0 8px 30px rgba(0,0,0,0.3); }
   @media (max-width: 640px) { .myt-card { padding: 12px; } }
 `;
 
 export default function MyComponent() {
-  var api = useYumina();
   return (
     <div>
       <style>{STYLES}</style>
@@ -133,62 +117,51 @@ export default function MyComponent() {
 }
 ```
 
-| Use case | Approach |
-|---|---|
-| Decorative effects (textures, overlays, torn edges) | CSS class + `::before`/`::after` |
-| Hover/focus, responsive changes, animations | `:hover`, `@media`, `@keyframes` in `<style>` |
-| Google Fonts | `@import url(...)` in `<style>` |
-| Value depends on React state (e.g., HP bar width) | Inline `style={{ width: hp + "%" }}` |
-| Toggle visibility based on state | Inline `style={{ display: isOpen ? "flex" : "none" }}` |
-
-Always prefix custom CSS classes with a short namespace (`myt-`, `rpg-`, `vn-`) so they never collide with platform styles. **Never use only inline styles for a visual-heavy component** — define a `<style>` block for the visual design system.
+Inline only for state: `style={{ width: hp + "%" }}`, `style={{ display: isOpen ? "flex" : "none" }}`. Prefix every custom class with a short namespace (`myt-`, `rpg-`, `vn-`) so it never collides with platform styles. A visual-heavy component always gets a `<style>` block.
 
 Yumina's theme colours (the dark palette): `bg-background` (page), `bg-card`, `bg-muted`, `text-foreground`, `text-muted-foreground`, `border-border`, `text-primary` / `bg-primary` / `text-primary-foreground`. They switch to the player's light reading colours only inside a reader-appearance `<Chat>`; to follow light/dark in the card's own screen, read `api.playColorMode` (`"dark"` | `"light"`).
 
 ### When the creator provides HTML/CSS or wants rich visual design
 
-If the creator shares HTML/CSS code, a SillyTavern card, a design mockup, or asks for polished visual design (vintage paper, filmstrip frames, glassmorphism, etc.):
+For shared HTML/CSS, a SillyTavern card, a mockup, or a request for polished design (vintage paper, filmstrip frames, glassmorphism):
 
-1. **Port the CSS into a `<style>` tag** — do NOT convert CSS classes to inline styles. Preserve `::before`/`::after`, `:hover`, `@media`, `clip-path`, and all decorative patterns exactly.
-2. **Prefix all classes** with a short namespace (e.g., `myt-`, `rpg-`) to avoid collisions.
-3. **Convert HTML to JSX** — `class` → `className`, self-close tags, `onclick` → `onClick`, etc.
-4. **Keep React logic separate** — use `className` for the visual layer, `style={{}}` only for values that depend on React state.
-5. **Import Google Fonts** via `@import url(...)` inside the `<style>` tag.
+1. **Port the CSS into a `<style>` tag.** Do not convert classes to inline styles. Keep `::before`/`::after`, `:hover`, `@media`, `clip-path` and every decorative pattern exactly.
+2. **Prefix all classes** with a short namespace.
+3. **Convert HTML to JSX**: `class` → `className`, self-closed tags, `onclick` → `onClick`.
+4. `className` for the visual layer, `style={{}}` only for values that depend on React state.
+5. Google Fonts via `@import url(...)` inside the `<style>` tag.
 
-The result should look visually identical to the original HTML/CSS. Never downgrade rich CSS to flat inline styles.
+The result should look identical to the original. Never downgrade rich CSS to flat inline styles.
 
-## Forbidden APIs — NEVER Use These
+## Forbidden APIs
 
-Custom components run inside a **sandboxed iframe**. Direct browser APIs are blocked or unreliable. Use the `useYumina()` SDK instead:
+Card code runs in a sandboxed iframe with no network; direct browser APIs fail there. Use the `useYumina()` SDK:
 
-| Instead of... | Use this SDK method |
+| Instead of... | Use |
 |---|---|
-| `fetch('/api/sessions/...')` | `useYumina().listSessions(worldId)`, `.createSession()`, `.deleteSession()`, `.revertToMessage()` |
-| `window.location.pathname` | `useYumina().sessionId` and `.worldId` |
-| `window.location.href = ...` | `useYumina().navigate(path)` |
-| `localStorage.getItem(key)` | `useYumina().storage.get(key)` |
-| `localStorage.setItem(key, val)` | `useYumina().storage.set(key, val)` |
-| `navigator.clipboard.writeText(text)` | `useYumina().copyToClipboard(text)` |
-| `<a download>` / `link.click()` to save a file | `useYumina().saveFile(name, data)` from a tap |
-| `window.__yuminaToggleImmersive()` | `useYumina().toggleImmersive()` |
-
-The SDK handles auth, scoping, and security; direct browser APIs fail in the sandbox.
+| `fetch('/api/sessions/...')` | `listSessions(worldId)`, `createSession()`, `deleteSession()`, `revertToMessage()` |
+| `window.location.pathname` | `sessionId`, `worldId` |
+| `window.location.href = ...` | `navigate(path)` |
+| `localStorage.getItem/setItem` | `storage.get(key)` / `storage.set(key, val)` |
+| `navigator.clipboard.writeText(text)` | `copyToClipboard(text)` |
+| `<a download>` / `link.click()` | `saveFile(name, data)` from a tap |
+| `window.__yuminaToggleImmersive()` | `toggleImmersive()` |
 
 ## Customizing Message Bubbles
 
-To control how every chat message looks, pass a `renderBubble` component to `<Chat>`. It receives these props for each message (the root component itself receives no props: it reads everything from `useYumina()`):
+Pass a `renderBubble` component to `<Chat>`. It receives these props for each message (the root component itself receives no props: it reads everything from `useYumina()`):
 
 | Prop | Type | Description |
 |---|---|---|
 | `contentHtml` | string | The message rendered to safe HTML. Use with `dangerouslySetInnerHTML`. |
-| `content` | string | The message as markdown, with `[var: op value]` directives removed. Run your own regex on it, or pass a processed slice to `renderMarkdown`. Not HTML: never put it in `dangerouslySetInnerHTML`. |
+| `content` | string | The message as markdown, `[var: op value]` directives removed. Run your own regex on it, or pass a processed slice to `renderMarkdown`. Not HTML: never put it in `dangerouslySetInnerHTML`. |
 | `rawContent` | string | The message as written, directives included. |
-| `role` | `"user"`, `"assistant"` or `"system"` | Who sent this message |
-| `messageIndex` | number | 0 = first message (greeting), 1+ = game messages |
-| `variables` | object | For an already-saved message this equals THAT message's snapshot (NOT live global state); it falls back to live state only for the greeting, a streaming message, or a message with no snapshot. For current live global state call `useYumina().variables`. |
+| `role` | `"user"` \| `"assistant"` \| `"system"` | Who sent it. |
+| `messageIndex` | number | Position among the messages on screen. The list mounts only the latest 50 and loads older pages on request, so 0 is the greeting only while the whole chat is shown. To spot the opening, require `!api.hasEarlierMessages` and `api.messages.length <= 50`, or (as in Pattern: Interactive Greeting) `api.messages.length <= 1`. |
+| `variables` | object | For a saved AI reply, that reply's snapshot (not live state). About the latest 50 replies keep one, plus every 10th older reply and the opening. Player messages, other older replies, a streaming message and an unsaved opening get live state. For live state use `useYumina().variables`. |
 | `stateSnapshot` | object \| null | Full saved game state for this message; variable values are under `.variables`. |
-| `renderMarkdown` | function | Render markdown to safe HTML. |
-| `isStreaming` | boolean | `true` while this message is actively streaming |
+| `renderMarkdown` | function | Markdown to safe HTML. |
+| `isStreaming` | boolean | `true` while this message streams. |
 
 ```tsx
 // index.tsx (entry)
@@ -207,185 +180,184 @@ export default function Bubble({ contentHtml, role }) {
 
 ## Full-Screen UI (no Chat)
 
-To take over the entire viewport and handle all chat display yourself, the entry file simply doesn't import `<Chat>`. Messages are not shown automatically: render `api.messages` (the greeting is `api.messages[0]`), render `api.streamingContent` while `api.isStreaming`, and add your own input that calls `api.sendMessage(text)`. See **Pattern: Full-Screen Chat Shell** below.
+An entry file that doesn't use `<Chat>` owns the whole viewport and shows nothing automatically: render `api.messages`, render `api.streamingContent` while `api.isStreaming`, and add your own input that calls `api.sendMessage(text)`. `api.messages` is the loaded page of history: the greeting is `api.messages[0]` only when `api.hasEarlierMessages` is false. See **Pattern: Full-Screen Chat Shell**.
 
 ## useYumina() SDK Reference
 
-Call inside any component body. Same API everywhere — no per-surface restrictions.
+Call inside any component body: `var api = useYumina();`.
 
-**History viewers:** About the latest 50 snapshot-bearing messages per session retain saved state. Show "unavailable" for missing historical values; never substitute zero or live variables. Use message-level snapshots; swipe-level snapshots are not exposed to custom UI.
+**History viewers:** only about the latest 50 snapshot-bearing messages per session keep saved state. Show "unavailable" for missing historical values; never substitute zero or live variables. Swipe-level snapshots are not exposed.
 
 | Method / Property | Description |
 |---|---|
 | **Core** | |
-| `sendMessage(text, attachments?, { note }?)` | Send a player message, optionally with image uploads. Each attachment is `{ type: "image", mimeType, name, data }`, where `data` is bare base64 from FileReader (remove the `data:...;base64,` prefix). Empty text is allowed with an image. Up to 4 PNG/JPEG/WebP/GIF images, 8 MB each and 16 MB total. `note` is 给 AI 的话: a direction the AI follows for this reply only, shown as a small line under the player's message, not story text. |
-| `setScene(scene, { events? })` | **现场 — what the game shows right now.** Call it whenever the screen changes (the player moved, hid, drew something). The next AI call — a reply, a regenerate, a quiet station's turn — reads it as its own block, and only that: anything not in the scene the AI does not know. `scene` is a short string or a small object (`{ room: "kitchen", onCamera: false, holding: "diary" }`, under ~4000 chars). `events` (`[{ name, when }]`, up to 12) are what this game lets the AI set off; the AI writes `[event: name]` and `onStoryEvent` hears it. Not stored — call again after a reload. |
-| `onStoryEvent(cb)` | An event the AI set off (`{ id, name }`). Play it out in the UI — the cutscene, the knock at the door. Returns an unsubscribe; call it from a `useEffect`. |
-| `setVariable(id, value, { scope?, targetUserId? }?)` | Update a game variable. In a multiplayer room, `scope` and `targetUserId` write one player's own copy (multiplayer skill). |
+| `sendMessage(text, attachments?, { note }?)` | Send a player message, optionally with images. Each attachment is `{ type: "image", mimeType, name, data }`, `data` bare base64 (strip the `data:...;base64,` prefix). Empty text is allowed with an image. Up to 4 PNG/JPEG/WebP/GIF images, 8 MB each, 16 MB total. `note` is 给 AI 的话: a direction for this reply only, shown as a small line under the player's message, not story text. |
+| `setScene(scene, { events? })` | **现场: what the game shows right now.** Call it whenever the screen changes (the player moved, hid, drew something). The next AI call (a reply, a regenerate, a quiet station's turn) reads it as its own block, and only that: what isn't in the scene the AI doesn't know. `scene` is a short string or small object (`{ room: "kitchen", onCamera: false, holding: "diary" }`), cut at 4000 chars. `events` (`[{ name, when }]`, up to 12) are what the AI may set off: it writes `[event: name]` and `onStoryEvent` hears it. Not stored: call again after a reload. |
+| `onStoryEvent(cb)` | An event the AI set off (`{ id, name }`). Play it out in the UI. Returns an unsubscribe; call it from a `useEffect`. |
+| `setVariable(id, value, { scope?, targetUserId? }?)` | Update a variable. In a multiplayer room `scope`/`targetUserId` write one player's own copy (multiplayer skill). |
 | `patchVariables(values)` | Write several variables at once, all or none. Resolves once saved; rejects on failure. |
 | `executeAction(actionId)` | Set off a behavior (fire-and-forget). |
-| `executeActionAndWait(actionId, params?)` | Set off a behavior and wait for it. `params` reach the behavior as `{参数.name}` (`{ 商品: "lantern", 价格: 40 }` → `{参数.商品}`). Resolves `{ applied, variables, firedIds }`: the variables after it ran and the behaviors that fired. |
-| `variables` | Current variable values, keyed by variable ID (not display name). `globalVariables` is the same object. |
-| `worldName` | Current world name |
-| `worldCover` | The world's cover image ("Cover" in Studio) as an absolute URL, or `null` when unset. Tracks cover edits automatically — prefer this over re-uploading the cover as an @asset when the creator wants the cover as a character avatar / header / splash image. |
-| `background` | `{ id, url, blur, dim, … }` for the picture the default chat paints behind the story right now, or `null`. Paint `background.url` in a custom screen, or ignore it. |
-| `language` | The player's interface language (`"en"`, `"zh"`…), for a card that shows its own words in their language. |
+| `executeActionAndWait(actionId, params?)` | Set off a behavior and wait. `params` reach it as `{参数.name}` (`{ 商品: "lantern", 价格: 40 }` → `{参数.商品}`). Resolves `{ applied, variables, firedIds }`; rejects when it couldn't run. |
+| `variables` | Current values keyed by variable id. A display name also reads (`api.variables.hunger` when the id is a uuid), but `Object.keys` lists ids only. `globalVariables` is an alias. |
+| `worldName` | Current world name. |
+| `worldCover` | The world's cover ("Cover" in Studio) as an absolute URL, or `null`. Follows cover edits: use it rather than re-uploading the cover as an asset for an avatar, header or splash. |
+| `club` | `{ member, rankName, meetsRank(rankId) }`: the player in the creator's club, read-only (the card cannot set it). The server already keeps members-only scenarios, entries, variables, behaviors, AIs, voices and assets from players below their tier; use this only to show or hide interface parts (a members' way in). `callAi` to a members-only AI resolves `{ text: "", fields: {}, fallback: true, clubOnly: true, rankName }` for those players. |
+| `background` | `{ id, url, blur, dim, opacity, position }` for the picture the default chat paints behind the story, or `null`. Paint `background.url` in a custom screen, or ignore it. |
+| `language` | The player's interface language (`"en"`, `"zh"`…). |
 | **Messages & Streaming** | |
-| `messages` | Loaded messages: `[{id, role, content, status, stateSnapshot, ...}]`. Find by message ID; read past values via `message.stateSnapshot?.variables?.[variableId]`. |
+| `messages` | Loaded messages: `[{id, role, content, status, stateSnapshot, ...}]`. Past values: `message.stateSnapshot?.variables?.[variableId]`. |
 | `loadEarlierMessages()` | Load and prepend an older page (async). Use `hasEarlierMessages` / `isLoadingEarlier`; read after `messages` updates. |
-| `searchMessages(query, { before? })` | Keyword search over the whole session history, loaded or not, newest first: `{ hits: [{ id, role, position, snippet, … }], hasMore }`; pass the last hit's `position` as `before` for the next page. |
-| `isStreaming` | `true` while the LLM is generating |
-| `streamingContent` | Accumulated streaming text (directives already stripped) |
+| `searchMessages(query, { before? })` | Keyword search over the whole session, loaded or not, newest first: `{ hits: [{ id, role, position, snippet, … }], hasMore }`; pass the last hit's `position` as `before` for the next page. |
+| `isStreaming` | `true` while the AI writes. |
+| `streamingContent` | Text streamed so far (directives stripped). |
+| `streamingReasoning` | Reasoning text streamed so far. |
 | **Chat Actions** | |
-| `editMessage(id, content)` | Edit a message's content (async, triggers auto-regen if applicable) |
-| `deleteMessage(id)` | Delete a message (async) |
-| `regenerateMessage(id)` | Regenerate the last assistant message |
-| `continueLastMessage({ note }?)` | Continue generating from the last message; `note` is 给 AI 的话 for that reply. |
-| `stopGeneration()` | Stop the current generation |
-| `restartChat()` | Clear all messages and restart |
-| `clearPendingChoices()` | Dismiss pending choice buttons |
-| `swipeMessage(id, direction)` | Navigate to a different response variant (async) |
+| `editMessage(id, content, { regenerate? }?)` | Edit a message (async, `true` once saved). Rewriting the player's last line answers it again unless `regenerate: false`. |
+| `deleteMessage(id)` | Delete a message (async). |
+| `regenerateMessage(id)` | Regenerate the last assistant message. |
+| `continueLastMessage({ note }?)` | Continue the last message; `note` is 给 AI 的话 for that reply. |
+| `stopGeneration()` | Stop the current generation. |
+| `restartChat()` | Clear all messages and restart. |
+| `swipeMessage(id, "left" \| "right")` | Switch to another response variant (async). |
+| `pendingChoices` / `clearPendingChoices()` | Pending choice button texts / dismiss them. |
 | **Checkpoints** | |
-| `saveCheckpoint({ name }?)` | Save a checkpoint at the current point (async). `name` is what the save is called (default "Checkpoint #N"); resolves to `{id, name, messageCount, createdAt}` or null |
-| `loadCheckpoints()` | Load saved checkpoints (async, results in `checkpoints`) |
-| `restoreCheckpoint(id)` | Load a saved checkpoint into this chat (async): its messages replace the chat's, variables go back to the save, except `persist: "player"` ones, which keep the player's current values. A restore that would push `sessionStorage` past its limits fails as a whole (nothing changes). |
-| `renameCheckpoint(id, name)` | Rename a checkpoint (async, true once renamed) |
-| `deleteCheckpoint(id)` | Delete a checkpoint (async) |
-| `checkpoints` | Metadata only: `[{id, name, messageCount, createdAt}]`. No SDK method reads a checkpoint's full state; restoring changes game progress. |
+| `saveCheckpoint({ name }?)` | Save a checkpoint here (async). `name` defaults to "Checkpoint #N"; resolves `{id, name, messageCount, createdAt}` or null. |
+| `loadCheckpoints()` | Load saved checkpoints into `checkpoints` (async). |
+| `restoreCheckpoint(id)` | Load a checkpoint into this chat (async): its messages replace the chat's, variables go back to the save except `persist: "player"` ones. A restore that would push `sessionStorage` past its limits fails as a whole (nothing changes). |
+| `renameCheckpoint(id, name)` / `deleteCheckpoint(id)` | Async; rename resolves `true` once renamed. |
+| `checkpoints` | Metadata only: `[{id, name, messageCount, createdAt}]`. Nothing reads a checkpoint's full state. |
 | **User & Rooms** | |
-| `user` | **Use this for role-play rendering.** `{ name: string, avatar: string \| null }`. Persona-aware — follows the same branching as the `{{user}}` macro: if the player has an active persona, returns persona name + persona.avatarUrl; otherwise returns the Yumina account name + account image. Example: `<img src={user.avatar} alt={user.name} />`. |
-| `currentUser` | `{id, name?, image?}` or null. **Raw Yumina account** — NOT persona-aware. Use only for account-level UI (profile link, identifying the logged-in human regardless of role-play). For anything inside the world/chat/card rendering, use `user` instead. |
-| `room` | Multiplayer rooms: rules tables (`room.join("rules:CODE")`, `room.act(move)`), live rooms for realtime games (`room.join("live:CODE")`, `room.realtime("game.ts", game)`), `room.send`, `room.onFrame`, `room.invite`, `room.listTables`, `room.setPublic`, `room.voice`, `room.leave`. Turn them on in the Studio as 自定义 multiplayer. Load the multiplayer skill before using it. |
+| `user` | **For role-play rendering**: `{ name, avatar }`, following the `{{user}}` macro (the active persona's name and avatar, else the account's). `<img src={user.avatar} alt={user.name} />` |
+| `currentUser` | `{id, name?, image?}` or null: the raw account, not persona-aware. Only for account-level UI (a profile link). |
+| `room` | Multiplayer: rules tables (`room.join("rules:CODE")`, `room.act(move)`), live rooms (`room.join("live:CODE")`, `room.realtime("game.ts", game)`), `send`, `onFrame`, `invite`, `listTables`, `setPublic`, `voice`, `leave`. Turned on in Studio as 自定义 multiplayer. Load the multiplayer skill first. |
 | `leaderboard`, `works`, `social`, `media` | High-score boards, the card's gallery of player creations, the X-style social simulator, the player's private image gallery: load_skill("tsx-social"). |
-| **Audio** (see audio skill) | |
-| `playAudio(trackId, opts?)` | Play a track by its id. opts (durations in seconds): `volume` (0–1), `fadeDuration`, `chainTo` (track id to play next), `maxDuration`, `duckBgm`, `loop` |
-| `stopAudio(trackId?, fadeDuration?)` | Stop one or all tracks; `pauseAudio(trackId)` / `resumeAudio(trackId)` keep the position |
-| `onAudioEnded(cb)` | `cb(trackId)` when a non-looping track finishes; returns an unsubscribe |
-| `setAudioVolume(type, vol)` / `getAudioVolume(type)` | BGM/SFX volume control |
+| **Audio** (audio skill) | |
+| `playAudio(trackId, opts?)` | Play a track by id. opts (seconds): `volume` (0–1), `fadeDuration`, `chainTo` (next track id), `maxDuration`, `duckBgm`, `loop`. |
+| `stopAudio(trackId?, fadeDuration?)` | Stop one or all tracks; `pauseAudio(trackId)` / `resumeAudio(trackId)` keep the position. |
+| `onAudioEnded(cb)` | `cb(trackId)` when a non-looping track ends; returns an unsubscribe. |
+| `setAudioVolume(type, vol)` / `getAudioVolume(type)` | `"bgm"` / `"sfx"` volume. |
 | **Voice** (load_skill("tsx-voice")) | |
 | `tts`, `ttsState`, `voice`, `voiceInputState`, `realtimeVoice`, `camera`, `hostWindow` | Lines read aloud in a character's voice (billed to the player), hold-to-talk and the always-on microphone (`voice.listen`, free to the player), live phone-style calls, the player's face driving a live character, the floating companion window. |
-| `realtimeVideo` | A video the host films from the story and plays over a rectangle the card reserves: `setSlot(rect)`, `start({ engine: "fal" \| "shorts" })`, `onEvent(cb)`, `stop()`. Paid by the player and offered only to players who have it (`state.offered`). |
+| `realtimeVideo` | A video the host films from the story over a rectangle the card reserves: `setSlot(rect)`, `start({ engine: "fal" \| "shorts" })`, `onEvent(cb)`, `stop()`. Paid by the player; offered only to players who have it (`state.offered`). |
 | **Session & Navigation** | |
-| `sessionId` | Current play session ID |
-| `worldId` | Current world ID |
-| `revertToMessage(messageId)` | Revert conversation to a message (async) |
-| `branchFromMessage(messageId, { name }?)` | Copy the chat up to that message into a new chat and return its id (async, null on failure). `name` names it (default "<chat> · 分支 N"); `persist: "player"` variables keep the player's current values |
-| `getBranchContext()` | This chat's branch tree (async): itself, its parent, siblings and children, each with name, message count and times; for a branch switcher. |
-| `createSession(worldId)` | Start a new session, returns session ID (async) |
-| `deleteSession(sessionId)` | Delete a session (async) |
-| `listSessions(worldId)` | List all sessions for a world (async) |
-| `renameSession(sessionId, name)` | Rename one of this card's chats (async, true once renamed) |
+| `sessionId`, `worldId` | Current play session and world. |
+| `revertToMessage(messageId)` | Revert the chat to a message (async). |
+| `branchFromMessage(messageId, { name }?)` | Copy the chat up to that message into a new chat; resolves its id or null. `name` defaults to "<chat> · 分支 N"; `persist: "player"` variables keep the player's current values. |
+| `getBranchContext()` | This chat's branch tree (async): itself, parent, siblings, children, each with name, message count and times. |
+| `createSession(worldId)` / `deleteSession(id)` / `listSessions(worldId)` | Async. `createSession` resolves the new id. |
+| `renameSession(sessionId, name)` | Rename one of this card's chats (async, `true` once renamed). |
 | *Save/Load screen* | Checkpoints rewind this chat; `branchFromMessage` keeps each save as its own chat. Name saves so the player recognises them (`Slot 2 · Chapter 3`). Keep clears, endings and CGs in `persist: "player"` variables so loading an old save, undo, swipes, regenerating or restarting never takes them away. |
-| `navigate(path)` | Navigate to a different page (e.g., `/app/chat/...`) |
+| `navigate(path)` | Go to another page (`/app/chat/...`). |
 | **UI Controls** | |
-| `toggleImmersive()` | Toggle browser fullscreen + hide sidebar. `exitFullscreen()` only leaves it; `isFullscreen()` (async) says whether it is on, to label a menu item. |
-| `backToYumina()` | Leave the card for Yumina, like the play page's back button (the "Back to Yumina" item of a game's Escape menu). |
+| `toggleImmersive()` | Toggle fullscreen and hide the sidebar. `exitFullscreen()` only leaves it; `isFullscreen()` (async) says whether it is on, to label a menu item. |
+| `backToYumina()` | Leave the card for Yumina, like the play page's back button. |
 | `openPlaySettings()`, `openPlaySetting(id)` | Open the shared Settings panel, or one setting in it (`"memory"`…); play-settings skill. |
-| `openSessionManager()` | Open the player's chat/branch manager over the card. |
+| `openSessionManager()` | Open the player's chat/branch manager. |
 | `sharePlaythrough()` | Open the dialog that shares this chat as a playthrough. |
-| `openPersonaManager()` | Open the player's persona manager (switch / create / edit personas) without leaving the world. In play, selection changes the current session's saved Persona. If the card saved a separate imported profile, offer an explicit re-import to change that copy. |
-| `getPersonaProfile()` | Explicitly import the current session's selected Persona: returns a Promise of `{name, appearance, personality, backstory, entries?: Array<{title, content}>}` or `null` when none is selected; failures reject. Reads the same saved selection displayed by the Persona manager, including an explicit No Persona; never substitutes account defaults. Private notes are excluded. Call when the player chooses import, allow review/editing, and save a copy per run if identity must stay fixed. Offer manual entry as a fallback. |
-| `pickPersonaProfile()` | Open a picker so the player can copy any of their saved personas into this world. Returns the same role-play fields as `getPersonaProfile()`, or `null` on cancel. The player keeps their current active identity. Save the returned copy in the run if later turns need it. |
-| `await confirmPersonaImport()` | Call when the player accepts an imported character. This turns off automatic persona inclusion in this session’s AI replies and waits for the server to confirm. Then apply the copied character. If saving fails, keep the draft and let the player retry. Picking a preview or canceling leaves the setting alone. |
-| `openSupport()` | Open the "support the creator" dialog (dollar tip / mushie gift) for the world being played — the shared Settings panel already includes this action. Add a shortcut only on explicit request. **Returns a promise**: `{opened:true}`, or `{opened:false, reason}` where reason is `"self"` (the viewer IS the creator), `"signed-out"`, or `"unavailable"` (editor preview). Always `await` it and surface the reason — the creator testing their own card presses this first, and a silent no-op looks broken. |
-| `fetchAsset(ref)` | Read one of this world's assets as raw bytes — the ONLY way binary data enters the sandbox (it has no network). Takes an asset id (`"@asset:<uuid>"` or bare uuid), **never a URL**. `Promise<{ok, bytes?, contentType?, error?}>`; check `ok` first (`error`: `bad-ref`, `http-404`, `too-large` past 32 MB, `unavailable`). Use for `.glb` models, large JSON tables, sprite atlases. Images do NOT need this — use `<img src={api.resolveAssetUrl(ref)}>`, and for a WebGL texture set `crossOrigin="anonymous"` on the Image. |
-| `switchGreeting(index)` | Switch to a different greeting (multiple greetings are a built-in feature — create multiple `role: "greeting"` entries). Resolves once the opening's variables are restored. |
-| `copyToClipboard(text)` | Copy text to user's clipboard |
-| `saveFile(name, data)` | Save a file to the player's device (a card can't download on its own). Call it in a button's `onClick`, one file per tap (if the browser doesn't pass the tap through, the player confirms once in Yumina's dialog). `data`: Blob, text, or a `data:`/`blob:` URL (`canvas.toDataURL("image/png")`). PNG/JPEG/WebP/GIF/JSON/TXT only, 32MB max; the extension follows the content. Phones get the share sheet (on iPhone, "Save to Files" keeps the PNG's bytes; Photos re-encodes). `Promise<{saved}>`; rejects with `"needs a tap"`, `"already asking the player"`, `"file type not allowed"`, `"too large"`, `"not available here"`. |
-| `showToast(message, type?)` | Show a notification. type: "success", "error", or "info" |
+| `openPersonaManager()` | Open the persona manager without leaving the world. A pick there changes this session's persona; a profile the card imported earlier changes only by importing again. |
+| `getPersonaProfile()` | Import the session's selected persona: `{name, appearance, personality, backstory, entries?: [{title, content}]}`, or `null` when none (or "No Persona") is selected; rejects on failure. Never account defaults; private notes excluded. Call when the player chooses to import, let them review it, and save a copy in the run if the identity must stay fixed. Offer manual entry as a fallback. |
+| `pickPersonaProfile()` | Let the player copy any of their saved personas into this world: same fields, or `null` on cancel. Their active persona doesn't change. |
+| `await confirmPersonaImport()` | Call when the player accepts an imported character: it turns off the automatic persona block in this session's replies and resolves once saved. Then apply the copy; if it rejects, keep the draft and let them retry. |
+| `openSupport()` | Open the "support the creator" dialog (tip / mushie gift). The shared Settings panel already offers it; add a shortcut only on request. Resolves `{opened:true}` or `{opened:false, reason}`: `"self"` (the viewer is the creator), `"signed-out"`, `"unavailable"` (editor preview). Await it and show the reason: the creator testing their own card presses it first, and a silent no-op looks broken. |
+| `fetchAsset(ref)` | One of this world's assets as raw bytes, the only way binary data gets into the sandbox. Takes an asset id (`"@asset:<uuid>"` or bare uuid), **never a URL**. `Promise<{ok, bytes?, contentType?, error?}>`; check `ok` first (`error`: `bad-ref`, `http-404`, `too-large` past 32 MB, `unavailable`). For `.glb` models, large JSON tables, sprite atlases. Images don't need it: `<img src={api.resolveAssetUrl(ref)}>`, with `crossOrigin="anonymous"` on the Image for a WebGL texture. |
+| `switchGreeting(index)` | Switch to another opening (each is a `role: "greeting"` entry). Resolves once the opening's variables are restored. |
+| `copyToClipboard(text)` | Copy text. |
+| `saveFile(name, data)` | Save a file to the player's device, from a button's `onClick`, one file per tap (if the tap doesn't pass through, the player confirms once in Yumina's dialog). `data`: Blob, text, or a `data:`/`blob:` URL (`canvas.toDataURL("image/png")`). PNG/JPEG/WebP/GIF/JSON/TXT, 32 MB max; the extension follows the content. Phones get the share sheet (on iPhone "Save to Files" keeps the PNG's bytes; Photos re-encodes). Resolves `{saved}`; rejects with `"needs a tap"`, `"already asking the player"`, `"file type not allowed"`, `"too large"`, `"not available here"`. |
+| `showToast(message, type?)` | A notification; type `"success"`, `"error"` or `"info"`. |
 | **Canvas State** | |
-| `pendingChoices` | Array of pending choice button texts |
-| `error` | Current error message or null |
-| `streamingReasoning` | Accumulated reasoning/thinking text during streaming |
-| `readOnly` | Whether the session is read-only |
-| `canvasMode` | Current rendering mode: `"chat"`, `"custom"`, or `"fullscreen"` |
-| `greetingContent` | Greeting text extracted from world entries |
+| `error` | Current error message or null. |
+| `readOnly` | Whether the session is read-only. |
+| `canvasMode` | `"chat"`, `"custom"` or `"fullscreen"`. |
+| `greetingContent` | Greeting text from the world's entries. |
 | **Storage** | |
-| `storage.get/set/remove(key, value?)` | Browser-local, per world (async). Not synced across devices, not in checkpoints or shared playthroughs, whatever the key. Only for preferences and caches; handle rejected writes. |
+| `storage.get/set/remove(key, value?)` | Browser-local strings, per world (async). Not synced across devices, not in checkpoints or shared playthroughs. Only for preferences and caches; handle rejected writes. |
 | `sessionStorage.get(key)` | Cloud JSON that belongs to the save (async): `{ value, version, exists }`; a never-written key is `{ value: null, version: 0, exists: false }`. |
 | `sessionStorage.set(key, value, { expectedVersion })` / `.remove(key, { expectedVersion })` | Write with the version you read (async; returns the new record). On `SESSION_STORAGE_CONFLICT` keep the draft, reload and reconcile; never blindly overwrite. A removed key keeps its version. |
-| *sessionStorage rules* | Separate from AI variables; travels with checkpoints, same-account branches and shared playthroughs (never put secrets in it). Keys 1–128 ASCII letters/digits/`_ . : -`, starting with a letter or digit. 32 KiB per value, 256 KiB per session, 128 keys including removed ones, 1,000 writes an hour. Yumina trims old history itself: never write pruning or key rotation. A branch from a very old message can lack keys: check `exists` and fall back to defaults. The browser's own `sessionStorage` is local and is not this. |
+| *sessionStorage rules* | Separate from AI variables; travels with checkpoints, same-account branches and shared playthroughs (never put secrets in it). Keys 1–128 ASCII letters/digits/`_ . : -`, starting with a letter or digit. 32 KiB per value, 256 KiB per session, 128 keys including removed ones, 1,000 writes an hour; no `data:`/`blob:` file contents. Yumina trims old history itself: never write pruning or key rotation. A branch from a very old message can lack keys: check `exists` and fall back to defaults. The browser's own `sessionStorage` is local and is not this. |
 | **Model Picker** | |
-| `selectedModel` | Currently selected model ID |
-| `userPlan` | User's plan tier (e.g., `"free"`) |
-| `preferredProvider` | `"official"` or `"private"` |
-| `setModel(modelId)` | Switch the active model |
-| `getModels()` | Fetch available models (async). Returns `{ models, pinnedModels, recentlyUsed }` |
-| `pinModel(modelId)` | Pin a model to favorites (async). Returns `{ pinnedModels, accepted }` — `accepted: false` means the list is full (max 8). Render the returned list, never an optimistic guess |
-| `unpinModel(modelId)` | Unpin a model (async). Returns `{ pinnedModels, accepted }` |
-| `openModelPicker()` | Open the official model picker (see **Pattern: Explicitly requested model shortcut**) |
+| `selectedModel` | Current model id. |
+| `userPlan` | Plan tier (`"free"`…). |
+| `preferredProvider` | `"official"` or `"private"`. |
+| `setModel(modelId)` | Switch the active model. |
+| `getModels()` | Async: `{ models, pinnedModels, recentlyUsed }`; each model has `supportsImages`. |
+| `pinModel(modelId)` / `unpinModel(modelId)` | Async: `{ pinnedModels, accepted }`; `accepted: false` means the list is full (8). Render the returned list, never an optimistic guess. |
+| `openModelPicker()` | Open the official model picker (**Pattern: Explicitly requested model shortcut**). |
 | **Session Memory & Story Summary** | |
-| `memorySummaryEnabled` | True when Session Memory & Story Summary is enabled. Settings routes Memory to the appropriate panel automatically. |
+| `memorySummaryEnabled` | True when the player has Session Memory & Story Summary on. |
 | **Context Injection** | |
-| `injectContext(text, { role? }?)` | One hidden message for the NEXT main AI turn, consumed after one use; `role` is `"system"` (default) or `"user"`. Tells the main AI what happened elsewhere (a phone conversation, an NPC's words) without a visible chat message. It is not session memory: never build a memory panel from it. |
+| `injectContext(text, { role? }?)` | One hidden message for the NEXT main AI turn, used once; `role` `"system"` (default) or `"user"`. Tells the main AI what happened elsewhere (a phone conversation, an NPC's words) without a visible message. Not session memory: never build a memory panel from it. |
 | **Assets & Markdown** | |
-| `resolveAssetUrl(ref)` | Convert `@asset:id` to CDN URL |
-| `renderMarkdown(text)` | Convert markdown string to safe HTML string. |
+| `resolveAssetUrl(ref)` | `@asset:id` → CDN URL. |
+| `renderMarkdown(text)` | Markdown → safe HTML. |
 | **Pictures drawn in play** | |
-| `images.generate({ subject?, look?, scene?, drawId?, style?, shot?, background?, reference? })` | A picture the card draws during play → `{ ok, url?, reason?, error? }`. `subject` is a character's name (their look comes from the card: pass no `look` for them), `look` describes someone the card never wrote, `scene` is what happens. Billed like a reply's picture (12 mushies after the player's free ones). After 40 in a save in a day Yumina asks the player whether to keep drawing (`reason: "limit"` when the call did not come from a click, `"declined"` if they say no). Call it ONLY from a button's onClick: any call can open Yumina's consent dialog, which only a click can open; otherwise `reason` is `"consent"` and you show a "Draw" button. Keep `url` in `api.sessionStorage`, never in a variable the AI reads. Works in the Studio preview for the card's creator and editors, who pay. Options: `style` (a base from the player's picture settings: `"turbo"`, `"detailed"`, `"vivid"`, `"plat:anime-new"`, `"plat:semireal"`, `"plat:guofeng"`, `"plat:western"`, `"plat:realistic-xl"`; never `"model:…"`), `shot` (`"close-up"`, `"upper body"`, `"cowboy shot"`, `"full body"`, `"from above"`, `"from side"`, `"from below"`, `"from behind"`), `background` (plain, ≤40 letters/digits/spaces/hyphens, no scenery), `reference` (a `url` generate returned to THIS player, or the card's own `"@asset:<id>"`: the subject is drawn from it, art style included). For a character the player invents, draw once, keep the `url` and pass it as `reference` every time so the face stays the same. A wrong option answers `reason: "invalid"` with an `error` listing what is allowed, before any charge. `drawId` (a `crypto.randomUUID()`) lets `images.cancel(drawId)` stop it. Pictures the creator wants fixed are generated now in Studio and bound as assets instead. |
+| `images.generate({ subject?, look?, scene?, drawId?, style?, shot?, background?, reference? })` | A picture the card draws during play → `{ ok, url?, reason?, error? }`. `subject` is a character's name (their look comes from the card: pass no `look` for them), `look` describes someone the card never wrote, `scene` is what happens. Billed like a reply's picture (12 mushies after the player's free ones). After 40 in a save in a day Yumina asks the player whether to keep drawing (`reason: "limit"` when the call didn't come from a click, `"declined"` if they say no). Call it ONLY from a button's onClick: any call can open Yumina's consent dialog, which only a click can open; otherwise `reason` is `"consent"` and you show a "Draw" button. Keep `url` in `api.sessionStorage`, never in a variable the AI reads. Works in the Studio preview for the card's creator and editors, who pay. Options: `style` (a built-in base: `"turbo"`, `"detailed"`, `"vivid"`, `"plat:anime-new"`, `"plat:semireal"`, `"plat:guofeng"`, `"plat:western"`, `"plat:realistic-xl"` on yumina.io; a wrong one answers `invalid` with the list; never `"model:…"`), `shot` (`"close-up"`, `"upper body"`, `"cowboy shot"`, `"full body"`, `"from above"`, `"from side"`, `"from below"`, `"from behind"`), `background` (plain, ≤40 letters/digits/spaces/hyphens, no scenery), `reference` (a `url` generate returned to THIS player, or the card's own `"@asset:<id>"`: the subject is drawn from it, art style included). For a character the player invents, draw once, keep the `url` and pass it as `reference` every time so the face stays the same. A wrong option answers `reason: "invalid"` with an `error` listing what is allowed, before any charge. `drawId` (a `crypto.randomUUID()`) lets `images.cancel(drawId)` stop it. Pictures the creator wants fixed are generated now in Studio and bound as assets instead. |
 | `illustrateMessage(messageId, { note?, fine?, focus?, prompt? })` | Draw a reply's own picture (`Promise<boolean>`), same price and limits as any reply picture; it lands on the message. `focus`: a passage of that reply (≤1200 chars) to draw instead of its end; `prompt`: the player's own description (≤1000 chars). |
 | **AI** | |
-| `callAi(ai, input?)` | **The standard way to use a second AI.** Runs an AI declared on the card by name or id. `input` is a string or a small object. Resolves `{ text, fields, fallback }`, or `null` when it could not run (not in play, cooling down, busy, or the player has not yet allowed the card's AIs to spend mushies: Yumina asks them, and the next call runs). The card holds its job, model, what it sees, its answer fields and its fallback lines; the answer is checked before you get it. Your code holds no prompt and no model. See **Pattern: A second AI the card declares**. |
-| `onAiOutput(channel?, cb)` | Hear words an AI sends to an interface channel (`station.say: "<channel>"`). `cb({ channel, id, name, text, fields })`. Returns an unsubscribe function. |
-| `ai.complete({ messages, onDelta?, model?, maxTokens?, temperature?, reasoningEffort?, context?, worldbookIds?, includeLorebook?, responseFormat? })` | A raw side LLM call; resolves the full text. **Only when `callAi` can't do it** (see **Pattern: A raw side call**). `messages`: `{role, content, attachments?}`; user messages take the same image attachments as `sendMessage`, or `content: [{type:"text",text:"Look"},{type:"image_url",image_url:{url:dataUrl}}]` (data URLs or Yumina `/cdn/key/` URLs, in order; the selected model must support images: `getModels()` shows `supportsImages`). An image URL in text or an `<img>` on screen is not seen by the model: send the picture as an attachment. `model` defaults to the player's chat model (honours their plan and BYOK): pass one only when the creator asks, an exact catalog id. Without `context`, `maxTokens` defaults to 2048 (up to 32768; past 8192 only when the player's balance covers it) and `temperature` to 1.0 (0–1.5); with `context: "session"` both default to the player's settings and `maxTokens` is capped at 8192. Set them only when the job needs it (`temperature: 0.2` for a JSON judge). `reasoningEffort`: `"none"`…`"high"` for this call. `responseFormat: { type: "json_object" }` asks for JSON: validate it yourself. Creates no chat message and no state change. Catch failures, keep the draft, never switch paid models automatically. |
-| `ai.complete({ ..., context: "session" })` | Adds the session's persona (current/locked/none, never private notes), the player's enabled prompts and generation preferences, and the world's lore matched against all your user messages (`includeLorebook: false` excludes lore, `"all"` skips keywords but keeps activation and condition gates). `worldbookIds: ["<id>", …]` (≤32) allows only those situations' lore plus ungrouped core entries; `[]` = core only. Depth and examples use your history; saved chat and summaries are not imported. Without `context`, `includeLorebook: true \| "all"` injects every enabled non-greeting entry and `"matched"` only entries the LAST user message triggers; without either the call sees no lore. |
-| `ai.decide({ state, questions })` | Multiple-choice judgements on a small JSON `state`: `questions` is an object keyed by question name, `{ <name>: { type: "choice", instructions, criteria: { label: meaning } } }` (1–8 keys, ≤64 labels each). Resolves `{ answers: { <name>: { choice, probabilities, confidence } } }`; rejects on failure (don't guess). Runs on Yumina's decision model; changes nothing. |
+| `callAi(ai, input?, { signal }?)` | **The standard way to use a second AI.** Runs an AI declared on the card, by name or id. `input` is a string or small object. Resolves `{ text, fields, fallback, timedOut? }`, or `null` when it couldn't run (not in play, cooling down, busy, cancelled, or the player hasn't yet allowed the card's AIs to spend mushies: Yumina asks them, and the next call runs). The card holds its job, model, what it sees, its answer fields and fallback lines; the answer is checked before you get it. Your code holds no prompt and no model. See **Pattern: A second AI the card declares**. |
+| `addToMemory(memory, { who?, text, data? })` | Add a line to a memory the game writes to; resolves `false` when it wasn't kept. See **A scene with no chat**. |
+| `onAiOutput(channel?, cb)` | Hear words an AI sends to an interface channel (`station.say: "<channel>"`): `cb({ channel, id, name, text, fields })`. Returns an unsubscribe. |
+| `ai.complete({ messages, onDelta?, model?, maxTokens?, temperature?, reasoningEffort?, context?, worldbookIds?, includeLorebook?, responseFormat? })` | A raw side LLM call; resolves the full text. **Only when `callAi` can't do it** (**Pattern: A raw side call**). `messages`: `{role, content, attachments?}`; user messages take the same image attachments as `sendMessage`, or `content: [{type:"text",text:"Look"},{type:"image_url",image_url:{url:dataUrl}}]` (data URLs or Yumina `/cdn/key/` URLs; the model must support images: `getModels()` shows `supportsImages`). An image URL in text or an `<img>` on screen is not seen by the model. `model` defaults to the player's chat model (their plan and BYOK apply): pass one only when the creator asks, an exact catalog id. Without `context`, `maxTokens` defaults to 2048 (up to 32768; past 8192 only as far as the player's balance covers) and `temperature` to 1.0 (0–1.5); with `context: "session"` both default to the player's settings and `maxTokens` is capped at 8192. Set them only when the job needs it (`temperature: 0.2` for a JSON judge). `reasoningEffort`: `"none"`…`"high"`. `responseFormat: { type: "json_object" }` asks for JSON: validate it yourself. Creates no chat message and no state change. Catch failures, keep the draft, never switch paid models automatically. |
+| `ai.complete({ ..., context: "session" })` | Adds the session's persona (never private notes), the player's enabled prompts and generation preferences, and the world's lore matched against all your user messages (`includeLorebook: false` excludes lore, `"all"` skips keywords but keeps activation and condition gates). `worldbookIds: ["<id>", …]` (≤32, only with `context: "session"`) allows only those situations' lore plus ungrouped core entries; `[]` = core only. Depth and examples use your history; saved chat and summaries are not imported. Without `context`: `includeLorebook: true \| "all"` sends every enabled non-greeting entry, `"matched"` the always-send entries plus those the LAST user message's keywords trigger; without either the call sees no lore. |
+| `ai.decide({ state, questions })` | Multiple-choice judgements on a small JSON `state`: `questions` is keyed by question name, `{ <name>: { type: "choice", instructions, criteria: { label: meaning } } }` (1–8 questions, ≤64 labels each, 32,000 chars total). Resolves `{ answers: { <name>: { choice, probabilities, confidence } } }`; rejects on failure (don't guess). Runs on Yumina's decision model; changes nothing. |
 | `ai.context({ actor: "voice" \| "director", recentMessages? })` | The card's current direction for a side actor as `{ instructions }` (e.g. what a live call's character should know); generates nothing. |
 | **Lorebook** (read-only) | |
 | `entries` | Enabled lorebook entries: `{ id, name, content, keywords, position, section, enabled, role, tags? }`; `section` is `"system-presets"`, `"examples"`, `"chat-history"` or `"post-history"`. A declared AI already reads its lore: never filter `entries` to build a prompt. |
-| `getEntry(name)` | Find a single entry by exact name. Returns `null` if missing. |
+| `getEntry(name)` | One entry by exact name, or `null`. |
 
-To control automatic persona prompting from the card, define a boolean variable with the ID `yuminaPersonaPromptEnabled`. Set it to `false` to omit the platform persona block on send, regenerate, and continue. A missing variable defaults to enabled. Imported copies and any persona content the card explicitly includes are separate.
+To control the automatic persona block from the card, define a boolean variable with the id `yuminaPersonaPromptEnabled`; `false` leaves the platform persona block out of send, regenerate and continue. Without the variable it is on. Imported copies and persona content the card includes itself are separate.
 
 ## Available Scope
 
-- **React** -- `React.useState`, `React.useEffect`, `React.useMemo`, `React.useRef`, `React.useCallback`
-- **useYumina()** -- hook for game interaction (see table above)
-- **useAssetFont(assetRef, options?)** -- loads an uploaded font asset; returns a ready-to-use `fontFamily` string for inline styles. Example: `var font = useAssetFont("@asset:abc123", { family: "Medieval", fallback: "serif" })`
-- **Icons** -- all Lucide icons (~1400) via `Icons.Heart`, `Icons.Sword`, `Icons.Shield`, etc. Browse: https://lucide.dev/icons
-- **Tailwind** -- only classes Yumina's own interface uses (see Styling).
-- **loadWorld(el, options)**, **loadThree()** -- a walkable 3D world, and three.js itself: tsx-3d skill.
-- `Chat` — The chat building block. `<Chat />` gives the full platform chat experience (messages, input, streaming, editing, swipes, checkpoints, auto-scroll, read-only). Optional `renderBubble` customizes each bubble (see **Customizing Message Bubbles**). Also supports `className` and `children` (rendered above the message list, e.g. a header), and `aboveInput` (rendered between the message list and the input box: `<Chat aboveInput={<StatusBar />} />`). When the creator wants something "after the story, before the input box" (a folding status bar, quick-reply buttons, a mood strip), use `aboveInput`. Never place it after `<Chat />` (the chat fills the screen, so it lands below the input and off screen) and never `position: fixed/absolute` it over the chat (it covers the transcript on phones). `design` gives the chat the visual editor's message layer: `{ messageStyle?, rules? }`, the same shape as a chat part's in the ui-doc skill (**特殊写法** rules find a convention in the reply and draw it differently). Pass `appearance="reader"` with it to keep the player's reading colours. **Options as buttons under each reply** (outside the bubble, left out when the reply is copied, only the newest reply's can be pressed): that is the `choices` rule, not a bar you build: `<Chat appearance="reader" design={{ rules: [{ id: "choices", name: "选项块（标题|行动）", match: { kind: "wrap", open: "<choices>", close: "</choices>" }, show: "choices", options: { block: true } }] }} />`. Each line inside the block is `title|text`: the button shows the title and sends the text. If the card already has the AI write options under another marker (e.g. `<互动选项>`), match that marker instead of changing the entry. A rule in code teaches the AI nothing: make sure an always-sent entry tells it to end every reply with that block, one option per line as `title|text`, and nothing after it. Remove any reply rule or `aboveInput` bar that pulled the options out before, or they are taken before the rule sees them. Don't use `aboveInput` for options: it sits over the input box, away from the reply they answer.
-- `MessageList` — Granular building block: just the scrolling message list (no input box). Use when you need complete control over the input area.
-- `MessageInput` — Granular building block: just the text input with send button. Pair with `MessageList` for full control.
-- `ChatCanvas` — the platform's default chat screen; existing code may use it, new code writes `<Chat />`.
-- `ModelPickerModal` — The official platform model selector. A settings control or requested model shortcut opens the picker with `api.openModelPicker()`.
-- `ModelTrigger` — Optional pill for an explicitly requested model shortcut. Use `onClick={() => api.openModelPicker()}`.
-- `SessionMemoryModal` — The official extension panel. Settings opens it when enabled, including on cards with handwritten composers. See **Pattern: Explicitly requested Memory shortcut**.
-- `LoreSlot`, `LoreButton`, `LorePanel`, `LoreGroup`, `LoreSwitch` — lore the player switches on from the interface (bound with `write_lore_binding`): front-ui and lore skills.
-- `RoomParty` — The players at a story room's table (multiplayer): one picture per player (their role's art, else avatar, else initial), the role or name under it, a ring on whoever acted this round. Renders nothing outside a room, so a card can always include it. Props: `layout` (`"row"` default, or `"column"`), `size` (px, default 44), `showNames` (default true), `accent` (ring colour), `className`, `style`. Put it where the card has room, e.g. a header row or a side column: `<RoomParty />`, `<RoomParty layout="column" size={56} />`.
-- `RigCharacter` — a **live character** (动态立绘) drawn from one picture, for an interface of the card's own: `<RigCharacter pack="@rig:<id>" />`. A card that only uses `<Chat />` needs no code: `write_entry` with `portraitLive: "@rig:<id>"` on her character entry shows her beside the chat with her face following the story. Props, expressions, talking with the voice and the VTuber camera: load_skill("tsx-voice").
+- **React**: `React.useState`, `React.useEffect`, `React.useMemo`, `React.useRef`, `React.useCallback`…
+- **useYumina()**: the SDK above.
+- **useAssetFont(assetRef, options?)**: loads an uploaded font asset and returns a `fontFamily` string: `var font = useAssetFont("@asset:abc123", { family: "Medieval", fallback: "serif" })`.
+- **Icons**: all Lucide icons as `Icons.Heart`, `Icons.Sword`… (https://lucide.dev/icons).
+- **Tailwind**: only classes Yumina's own interface uses (see Styling).
+- **loadWorld(el, options)**, **loadThree()**: a walkable 3D world, and three.js itself (tsx-3d skill).
+- `Chat`: the full platform chat (messages, input, streaming, editing, swipes, checkpoints, auto-scroll, read-only). Props:
+  - `renderBubble`: each message (see **Customizing Message Bubbles**).
+  - `className`; `children` (rendered above the message list, e.g. a header).
+  - `aboveInput`: rendered between the message list and the input box: `<Chat aboveInput={<StatusBar />} />`. Anything "after the story, before the input box" (a folding status bar, quick-reply buttons, a mood strip) goes here. Never place it after `<Chat />` (the chat fills the screen, so it lands below the input and off screen) and never `position: fixed/absolute` it over the chat (it covers the transcript on phones).
+  - `design`: the visual editor's message layer, `{ messageStyle?, rules? }`, the same shape as a chat part's in the ui-doc skill (**特殊写法** rules find a convention in the reply and draw it differently). Ignored when `renderBubble` is passed. Add `appearance="reader"` to keep the player's reading colours.
+  - **Options as buttons under each reply** (outside the bubble, left out when the reply is copied, only the newest reply's can be pressed): that is the `choices` rule, not a bar you build: `<Chat appearance="reader" design={{ rules: [{ id: "choices", name: "选项块（标题|行动）", match: { kind: "wrap", open: "<choices>", close: "</choices>" }, show: "choices", options: { block: true } }] }} />`. Each line inside the block is `title|text`: the button shows the title and sends the text. If the card already has the AI write options under another marker (e.g. `<互动选项>`), match that marker instead of changing the entry. A rule in code teaches the AI nothing: make sure an always-sent entry tells it to end every reply with that block, one option per line as `title|text`, and nothing after it. Remove any reply rule or `aboveInput` bar that pulled the options out before, or they are taken before the rule sees them. Don't use `aboveInput` for options: it sits over the input box, away from the reply they answer.
+- `MessageList`: just the scrolling message list. `MessageInput`: just the input with its send button. Pair them for full control of the input area.
+- `ChatCanvas`: the platform's default chat screen; existing code may use it, new code writes `<Chat />`.
+- `ModelPickerModal`, `ModelTrigger`: the official model picker and an optional pill for a requested model shortcut (`onClick={() => api.openModelPicker()}`).
+- `SessionMemoryModal`: the official memory panel; Settings opens it when enabled, including on cards with handwritten composers. See **Pattern: Explicitly requested Memory shortcut**.
+- `LoreSlot`, `LoreButton`, `LorePanel`, `LoreGroup`, `LoreSwitch`: lore the player switches on from the interface (bound with `write_lore_binding`): front-ui and lore skills.
+- `RoomParty`: the players at a story room's table (multiplayer): one picture per player (their role's art, else avatar, else initial), the role or name under it, a ring on whoever acted this round. Renders nothing outside a room, so a card can always include it. Props: `layout` (`"row"` default or `"column"`), `size` (px, default 44), `showNames` (default true), `accent` (ring colour), `className`, `style`. `<RoomParty />` in a header row, `<RoomParty layout="column" size={56} />` in a side column.
+- `RigCharacter`: a **live character** (动态立绘) drawn from one picture, for an interface of the card's own: `<RigCharacter pack="@rig:<id>" />`. A card that only uses `<Chat />` needs no code: `write_entry` with `portraitLive: "@rig:<id>"` on her character entry shows her beside the chat with her face following the story. Props, expressions, talking with the voice and the VTuber camera: load_skill("tsx-voice").
 
 ## Assets
 
-Binary assets (images, audio, fonts, models) go through the asset system as `@asset:<id>` references; never inline base64 (the system prompt's asset rules apply).
+Binary assets (images, audio, fonts, models) are `@asset:<id>` references; never inline base64.
 
 ```tsx
 var api = useYumina();
-<img src={api.resolveAssetUrl("@asset:abc123")} />                       // images
-var font = useAssetFont("@asset:abc123", { family: "Serif", fallback: "serif" });   // fonts
-api.playAudio("rain-loop");                                               // audio: a track id from the card's audio tracks
-var res = await api.fetchAsset("@asset:abc123");                          // raw bytes (.glb, big JSON): check res.ok
+<img src={api.resolveAssetUrl("@asset:abc123")} />                                // images
+var font = useAssetFont("@asset:abc123", { family: "Serif", fallback: "serif" });  // fonts
+api.playAudio("rain-loop");                                                        // audio: a track id from the card's audio tracks
+var res = await api.fetchAsset("@asset:abc123");                                   // raw bytes (.glb, big JSON): check res.ok
 ```
 
 ## Layout and Mobile
 
-The built-in `<Chat />` keeps its message column, input and header to a readable width on large screens. A card's own full-screen UI gets the whole width of the play area, from a 375px phone to a wide desktop: design from 375px up.
+`<Chat />` keeps its column, input and header to a readable width on large screens. A card's own full-screen UI gets the whole play area, from a 375px phone to a wide desktop: design from 375px up. Most players use phones.
 
-- Use percentage widths, `max-width`, flex and grid; no fixed widths above ~900px. Horizontal scrolling is a bug.
-- Most players use phones. Default to one column and add columns on wider screens; sidebars collapse into toggleable drawers on a phone.
+- Percentage widths, `max-width`, flex and grid; no fixed widths above ~900px. Horizontal scrolling is a bug.
+- One column by default, more on wider screens; sidebars become toggleable drawers on a phone.
 - Body text at least 14px, secondary 12px. Tap targets at least 44px high. Never hide essential information behind hover.
 - Scroll inside `overflow-y: auto` containers; avoid nested scroll areas. `<Chat />` scrolls itself: don't wrap it in another scrolling container.
-- Overlays and modals need a clear close target. Check the tablet (768px) and mobile (375px) previews in the studio canvas.
+- Overlays and modals need a clear close target. Check the phone layout with `screenshot_ui` and `device: "mobile"`.
 
-Different layouts on phone and desktop: read `window.innerWidth` with a resize listener, or use responsive classes (`md:` = 768, `lg:` = 1024; use the same breakpoint in both).
+Different layouts on phone and desktop: read `window.innerWidth` with a resize listener, or use responsive classes (`md:` = 768, `lg:` = 1024). Use the same breakpoint in both.
 
 ```tsx
-var isMobileState = React.useState(function () { return window.innerWidth < 480; });
+var isMobileState = React.useState(function () { return window.innerWidth < 768; });
 var isMobile = isMobileState[0];
 var setIsMobile = isMobileState[1];
 React.useEffect(function () {
-  function onResize() { setIsMobile(window.innerWidth < 480); }
+  function onResize() { setIsMobile(window.innerWidth < 768); }
   onResize();
   window.addEventListener("resize", onResize);
   return function () { window.removeEventListener("resize", onResize); };
@@ -400,8 +372,10 @@ Never derive layout-switching state from a ResizeObserver on an element whose si
 // index.tsx: <Chat renderBubble={GameBubble} />
 export default function GameBubble({ contentHtml, role, messageIndex }) {
   var api = useYumina();
+  // The opening, while it is still the only message: the buttons go once the player has chosen.
+  var isOpening = messageIndex === 0 && role === "assistant" && (api.messages || []).length <= 1;
 
-  if (messageIndex === 0 && role === "assistant") {
+  if (isOpening) {
     return (
       <div className="space-y-4">
         <div dangerouslySetInnerHTML={{ __html: contentHtml }} />
@@ -422,10 +396,7 @@ export default function GameBubble({ contentHtml, role, messageIndex }) {
 }
 ```
 
-When creating an interactive greeting, also:
-1. Add the relevant variables (e.g., "class" with type "string")
-2. Update the greeting entry with narrative that sets up the choice
-3. Update system prompt so AI knows about the player's selection
+Also add the variable (`class`, type string), write the greeting entry so it sets up the choice, and tell the AI about the player's choice in an always-sent entry.
 
 ## Pattern: HUD Below Messages (a `renderBubble` component)
 
@@ -445,16 +416,16 @@ export default function HudBubble({ contentHtml, role, variables }) {
 }
 ```
 
-`variables` here is that message's own snapshot, so each reply shows the values it was written with.
+`variables` is that message's own snapshot, so each recent reply shows the values it was written with (older replies whose snapshot was dropped show live values).
 
 ## Pattern: Chat + Overlay (Chat Building Block)
 
-Use when the creator wants styled messages AND floating widgets (e.g., SillyTavern migration with regex status bars + phone widget).
+Styled messages plus a floating widget the player opens and closes (e.g. a SillyTavern port with a regex status bar and a phone widget). A bar that should always show goes in `aboveInput` instead.
 
 ```tsx
 export default function MyWorld() {
   var api = useYumina();
-  var [showStatus, setShowStatus] = React.useState(true);
+  var [open, setOpen] = React.useState(false);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", position: "relative" }}>
@@ -467,10 +438,14 @@ export default function MyWorld() {
         );
       }} />
 
-      {showStatus && (
-        <div style={{ position: "absolute", bottom: 80, right: 16, background: "#1e293b", border: "1px solid #334155", borderRadius: 12, padding: 16, zIndex: 10 }}>
-          <div style={{ fontSize: 12, color: "#94a3b8" }}>
-            HP: {api.variables.hp || 100} / {api.variables.hp_max || 100}
+      <button onClick={function() { setOpen(!open); }} aria-label="Status"
+        style={{ position: "absolute", top: 12, right: 12, width: 44, height: 44, borderRadius: 22, zIndex: 10 }}>
+        <Icons.Heart size={18} />
+      </button>
+      {open && (
+        <div style={{ position: "absolute", top: 64, right: 12, background: "#1e293b", border: "1px solid #334155", borderRadius: 12, padding: 16, zIndex: 10 }}>
+          <div style={{ fontSize: 14, color: "#94a3b8" }}>
+            HP: {api.variables.hp ?? 100} / {api.variables.hp_max ?? 100}
           </div>
         </div>
       )}
@@ -481,7 +456,7 @@ export default function MyWorld() {
 
 ## Pattern: Full-Screen Chat Shell (Manual)
 
-Only when the creator needs control over every detail of how messages render and interact; you handle messages, streaming and input yourself:
+Only when the creator needs control over every detail of how messages render; you handle messages, streaming and input yourself:
 
 ```tsx
 // The typed text lives in its own small component: each keystroke redraws
@@ -542,6 +517,10 @@ export default function GameShell() {
   return (
     <div className="flex flex-col bg-background text-foreground" style={{ height: "100dvh" }}>
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3">
+        {api.hasEarlierMessages && (
+          <button onClick={function() { api.loadEarlierMessages(); }} disabled={api.isLoadingEarlier}
+            className="text-sm text-muted-foreground">Earlier messages</button>
+        )}
         {msgs.map(function(m, i) {
           return <MessageRow key={m.id || i} role={m.role} content={m.content} />;
         })}
@@ -557,23 +536,24 @@ export default function GameShell() {
 }
 ```
 
-When building on this pattern:
-- Add game-specific UI around the chat (sidebars, HUD panels, status bars)
-- Style messages based on `m.role` or game state; render the first assistant message (`i === 0 && m.role === "assistant"`) as a special greeting/intro
-- Disable input while `api.isStreaming` to prevent double-sends
-- **Keep it fast in long chats.** Never hold the input's text in the component that draws the messages: every keystroke would redraw all of them, and after a few hundred messages typing lags, worst on phones. Give the input its own component (like `Composer` above) and wrap each message in `React.memo`. Pass a message only what it draws, never a function or object created during render (a new `renderMarkdown` each render defeats `React.memo`): define helpers outside the component, or with `React.useCallback` / `React.useMemo`.
+Building on it:
+- Add game UI around the chat (sidebars, HUD panels, status bars). Style messages by `m.role` or game state; the opening is `msgs[0]` when `!api.hasEarlierMessages`.
+- Disable input while `api.isStreaming` to prevent double sends.
+- **Keep it fast in long chats.** Never hold the input's text in the component that draws the messages: every keystroke would redraw all of them, and after a few hundred messages typing lags, worst on phones. Give the input its own component (like `Composer`) and wrap each message in `React.memo`. Pass a message only what it draws, never a function or object created during render (a new `renderMarkdown` each render defeats `React.memo`): define helpers outside the component, or with `React.useCallback` / `React.useMemo`.
 
 ## Pattern: Explicitly requested model shortcut
 
-The shared settings panel includes Model. When the creator asks for a separate shortcut or a custom settings page, wire its model button to `api.openModelPicker()`. Keep the dedicated Settings button reachable.
+The shared Settings panel includes Model. When the creator asks for a separate shortcut or a custom settings page, wire its model button to `api.openModelPicker()`. Keep the dedicated Settings button reachable.
 
 ## Pattern: Explicitly requested Memory shortcut
 
-Keep Settings reachable through the card’s own navigation when building a custom composer. Core Memory is under Composer tools. With Session Memory & Story Summary enabled, Memory appears under Extensions. Only add a separate shortcut when explicitly requested. Use `api.openPlaySetting("memory")` to open the appropriate official panel. For an extension-only shortcut, show the button when `api.memorySummaryEnabled` is true.
+Keep Settings reachable through the card's own navigation when building a custom composer; Memory lives there. Only add a separate shortcut when explicitly requested. `api.openPlaySetting("memory")` opens the right official panel. For a shortcut to the Session Memory & Story Summary extension only, show the button when `api.memorySummaryEnabled` is true.
 
 ## Pattern: A second AI the card declares (NPC, shopkeeper, judge, phone contact)
 
-This is the standard. An AI is declared once on the card, like a function, and code calls it by name. The creator sees it on the canvas, can change its model and its job without touching code, and every answer is checked before the interface gets it. Do this for any AI call that is part of the game.
+This is the standard for any AI call that is part of the game. The AI is declared once on the card and code calls it by name. The creator sees it on the canvas and can change its model and job without touching code, and every answer is checked before the interface gets it.
+
+When the AIs are declared, call `read_map`. It shows the card the way the creator's canvas does: the game on the left with what it hands over, each AI on the right with its call (`callAi("Shopkeeper")`), what it knows and what it writes. An AI that is missing there, or that knows a lorebook it should not, is a mistake in the declaration and not in the code.
 
 **1. Declare it** with `write_worldbook` (one module per AI):
 
@@ -599,9 +579,9 @@ This is the standard. An AI is declared once on the card, like a function, and c
 
 - `host`: `"card"` (always there) or a situation's id (only while it is on).
 - The module's own entries are who the AI is. `task` is its job; say in it what the interface hands over.
-- `sees`: the variables it is shown (a variable set's id shows every variable in that set: `"variables": ["tavern-stats"]`), how many recent story messages it reads, and `ownThread: true` to remember its own earlier calls (a phone contact, a running negotiation). `lore: [ids]` hands it chosen lorebooks in place of the card's always-sent lore: `"card"` is the card's own, any other id is a module's entries.
+- `sees`: the variables it is shown (a variable set's id shows every variable in that set: `"variables": ["tavern-stats"]`), how many recent story messages it reads (0–60), and `ownThread: true` to remember its own earlier calls (a phone contact, a running negotiation). `lore: [ids]` hands it chosen lorebooks in place of the card's always-sent lore: `"card"` is the card's own, any other id is a module's entries.
 - `writes`: the variables it may change. Leave it out and the usual rules apply. `"writes": { "variables": ["coins"] }` makes a shopkeeper that may change only Coins: a field routed to any other variable is handed back and not written. A set's id works here too, and `[]` means it changes nothing.
-- `output`: the fields it must answer with. Leave it out for plain words. `to` sends a field somewhere: `{ "kind": "say" }` (its words), `{ "kind": "variable", "variableId", "op" }`, `{ "kind": "event" }`. A field with no `to` is only handed back.
+- `output`: the fields it must answer with (`text`, `number` with `min`/`max`, `choice` with `options`, `list`). Leave it out for plain words. `to` sends a field somewhere: `{ "kind": "say" }` (its words), `{ "kind": "variable", "variableId", "op" }` (`set`, `add`, `push`), `{ "kind": "event" }`. A field with no `to` is only handed back.
 - `say`: `"story"` (default) puts its words in the chat, `"none"` hands them back only, any other name is an interface channel (`api.onAiOutput`).
 - Leave `model` out. The player's model is the right default.
 
@@ -635,11 +615,32 @@ function Shop() {
 }
 ```
 
-**Key points:**
-- No prompt, no model and no JSON parsing in the code. `res.fields` already holds checked values: `price` is inside 1 to 500, `deal` is one of the three options (numbers are clamped, a bad answer is asked for again once with the reason, then a fallback line stands in).
+- No prompt, no model and no JSON parsing in the code. `res.fields` holds checked values: `price` is within 1 to 500 and `deal` is one of the three options (numbers are clamped; a bad answer is asked for again once with the reason, then a fallback line stands in).
 - `res.fallback` is `true` when every try failed and a fallback line stands in. The game still moves.
 - The game's own rules stay in code: the AI proposes `accept`, and the code decides whether the gold changes hands.
 - A button in the Player interface can call it with no code at all (a **Call an AI** step).
+
+**A line that must come fast, a model that may be gone, a screen that moved on.** Don't hand-write a timer race, a second request or a "did the scene change" check. The card says all three:
+
+```json
+"onError": { "timeoutSec": 2.5, "fallback": ["He says nothing."], "fallbackModel": "player" }
+```
+
+```tsx
+var ctl = new AbortController();
+api.callAi("Guard", { beat: beat }, { signal: ctl.signal }).then(function (res) {
+  if (!res) return;                 // cancelled, cooling down or busy
+  if (res.timedOut) return;         // too slow this time: res.text is the fallback line, show it or skip it
+  say(res.text);
+});
+// when the scene changes before the answer:
+ctl.abort();
+```
+
+- `timeoutSec` is how long one try may take, 1.5 to 120 seconds; fractions are fine. Under 5 seconds the AI is cut off once and not asked again (set `retries` to change that). A try that is cut off costs the player nothing.
+- `res.timedOut` is `true` when the last try ran out of time; `res.fallback` is `true` then too.
+- `fallbackModel: "player"` matters only when the AI pins a `model`: if that model cannot serve (retired, or the player has no key for it), the call runs once on the model the player's own AIs use. Not used for a refusal, a slow answer or a badly shaped one.
+- `{ signal }` drops the call: the model is stopped, the promise resolves `null`, and a late answer changes no variable, memory or story line.
 
 ### A custom AI slot (自定义 AI)
 
@@ -670,13 +671,36 @@ function Phone() {
 }
 ```
 
-No history array and no system prompt in the code: the card keeps the thread and who Mina is.
+No history array and no system prompt in the code: the card keeps the thread and who Mina is. For several characters, declare each one and call by name: `api.callAi(characterName, userText)`.
 
 ### What an AI knows
 
-A declared AI reads the card's always-sent lore, its own module's entries, and what `sees` lists. So "this NPC only knows the tavern" is a matter of where the lore lives: put the tavern entries in that AI's module. When the lore it needs lives in another module, name it: a judge with `"sees": { "lore": ["rulebook"] }` reads the rulebook module and its own entries, and not the card's lore; add `"card"` to the list to keep that too. Do not filter `api.entries` in code to build a prompt.
+A declared AI reads the card's always-sent lore, its own module's entries, and what `sees` lists. "This NPC only knows the tavern" is a matter of where the lore lives: put the tavern entries in that AI's module. When the lore it needs lives in another module, name it: a judge with `"sees": { "lore": ["rulebook"] }` reads the rulebook module and its own entries, and not the card's lore; add `"card"` to the list to keep that too. Do not filter `api.entries` in code to build a prompt.
 
-To talk to any of several characters, declare each one and call by name: `api.callAi(characterName, userText)`.
+### A scene with no chat: a memory the game writes to
+
+A game that runs its own scene (a call, a card table, an interrogation) has no chat for its AIs to read. Don't keep the transcript in a json variable and paste it into each call. Declare a memory and let the card keep it.
+
+1. Declare it once: `update_settings { memories: [{ id: "table-talk", name: "Table talk", kind: "transcript" }] }`.
+2. Add a line when something is said or done. `data` is optional: a few facts about the moment, shown to the AI beside the words.
+
+```tsx
+api.addToMemory("table-talk", { who: "Player", text: said, data: { pot: pot, seat: 2 } });
+```
+
+3. Say which AIs read it, and how many lines: `"sees": { "memories": [{ "id": "table-talk", "limit": 12 }] }`. `limit` is 1 to 60, 20 when left out.
+4. An AI whose own words belong in it says so: `"addsTo": ["table-talk"]`. Its answer is added under its name each time it is called.
+
+Then a call is one line, with no history passed in:
+
+```tsx
+var res = await api.callAi("Judge", { claim: said });
+```
+
+- One memory per group that hears the same things. A table everyone hears is one memory. An AI that must not hear the others names none.
+- An AI that names no memory is sent none of it. An AI that should start fresh every time (a fact checker) names none and has no `ownThread`.
+- The card keeps the last 120 lines of each memory, for this play. A line is cut at 2,000 characters and its `data` at 600.
+- A variable holds state (a score, a hand of cards); a memory holds what was said. Don't put the transcript in a variable.
 
 ## Pattern: A raw side call (only for streaming, images, or your own message list)
 
@@ -703,33 +727,30 @@ function Typewriter() {
       ],
       context: "session",                 // the player's persona and prompts, with lore matched to the messages
       onDelta: function (chunk) { setLine(function (old) { return old + chunk; }); },
-    });
+    }).catch(function () { setLine(""); });
   }
 
   return <p onClick={function () { ask("What does the wind say?"); }}>{line}</p>;
 }
 ```
 
-**Key points:**
 - A separate LLM call: no chat pipeline, no visible message, nothing checked. Validate anything machine-readable yourself.
 - Only the messages you pass are its history. Include the physical scene yourself.
-- `injectContext()` tells the main AI what happened (consumed on the next turn).
-- History in React state is lost on reload. Keep it in bounded `api.sessionStorage` records to save it with the run; `api.storage` is only for browser-local drafts/cache.
+- `injectContext()` tells the main AI what happened (used on the next turn).
+- History in React state is lost on reload. Keep it in bounded `api.sessionStorage` records to save it with the run; `api.storage` is only for browser-local drafts and caches.
 
 ## Common Errors
 
 | Error | Fix |
 |---|---|
-| `useState is not defined` | Use `React.useState()` |
-| `import` of React/useYumina/Chat/Icons | Remove — they're injected globals (relative imports between a rootComponent's own files are fine) |
-| Component not showing | Ensure `export default function` |
-| Full-screen shows blank / no messages | Read `api.messages` and render them — they are NOT auto-displayed |
-| Full-screen has no text input | Add your own `<input>` and call `api.sendMessage(text)` on submit |
-| Greeting not visible in full-screen | Greeting is `api.messages[0]` — display it yourself |
-| Streaming text not visible | Check `api.isStreaming` and render `api.streamingContent` |
+| `useState is not defined` | `React.useState()` |
+| `import` of React/useYumina/Chat/Icons | Remove it: they are injected (relative imports between the rootComponent's own files are fine). |
+| Component not showing | `export default function` |
+| Full-screen shows no messages, no greeting or no streaming text | Nothing is automatic there: render `api.messages` (greeting `api.messages[0]` when `!api.hasEarlierMessages`) and `api.streamingContent` while `api.isStreaming`. |
+| Full-screen has no text input | Add your own `<input>` that calls `api.sendMessage(text)`. |
 | Root component's props are `undefined` | The root component gets no props. Read `variables`, `worldName`, `messages` from `useYumina()`; only `renderBubble` components receive per-message props. |
 | Bubble shows raw markdown or escaped tags | `content` is markdown; put `contentHtml` in `dangerouslySetInnerHTML`. |
-| Reading `metadata.messages` returns empty | `metadata` prop doesn't exist. Use `useYumina().messages` — that's the ONLY message source |
+| Reading `metadata.messages` returns empty | There is no `metadata` prop. `useYumina().messages` is the only message source. |
 | A Tailwind class has no effect | It isn't in Yumina's build (arbitrary values, uncommon utilities). Write the rule in the card's `<style>` tag. |
 | `Chat is not defined` / `Chat` is `undefined` | `Chat`, `ChatCanvas`, `Icons`, `useYumina` and the other scope names are parameters of the compiled card, visible in every file. Never redeclare or destructure them (`const { Chat } = globalThis` is a load error in the entry file and replaces the real one with `undefined` in the others); code that runs outside the card (a Worker, `eval`, `new Function`) doesn't have them. |
 | `<Chat />` renders but no messages appear | Chat shows the play session's messages; a preview with no session has none. Check it in Play or with screenshot_ui. |

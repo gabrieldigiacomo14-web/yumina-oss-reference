@@ -32,8 +32,10 @@ export function runBehaviorCode(
   api: BehaviorCodeApi,
   names: Record<string, string>,
   event: Record<string, unknown> = {},
+  /** The values after the turn that fired it, when they arrive ahead of api.variables. */
+  current?: Record<string, unknown>,
 ): Promise<void> {
-  const vars = { ...api.variables };
+  const vars = { ...api.variables, ...(current ?? {}) };
   const id = (name: string) => (name in vars ? name : names[name] ?? name);
   const pending: Record<string, unknown> = {};
   const flush = () => {

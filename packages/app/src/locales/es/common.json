@@ -119,7 +119,11 @@
       "saveWorldsToLibrary": "guardar mundos en tu biblioteca",
       "sendMessages": "enviar mensajes",
       "viewSensitiveContent": "ver contenido Limitless",
-      "writeReviews": "escribir reseñas"
+      "writeReviews": "escribir reseñas",
+      "openChristmasPresents": "abrir los regalos de Navidad",
+      "bakeAtHearth": "hornear en El Hogar Dorado",
+      "hangAWish": "colgar un deseo en el árbol",
+      "spinChristmasWheel": "girar la ruleta de Navidad"
     },
     "signUpToContinue": "Regístrate para continuar",
     "signUpFree": "Regístrate gratis",
@@ -856,6 +860,261 @@
       "sleepy": "Zzz… cinco minutos más…"
     }
   },
+  "christmas": {
+    "nav": "Navidad",
+    "santa": {
+      "hello": "¡Feliz Navidad!",
+      "claim": "Aún te queda el giro de hoy.",
+      "signIn": "¡Inicia sesión para el giro de hoy!",
+      "skip": "Saltar"
+    },
+    "home": {
+      "title": "Villa Navideña",
+      "goEvent": "Visitar"
+    },
+    "calendar": {
+      "title": "La Ruleta Diaria",
+      "signInButton": "Iniciar sesión",
+      "playFirst": "Juega un turno en cualquier historia y vuelve para el giro de hoy.",
+      "got": "¡Ganaste {{n}} mushies!",
+      "comeBack": "Vuelve mañana por el siguiente giro.",
+      "lastDone": "Ese fue el último giro. ¡Feliz Navidad!",
+      "over": "La ruleta de Navidad terminó este año.",
+      "today": "Hoy",
+      "missed": "Perdido",
+      "canMakeUp": "Pendiente",
+      "makeUp": "Recuperar un giro perdido"
+    },
+    "wheel": {
+      "spin": "Girar"
+    },
+    "failed": "No se pudo girar. Inténtalo de nuevo en un momento.",
+    "page": {
+      "leave": "Salir de la villa",
+      "howTitle": "Cómo funciona",
+      "findStory": "Buscar una historia para jugar",
+      "loadFailed": "No se pudo cargar la Villa Navideña.",
+      "back": "Volver al pueblo",
+      "ruleWheel": "Juega un turno de cualquier historia y gira la ruleta una vez al día. Si te perdiste un día, puedes recuperar uno al día.",
+      "ruleHearth": "Al jugar consigues ingredientes. Hornea dulces, {{n}} mushies cada uno. Cada dulce aviva el fuego de todos.",
+      "ruleFeast": "Todos los dulces horneados en el sitio están en esta mesa. Ven a ver quién horneó qué."
+    },
+    "hearth": {
+      "title": "El Hogar Dorado",
+      "goTo": "Ir a El Hogar Dorado",
+      "step1": "Juega cualquier historia o juego: consigues un ingrediente al llegar a 1, 3, 5, 10 y 15 minutos de juego cada día. Cada día se esconden {{finds}} más en páginas del sitio.",
+      "step2": "Hornea un dulce con las recetas de abajo. Cada uno da {{n}} mushies.",
+      "step3": "Cada dulce alimenta el fuego compartido. Cuando llega a una meta, todos los que hornearon reciben un premio automáticamente.",
+      "soon": "El hogar se enciende el {{date}}. Vuelve ese día.",
+      "closed": "El hogar se apagó por este año. Gracias por hornear.",
+      "closedGoals": "Aún puedes recoger las metas alcanzadas hasta el {{date}}.",
+      "signIn": "Inicia sesión para conseguir ingredientes y hornear.",
+      "signInButton": "Iniciar sesión",
+      "pantry": "Tu despensa",
+      "today": "{{n}}/{{cap}} hoy",
+      "todayFull": "Hoy ya tienes los {{cap}}.",
+      "bake": "Hornear",
+      "bakeLabel": "Hornear: {{treat}}",
+      "bakedNow": "Horneado: {{treat}}. +{{n}} mushies.",
+      "bakedCount": "Horneados: {{n}}",
+      "book": "Hornea los {{all}} una vez: +{{n}} mushies",
+      "bookIntro": "Recetario: hornea cada uno de los seis dulces una vez y gana +{{n}} mushies.",
+      "bookDone": "Recetario completo: +{{n}} mushies",
+      "fireTitle": "El fuego compartido",
+      "goalNeed": "+{{reward}} mushies para todos los que hornearon",
+      "missing": "Te falta un ingrediente para eso.",
+      "failed": "No se pudo hornear. Inténtalo de nuevo en un momento.",
+      "loadFailed": "No se pudo cargar el Hogar Dorado.",
+      "treat": {
+        "cocoa": "Chocolate caliente",
+        "gingerbread": "Hombre de jengibre",
+        "cookies": "Galletas de azúcar",
+        "eggnog": "Ponche de huevo",
+        "yule": "Tronco de Navidad",
+        "tart": "Tarta de arándanos"
+      },
+      "ing": {
+        "flour": "Harina",
+        "sugar": "Azúcar",
+        "butter": "Mantequilla",
+        "egg": "Huevo",
+        "milk": "Leche",
+        "cocoa": "Cacao",
+        "ginger": "Jengibre",
+        "cranberry": "Arándano"
+      },
+      "ownTitle": "Tus metas",
+      "ownGoal": "Hornea {{n}} dulces",
+      "ownReward": "+{{reward}} mushies",
+      "ownNote": "Tus metas se pagan en cuanto horneas el dulce que las alcanza.",
+      "nextMin": "El próximo en {{n}} min de juego.",
+      "bakeAll": "Hornear todo",
+      "bakedAll": "Dulces horneados: {{count}} · +{{n}} mushies",
+      "allDone": "Todo listo",
+      "bakeOne": "Hornea un dulce y recibe +{{reward}} mushies",
+      "glowPaid": "El fuego compartido llegó a {{goal}} dulces: +{{n}} mushies"
+    },
+    "tabs": {
+      "presents": "La Ruleta Diaria",
+      "wishes": "El Árbol de Navidad",
+      "hearth": "El Hogar Dorado",
+      "feast": "La Mesa del Banquete"
+    },
+    "feast": {
+      "title": "La Mesa del Banquete",
+      "count": "platos en la mesa",
+      "start": "Volver al inicio",
+      "newest": "Lo más nuevo",
+      "yours": "Tu lugar",
+      "yoursCount": "Horneaste {{n}}.",
+      "yoursNone": "Hornea un dulce y aparecerá aquí.",
+      "soon": "Los dulces nuevos llegan a la mesa en un minuto.",
+      "signIn": "Inicia sesión para tener tu asiento.",
+      "findMine": "Buscar mi asiento",
+      "empty": "La mesa está puesta. Hornea el primer dulce.",
+      "loadFailed": "No se pudo cargar la mesa.",
+      "someone": "un jugador",
+      "you": "Tú",
+      "hint": "Desplaza o arrastra para recorrer la mesa.",
+      "tableLabel": "La Mesa del Banquete, {{n}} asientos",
+      "hintTouch": "Desliza para ver a todos.",
+      "seatsCount": "{{n}} reposteros",
+      "walk": {
+        "label": "Camino a la Mesa del Festín",
+        "skip": "Saltar"
+      }
+    },
+    "find": {
+      "label": "¡Un ingrediente escondido! Recógelo",
+      "title": "¡Encontraste: {{ingredient}}!",
+      "line": "Ya está en tu despensa.",
+      "more": "{{n}}/{{all}} encontrados hoy.",
+      "all": "Ya tienes los {{all}} de hoy.",
+      "keepLooking": "Seguir buscando",
+      "close": "Cerrar",
+      "failed": "No se pudo recoger. Inténtalo de nuevo.",
+      "hiding": "Escondidos hoy:",
+      "gathered": "+1 {{ingredient}} para El Hogar Dorado ({{n}} de {{cap}} hoy)",
+      "gatheredMany": "+{{count}} ingredientes para El Hogar Dorado ({{n}} de {{cap}} hoy)"
+    },
+    "village": {
+      "close": "Cerrar",
+      "ask": "Pídele a {{name}} que",
+      "loves": "Le encanta: {{what}}",
+      "notNow": "Ahora no",
+      "whyNot": {
+        "campfire": "Todos los asientos junto al fuego están ocupados",
+        "build": "El muñeco de nieve está terminado",
+        "snowballs": "No hay nadie cerca para jugar",
+        "tree": "Hay demasiados en el árbol ahora",
+        "dance": "Hay demasiados en el árbol ahora",
+        "sing": "El coro ya está cantando",
+        "follow": "Primero pasa el puntero por la nieve",
+        "catch": "Necesita un amigo cerca",
+        "tag": "Necesita un amigo cerca y que nadie esté jugando a pillar",
+        "sleep": "Todas las casas están llenas"
+      },
+      "who": {
+        "Maple": {
+          "trait": "Alegre",
+          "likes": "ir en trineo"
+        },
+        "Pip": {
+          "trait": "Torpe",
+          "likes": "ir en trineo con Maple"
+        },
+        "Clove": {
+          "trait": "Tranquila",
+          "likes": "los malvaviscos junto al fuego"
+        },
+        "Dozy": {
+          "trait": "Dormilón",
+          "likes": "las siestas junto al fuego"
+        },
+        "Pepper": {
+          "trait": "Juguetón",
+          "likes": "las guerras de bolas de nieve"
+        },
+        "Sprout": {
+          "trait": "Travieso",
+          "likes": "las bromas"
+        },
+        "Bramble": {
+          "trait": "Trabajador",
+          "likes": "hacer muñecos de nieve"
+        },
+        "Holly": {
+          "trait": "Amable",
+          "likes": "decorar el árbol"
+        },
+        "Juniper": {
+          "trait": "Musical",
+          "likes": "bailar y cantar villancicos"
+        }
+      },
+      "do": {
+        "campfire": "Tostar malvaviscos",
+        "build": "Hacer un muñeco de nieve",
+        "snowballs": "Guerra de bolas",
+        "tree": "Decorar el árbol",
+        "dance": "Bailar",
+        "sing": "Cantar villancicos",
+        "sleep": "Echar una siesta",
+        "angel": "Ángel de nieve",
+        "cocoa": "Chocolate caliente",
+        "stars": "Mirar las estrellas",
+        "catch": "Jugar a atrapar",
+        "tag": "Jugar a pillar",
+        "follow": "Sígueme"
+      }
+    },
+    "wish": {
+      "rule": "Cuelga un deseo o una bendición en el Árbol de Navidad y recibe {{n}} mushies. Uno por persona; puedes no poner tu nombre.",
+      "placeholder": "¡Pide un deseo y regala una bendición!",
+      "deskTitle": "Pide un deseo, regala buenos deseos",
+      "deskPlaceholder": "Tu deseo, o unas palabras bonitas para todos",
+      "deskGift": "Cuélgalo y recibe {{n}} mushies",
+      "write": "Escribe un deseo",
+      "hint": "Cada adorno guarda el deseo de alguien. Abre uno para leerlo.",
+      "noName": "Sin firmar",
+      "hang": "Colgar +{{n}}",
+      "save": "Guardar",
+      "change": "Cambiarlo",
+      "anon": "Anónimo",
+      "report": "Denunciar",
+      "hide": "Quitar",
+      "top": "Volver a la estrella",
+      "translate": "Traducir",
+      "original": "Original",
+      "hungPaid": "Ya está en el árbol. +{{n}} mushies",
+      "noLinks": "Aquí no se pueden poner enlaces.",
+      "empty": "Primero escribe algo.",
+      "playFirst": "Primero juega 1 turno de cualquier historia.",
+      "closed": "El árbol de este año ya se ha guardado.",
+      "muted": "Tu cuenta no puede publicar ahora mismo.",
+      "failed": "No se pudo colgar. Inténtalo de nuevo en un momento.",
+      "careLink": "Líneas de ayuda",
+      "care": "Si lo estás pasando mal, puedes hablar con alguien."
+    },
+    "gifts": {
+      "title": "Regalos bajo el árbol",
+      "tag": "Regalos",
+      "packsTag": "Bonus de Navidad",
+      "packs": "Mushies con cada paquete de Yume",
+      "once": "Una vez por paquete",
+      "onceUntil": "Una vez por paquete, hasta el {{date}}",
+      "until": "Hasta el {{date}}",
+      "left": "Quedan {{time}}",
+      "days": "{{d}} d",
+      "plus": "+{{n}} mushies",
+      "xmas": "Navidad",
+      "shop": "Ir a la tienda",
+      "failed": "No se pudo entregar. Pulsa los regalos otra vez.",
+      "here": "Tu regalo llegó: +{{n}} mushies",
+      "ruleFree": "Pulsa los regalos bajo el árbol y recibe {{n}} mushies.",
+      "rule": "Mientras la aldea esté abierta, cada paquete de Yume trae además mushies extra la primera vez que lo compras. Llegan en cuanto pagas."
+    }
+  },
   "thanksgiving": {
     "title": "Comedor de Acción de Gracias",
     "navLabel": "Comedor",
@@ -1185,6 +1444,7 @@
     "later": "Entendido"
   },
   "storyRoom": {
+    "playerCapacity": "{{seats}} jugadores",
     "title": "Sala",
     "online": "Multijugador",
     "openFailed": "No se pudo abrir la sala",

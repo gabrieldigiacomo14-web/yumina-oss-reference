@@ -72,7 +72,7 @@ export interface ChatProps {
  *
  * @example
  * // Styled bubbles only
- * <Chat renderBubble={(msg) => <div className="parchment">{msg.contentHtml}</div>} />
+ * <Chat renderBubble={(msg) => <div className="parchment" dangerouslySetInnerHTML={{ __html: msg.contentHtml }} />} />
  *
  * @example
  * // Default chat (no customization)

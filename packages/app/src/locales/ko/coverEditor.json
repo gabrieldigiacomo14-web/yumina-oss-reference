@@ -2945,6 +2945,7 @@
         "apply_changes": "여러 변경 사항",
         "edit_ui_doc": "인터페이스 수정",
         "read_ui_doc": "인터페이스 확인",
+        "read_map": "맵 보기",
         "read_entities": "카드 내용 살펴보기",
         "read_entity": "카드 내용 살펴보기",
         "grep_world": "카드 내용 검색",

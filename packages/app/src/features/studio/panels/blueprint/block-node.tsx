@@ -1,10 +1,10 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MultiplayerBlockBody } from "./multiplayer-group";
 import { GenerateActions, assetOf } from "./generate-actions";
 import { putCoverFromAsset as putCover } from "../../lib/media-placement";
 import { AI_LINEUP_EVENT } from "./ai-lineup-card";
 import { createPortal } from "react-dom";
-import { Handle, Position, useStore, type Node, type NodeProps } from "@xyflow/react";
+import { Handle, Position, useNodeId, useStore, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
 import { OpeningHoverRing, OpeningOnScreenEditor } from "../inspector/screen-first";
 import { PREVIEW_GREETING_ATTR } from "@/features/editor/components/preview/live-frontend-preview";
 import { useTranslation } from "react-i18next";
@@ -61,6 +61,7 @@ import {
   Unlink,
   ArrowUpCircle,
   Shuffle,
+  StickyNote,
   UsersRound,
 } from "lucide-react";
 import type { PackFrameChrome } from "@/edition/slots.types";
@@ -78,7 +79,10 @@ import { stripMarkdownForPreview } from "@/lib/markdown";
 import { DescriptionField } from "@/features/editor/components/description-field";
 import { KIND_STYLE, ROW_TONE } from "./style";
 import { FrontendFilesStrip } from "./frontend-files-strip";
-import type { FrontendFileFacts } from "@yumina/engine";
+import type { FrontendFileFacts, MapAi, PlaceAiRow } from "@yumina/engine";
+import { AiBlock, type AiLoreChoice } from "./ai-block";
+import { BoxUsers, type BoxUsersData } from "./box-users";
+import { AI_CAP_H, AI_GROUP_H, type AiBlockWords } from "./ai-blocks-layout";
 import { PieceSeams } from "./piece-seam";
 import {
   AI_RECEIVES_H,
@@ -117,6 +121,7 @@ import type { AiVoice, ReceiveChip } from "./ai-roster";
 import type { AiRowType } from "./add-ai";
 import { formatTokens, type RowCost } from "@/features/editor/lib/context-budget";
 import type { ShortWhy } from "../../lib/turn-explain";
+import { BoardClubLock } from "./board-club-lock";
 
 /** Block accent by kind. A block wears the colour of what it holds, so a
  *  wire's colour and the block it lands in agree. */
@@ -320,6 +325,13 @@ export type ContextRowView = {
   /** A small chip after the words: 自定义 when the card's own code or game,
    *  not the engine, decides what this AI is handed. */
   tag?: string;
+  /** A memory's row: quieter words after its name (what it keeps), and whether it is the one picked. */
+  sub?: string;
+  picked?: boolean;
+  /** A line under a picked memory: one who adds to it or reads it, as its pill (the game has no colour),
+   *  with `text` saying how much. `label` stands before the first of each list ("Adds to it"). */
+  who?: { name: string; colour?: string; onPick?: () => void };
+  label?: string;
 };
 
 /**
@@ -400,6 +412,10 @@ export type BlockNodeData = {
   flush?: boolean;
   /** The height of the row it shares, so a pair has one bottom edge. */
   fillHeight?: number;
+  /** Inside a tile, yet a sheet of its own with air round it (tile-board's boxes). */
+  boxed?: boolean;
+  /** The AIs that use this box, as pills on its head (box-users.tsx). */
+  users?: BoxUsersData;
   /** Which edges of this piece are seams with another piece, not the
    *  module's own border — that is where the knob goes. */
   seamTop?: boolean;
@@ -529,6 +545,34 @@ export type BlockNodeData = {
     openKey: string | null;
     /** In a playtest: the AIs that ran on the turn just played (the lineup card's keys). */
     ran?: ReadonlySet<string>;
+    /** What the engine's picture of the card says of a row's AI: what it is handed and what it gives back. */
+    mapAi?: (row: PlaceAiRow) => MapAi | undefined;
+    /** The AI's own colour, the one its pills on the boxes wear. */
+    colourOf?: (row: PlaceAiRow) => string | undefined;
+    /** The pointer is on a row (or left): the board lights what that AI knows and changes. */
+    onHoverAi?: (row: PlaceAiRow | null) => void;
+    /** Drawn as a column of blocks beside the card's tile, one block an AI (ai-block.tsx), not as rows. */
+    asBlocks?: boolean;
+    /** In the column: the picked AI, and picking one (a click). Its settings still open through `onToggle`. */
+    pickedKey?: string | null;
+    onPickAi?: (row: PlaceAiRow) => void;
+    /** A chip on an AI's block was clicked: the board goes to what it names (a lorebook, the variables, a memory). */
+    /** Frames what a chip names; false when it has no place on the board. */
+    onGoToBox?: (row: PlaceAiRow, box: string) => boolean;
+    /** In the column: the other lorebooks a row's AI may be given, with the change itself. */
+    loreChoiceOf?: (row: PlaceAiRow) => AiLoreChoice | undefined;
+    onModelChanged?: (row: PlaceAiRow) => void;
+    words?: AiBlockWords;
+    /** The column's height as drawn, for the board to place what stands under it. */
+    onColumnHeight?: (height: number) => void;
+    /** The column at full size: its name over it, on a board zoomed out, does this. */
+    onFrameColumn?: () => void;
+    /** In the card's column: the AIs of its scenarios, under each scenario's name. */
+    more?: { title: string; ais: NonNullable<BlockNodeData["ais"]> }[];
+    /** Ask the assistant to declare a call written in the code as an AI on the card. */
+    onMoveOntoCard?: (key: string) => void;
+    /** Whether that call is in source the assistant can edit. */
+    canMoveOntoCard?: (key: string) => boolean;
     /** Open a row's settings in the column; `bookId` names a situation's AI,
      *  none the card's own. */
     onToggle: (key: string, memory?: boolean, bookId?: string) => void;
@@ -539,6 +583,8 @@ export type BlockNodeData = {
     onRemoveOther?: (key: string) => void;
     /** Stick a note beside this block. */
     onNote?: () => void;
+    /** Give a row's AI a name of the creator's own. */
+    onRenameAi?: (row: PlaceAiRow, name: string) => void;
     /** A situation with AIs of its own: keep the narrator talking here too. */
     onKeepNarrator?: (keep: boolean) => void;
   };
@@ -1044,6 +1090,7 @@ function LoreRow({ row, data, selected, dimmed }: { row: BlockRowView; data: Blo
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <RowName row={row} data={data} selected={selected} />
+            <BoardClubLock objectId={row.g.id} place="row" />
             {row.recent && <NewTag />}
             {row.shared && <SharedMark />}
             {row.ranThisTurn === "used" && (
@@ -1150,9 +1197,10 @@ function removeRow(ais: AisData, row: AiRowOf): void {
 }
 
 /** Exported for the preview harness (preview/ai-rows-main.tsx), which draws it with a sample card. */
-export function AisBody({ data }: { data: BlockNodeData }) {
+export function AisBody({ data, title }: { data: BlockNodeData; title?: string }) {
   const { t } = useTranslation("editor");
   const ais = data.ais!;
+  if (ais.asBlocks) return <AiColumn data={data} title={title} />;
   // Right-click: open it, or remove it. One menu at a time, beside its row.
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   // Rows by their place in a turn. A card with one kind of AI (most have only the story AI) draws no headings.
@@ -1192,6 +1240,8 @@ export function AisBody({ data }: { data: BlockNodeData }) {
               e.dataTransfer.effectAllowed = "move";
             } : undefined}
             onClick={(e) => { e.stopPropagation(); setMenu(null); open(); }}
+            onMouseEnter={ais.onHoverAi ? () => ais.onHoverAi!(row) : undefined}
+            onMouseLeave={ais.onHoverAi ? () => ais.onHoverAi!(null) : undefined}
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -1210,6 +1260,7 @@ export function AisBody({ data }: { data: BlockNodeData }) {
                 ? <span data-ai-order className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-white/10 text-[9.5px] font-bold text-foreground/70">{answering.indexOf(row) + 1}</span>
                 : <Bot className="h-3.5 w-3.5 shrink-0 text-pink-300" />}
               <span data-ai-type={row.type} className="min-w-0 truncate text-[12.5px] font-semibold text-foreground/90">{row.name}</span>
+              {row.bookId && <BoardClubLock objectId={`module:${row.bookId}`} place="airow" />}
               {row.short && <span data-ai-short className="min-w-0 truncate text-[11.5px] text-muted-foreground">{row.short}</span>}
               {/* In a playtest: this one ran on the turn just played. The same mark the lineup card gives it. */}
               {(ais.ran?.has(row.key) || (row.key === "narrator" && ais.ran?.has("|narrator"))) && (
@@ -1218,6 +1269,16 @@ export function AisBody({ data }: { data: BlockNodeData }) {
               {row.type === "script" && <span data-ai-in-code className={cn("shrink-0 rounded px-1.5 text-[10.5px] font-semibold leading-[18px]", AI_TYPE_CHIP.script)}>{t("blueprint.aiBand.inCode")}</span>}
               {row.off && <span className="shrink-0 text-[10.5px] text-muted-foreground">{t("blueprint.placeAis.off")}</span>}
               <span className="flex-1" />
+              {row.type === "script" && ais.onMoveOntoCard && ais.canMoveOntoCard?.(row.key) && (
+                <button
+                  type="button"
+                  data-ai-move={row.key}
+                  className="nodrag hidden shrink-0 rounded border border-white/15 px-1.5 text-[10.5px] leading-[18px] text-foreground/85 hover:border-white/30 focus-visible:inline-block group-hover/airow:inline-block"
+                  onClick={(e) => { e.stopPropagation(); ais.onMoveOntoCard!(row.key); }}
+                >
+                  {t("blueprint.cardMap.move.one")}
+                </button>
+              )}
               {removal && (
                 <button
                   type="button"
@@ -1258,28 +1319,30 @@ export function AisBody({ data }: { data: BlockNodeData }) {
       {menu && (() => {
         const row = ais.rows.find((r) => r.key === menu.key);
         if (!row) return null;
-        const item = "nodrag block w-full px-3 py-1.5 text-left text-[12px] hover:bg-white/[0.08]";
+        // The board's own menu: white words, an icon each, the same box.
+        const item = "nodrag flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent";
+        const glyph = "h-3.5 w-3.5 shrink-0 text-muted-foreground";
         // On the page, not in the block: the block clips what hangs past its foot.
         return createPortal(
           <>
           <div className="fixed inset-0 z-[90]" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }} />
           <div
             data-place-ai-menu
-            className="fixed z-[91] min-w-[128px] overflow-hidden rounded-md border border-white/10 bg-[#1c1b22] py-1 shadow-xl"
-            style={{ left: menu.x, top: menu.y }}
+            className="studio-pill fixed z-[91] min-w-[168px] overflow-hidden rounded-xl border py-1 text-foreground"
+            style={{ left: menu.x, top: menu.y, background: "rgba(24, 26, 36, 0.94)" }}
             onClick={(e) => e.stopPropagation()}
           >
             <button type="button" className={item} onClick={() => { setMenu(null); if (ais.openKey !== row.key) ais.onToggle(row.key); }}>
-              {t("blueprint.placeAis.open")}
+              <SlidersHorizontal className={glyph} />{t("blueprint.placeAis.open")}
             </button>
             {ais.onNote && (
               <button type="button" data-place-ai-note className={item} onClick={() => { setMenu(null); ais.onNote!(); }}>
-                {t("blueprint.menu.addNote")}
+                <StickyNote className={glyph} />{t("blueprint.menu.addNote")}
               </button>
             )}
             {removalOf(ais, row) && (
-              <button type="button" data-place-ai-remove className={cn(item, "text-rose-300")} onClick={() => { setMenu(null); removeRow(ais, row); }}>
-                {t(removalOf(ais, row) === "ask" ? "blueprint.placeAis.removeAsk" : "blueprint.aiForm.remove")}
+              <button type="button" data-place-ai-remove className={cn(item, "mt-1 border-t border-border pt-2 text-destructive hover:bg-destructive/10")} onClick={() => { setMenu(null); removeRow(ais, row); }}>
+                <Trash2 className="h-3.5 w-3.5 shrink-0 text-destructive" />{t(removalOf(ais, row) === "ask" ? "blueprint.placeAis.removeAsk" : "blueprint.aiForm.remove")}
               </button>
             )}
           </div>
@@ -1288,6 +1351,183 @@ export function AisBody({ data }: { data: BlockNodeData }) {
         );
       })()}
     </div>
+  );
+}
+
+/**
+ * The AIs as a column of blocks: the card's own, by their place in a turn, then each scenario's under
+ * its name. The same rows `AisBody` draws as lines in a tile, and the same doors: a click opens the
+ * AI's settings, the pointer lights what it touches.
+ */
+/**
+ * The AIs, a block each. With several, each is one row and the picked one is open; a card's only AI
+ * stands open (`sole`, counted over the card's AIs and every scenario's, and handed down to them).
+ */
+function AiColumn({ data, title, sole: soleAbove }: { data: BlockNodeData; title?: string; sole?: boolean }) {
+  const { t } = useTranslation("editor");
+  const ais = data.ais!;
+  const words = ais.words ?? { nothingIn: "", knowsNothing: "", knowsHanded: "" };
+  const bands = aiBands(ais.rows);
+  const showBands = !title && bands.length >= 2;
+  const answering = bands.find((g) => g.band === "answers")?.rows.filter((r) => !r.away && !r.off) ?? [];
+  // One standing way to bring the calls written in the code onto the card; each call's own shows when its block is pointed at.
+  const heading = "flex items-end px-1 pb-1.5 text-[11px] font-semibold leading-none text-foreground/55 [text-shadow:0_1px_6px_rgba(0,0,0,0.7)]";
+  const sole = soleAbove ?? ais.rows.length + (ais.more ?? []).reduce((n, m) => n + m.ais.rows.length, 0) === 1;
+  // A block that opens as another folds can leave the column the same height: the ends of the lines
+  // moved all the same, so the board is told to measure them again.
+  const nodeId = useNodeId();
+  const remeasure = useUpdateNodeInternals();
+  const shown = `${ais.pickedKey ?? ""}|${ais.openKey ?? ""}`;
+  useLayoutEffect(() => {
+    if (!title && nodeId) remeasure(nodeId);
+  }, [shown, title, nodeId, remeasure]);
+  const column = useRef<HTMLDivElement>(null);
+  // Right-click on an AI: the same short menu its row had in the scenario (open, move onto the card, note, remove).
+  const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const report = title ? undefined : ais.onColumnHeight;
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  useLayoutEffect(() => {
+    const el = column.current;
+    if (!el || !reportRef.current || typeof ResizeObserver === "undefined") return;
+    const tell = () => reportRef.current?.(Math.ceil(el.offsetHeight));
+    tell();
+    const watch = new ResizeObserver(tell);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div ref={column} data-ai-column={title ? undefined : ""} className="relative">
+      {!title && (
+        <AiColumnName
+          rows={[...ais.rows, ...(ais.more ?? []).flatMap((m) => m.ais.rows)]}
+          colourOf={ais.colourOf}
+          label={t("blueprint.aiBlock.caption")}
+          onFrame={ais.onFrameColumn}
+        />
+      )}
+      <div className={cn(heading, "justify-between")} style={{ height: title ? AI_GROUP_H : AI_CAP_H }}>
+        <span className="min-w-0 truncate">{title ?? t("blueprint.aiBlock.caption")}</span>
+      </div>
+      {bands.map((group) => (
+        <div key={group.band} data-ai-band={group.band}>
+          {showBands && <div className={heading} style={{ height: AI_GROUP_H }}>{t(`blueprint.aiBand.${group.band}`)}</div>}
+          {group.rows.map((row) => {
+            const removal = removalOf(ais, row);
+            return (
+              <AiBlock
+                key={row.key}
+                row={row}
+                ai={ais.mapAi?.(row)}
+                colour={ais.colourOf?.(row)}
+                words={words}
+                open={ais.openKey === row.key}
+                picked={ais.pickedKey === row.key}
+                folded={!sole && ais.openKey !== row.key && ais.pickedKey !== row.key}
+                onPick={ais.onPickAi ? () => ais.onPickAi!(row) : undefined}
+                onGoTo={ais.onGoToBox ? (box) => { ais.onPickAi?.(row); if (!ais.onGoToBox!(row, box)) ais.onToggle(row.key, undefined, row.bookId ?? undefined); } : undefined}
+                lore={ais.loreChoiceOf?.(row)}
+                onModelChanged={ais.onModelChanged ? () => ais.onModelChanged!(row) : undefined}
+                order={answering.length >= 2 && answering.includes(row) ? answering.indexOf(row) + 1 : undefined}
+                ran={!!(ais.ran?.has(row.key) || (row.key === "narrator" && ais.ran?.has("|narrator")))}
+                readOnly={data.readOnly}
+                onOpen={() => ais.onToggle(row.key, undefined, row.bookId ?? undefined)}
+                onHover={ais.onHoverAi ? (on) => ais.onHoverAi!(on ? row : null) : undefined}
+                removal={removal ? { how: removal, run: () => removeRow(ais, row) } : null}
+                onMove={row.type === "script" && ais.onMoveOntoCard && ais.canMoveOntoCard?.(row.key) ? () => ais.onMoveOntoCard!(row.key) : undefined}
+                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ key: row.key, x: e.clientX, y: e.clientY }); }}
+                renaming={renamingKey === row.key}
+                onRename={ais.onRenameAi && !data.readOnly ? (name) => { setRenamingKey(null); if (name !== null) ais.onRenameAi!(row, name); } : undefined}
+              />
+            );
+          })}
+        </div>
+      ))}
+      {menu && (() => {
+        const row = ais.rows.find((r) => r.key === menu.key);
+        if (!row) return null;
+        // The board's own menu: white words, an icon each, the same box.
+        const item = "nodrag flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent";
+        const glyph = "h-3.5 w-3.5 shrink-0 text-muted-foreground";
+        const removal = data.readOnly ? null : removalOf(ais, row);
+        const movable = !data.readOnly && row.type === "script" && ais.onMoveOntoCard && ais.canMoveOntoCard?.(row.key);
+        return createPortal(
+          <>
+          <div className="fixed inset-0 z-[90]" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }} />
+          <div
+            data-ai-block-menu=""
+            className="studio-pill fixed z-[91] min-w-[168px] overflow-hidden rounded-xl border py-1 text-foreground"
+            // Kept on the screen: the AI column stands at the board's right, where a menu at the pointer ran off it.
+            // Nearly solid: the rows under it are text too, and showed through.
+            style={{ left: Math.max(4, Math.min(menu.x, window.innerWidth - 176)), top: Math.max(4, Math.min(menu.y, window.innerHeight - 210)), background: "rgba(24, 26, 36, 0.94)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button type="button" className={item} onClick={() => { setMenu(null); if (ais.openKey !== row.key) ais.onToggle(row.key, undefined, row.bookId ?? undefined); }}>
+              <SlidersHorizontal className={glyph} />{t("blueprint.placeAis.open")}
+            </button>
+            {ais.onRenameAi && !data.readOnly && (
+              <button type="button" data-ai-block-rename="" className={item} onClick={() => { setMenu(null); setRenamingKey(row.key); }}>
+                <Pencil className={glyph} />{t("blueprint.aiBlock.rename")}
+              </button>
+            )}
+            {movable && (
+              <button type="button" className={item} onClick={() => { setMenu(null); ais.onMoveOntoCard!(row.key); }}>
+                <ArrowUpCircle className={glyph} />{t("blueprint.cardMap.move.one")}
+              </button>
+            )}
+            {ais.onNote && (
+              <button type="button" className={item} onClick={() => { setMenu(null); ais.onNote!(); }}>
+                <StickyNote className={glyph} />{t("blueprint.menu.addNote")}
+              </button>
+            )}
+            {removal && (
+              <button type="button" data-ai-block-remove="" className={cn(item, "mt-1 border-t border-border pt-2 text-destructive hover:bg-destructive/10")} onClick={() => { setMenu(null); removeRow(ais, row); }}>
+                <Trash2 className="h-3.5 w-3.5 shrink-0 text-destructive" />{t(removal === "ask" ? "blueprint.placeAis.removeAsk" : "blueprint.aiForm.remove")}
+              </button>
+            )}
+          </div>
+          </>,
+          document.body,
+        );
+      })()}
+      {(ais.more ?? []).map((section, i) => <AiColumn key={`${i}:${section.title}`} data={{ ...data, ais: section.ais }} title={section.title} sole={sole} />)}
+    </div>
+  );
+}
+
+/**
+ * Zoomed out, the column's name grows over it the way a frame's does (FrameName): who the AIs are,
+ * each in its colour, readable on a board seen whole. A click brings the column in at full size.
+ */
+function AiColumnName({ rows, colourOf, label, onFrame }: {
+  rows: readonly AiRowOf[];
+  colourOf?: (row: AiRowOf) => string | undefined;
+  label: string;
+  onFrame?: () => void;
+}) {
+  const zoom = useStore((s) => s.transform[2]);
+  if (zoom >= NAME_ZOOM || !rows.length) return null;
+  const k = Math.min(4, NAME_ZOOM / zoom);
+  const shown = rows.slice(0, 3);
+  return (
+    <button
+      type="button"
+      data-ai-column-name=""
+      aria-label={label}
+      disabled={!onFrame}
+      onClick={(e) => { e.stopPropagation(); onFrame?.(); }}
+      className="nodrag nopan absolute bottom-full left-0 mb-1 flex items-center gap-1.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] font-bold text-pink-200"
+      style={{ transform: `scale(${k})`, transformOrigin: "left bottom", background: "rgba(12,11,15,0.82)" }}
+    >
+      <Bot className="h-3 w-3 shrink-0" />
+      {shown.map((row, i) => (
+        <span key={`${row.key}-${i}`} style={colourOf?.(row) ? { color: colourOf(row) } : undefined}>
+          {i > 0 && <span className="text-zinc-500">{" · "}</span>}{row.name}
+        </span>
+      ))}
+      {rows.length > shown.length && <span className="text-zinc-400">+{rows.length - shown.length}</span>}
+    </button>
   );
 }
 
@@ -1301,6 +1541,24 @@ function ContextBody({ data }: { data: BlockNodeData }) {
         // A pooled row wears its pool's colour instead of the generic amber,
         // so two pools on one card are two colours rather than two readings.
         const Tag = row.onClick ? "button" : "div";
+        if (row.who) {
+          const colour = row.who.colour;
+          return (
+            <div key={row.key} data-memory-who={row.key} className="nodrag flex w-full items-center gap-2 bg-white/[0.025] pl-[38px] pr-2.5" style={{ height: data.plainRowH ?? PLAIN_ROW_H }}>
+              <span className="w-[76px] shrink-0 truncate text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/80">{row.label}</span>
+              <button
+                type="button"
+                disabled={!row.who.onPick}
+                onClick={(e) => { e.stopPropagation(); row.who!.onPick?.(); }}
+                className={cn("nodrag max-w-[40%] shrink-0 truncate rounded-full border px-2 text-[10.5px] font-semibold leading-[18px]", !colour && "border-white/20 bg-white/[0.07] text-foreground/85")}
+                style={colour ? { color: colour, borderColor: `${colour}66`, backgroundColor: `${colour}1c` } : undefined}
+              >
+                {row.who.name}
+              </button>
+              <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">{row.text}</span>
+            </div>
+          );
+        }
         return (
           <Tag
             key={row.key}
@@ -1310,13 +1568,16 @@ function ContextBody({ data }: { data: BlockNodeData }) {
               row.onClick
                 ? (e) => {
                     e.stopPropagation();
-                    data.onRowClick(data.block.id, e);
+                    // A memory's row opens and shuts in place; every other row opens the block's settings.
+                    if (row.picked !== undefined) row.onClick!();
+                    else data.onRowClick(data.block.id, e);
                   }
                 : undefined
             }
             className={cn(
               "nodrag flex w-full items-center gap-2 px-2.5 text-left",
               row.onClick && "cursor-pointer transition-colors hover:bg-white/[0.06]",
+              row.picked && "bg-white/[0.045] shadow-[inset_2px_0_0_rgba(240,198,116,0.9)]",
               row.tint && "border-l-2",
             )}
             style={{ height: data.plainRowH ?? PLAIN_ROW_H, ...(row.tint ? { borderLeftColor: row.tint, background: `${row.tint}14` } : {}) }}
@@ -1330,12 +1591,15 @@ function ContextBody({ data }: { data: BlockNodeData }) {
             </span>
             <span
               className={cn(
-                "min-w-0 flex-1 truncate text-[12px] font-medium leading-none",
+                "min-w-0 truncate text-[12px] font-medium leading-none",
+                !row.sub && "flex-1",
                 row.icon === "trap" ? "text-rose-200/90" : "text-foreground/85",
               )}
             >
               {row.text}
             </span>
+            {row.sub && <span className="min-w-0 flex-1 truncate text-[11.5px] leading-none text-muted-foreground">{row.sub}</span>}
+            {row.picked !== undefined && (row.picked ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />)}
             {row.tag && <span data-ctx-tag="" className={cn("shrink-0 rounded px-1.5 text-[10.5px] font-semibold leading-[18px]", AI_TYPE_CHIP.custom)}>{row.tag}</span>}
           </Tag>
         );
@@ -1377,6 +1641,7 @@ function PlainRow({ row, data, selected, dimmed }: { row: BlockRowView; data: Bl
           </span>
         )}
         <RowName row={row} data={data} selected={selected} />
+        <BoardClubLock objectId={row.g.id} place="row" />
         {row.tags?.map((tag) => (
           <span
             key={tag.text}
@@ -1634,7 +1899,7 @@ function BlockHead({ data }: { data: BlockNodeData }) {
     <div
       {...piece}
       data-block-head
-      className={cn("flex items-center gap-2 px-2.5",
+      className={cn("group/head flex items-center gap-2 px-2.5",
         data.quiet
           ? "border-b border-transparent"
           : cn("border-b border-border/40", (data.faint && BLOCK_FAINT[block.kind]?.band) || style.band),
@@ -1656,12 +1921,15 @@ function BlockHead({ data }: { data: BlockNodeData }) {
             had no way to learn it was where the cover lives. The name is
             content: it is edited in the body, at the size a name deserves. */}
         {block.kind === "opening" && data.opening ? (
-          <InlineTitle
-            value={data.title}
-            syncKey={`board-opening-${data.opening.entryId}`}
-            onCommit={data.opening.onCommitName}
-            readOnly={data.readOnly}
-          />
+          <div className="flex min-w-0 items-center gap-1">
+            <InlineTitle
+              value={data.title}
+              syncKey={`board-opening-${data.opening.entryId}`}
+              onCommit={data.opening.onCommitName}
+              readOnly={data.readOnly}
+            />
+            <BoardClubLock objectId={`greeting:${data.opening.entryId}`} place="head" />
+          </div>
         ) : (
           <div className="truncate text-[12px] font-bold leading-tight tracking-tight">{data.title}</div>
         )}
@@ -1671,6 +1939,7 @@ function BlockHead({ data }: { data: BlockNodeData }) {
           </div>
         )}
       </div>
+      {data.users && <BoxUsers data={data.users} />}
       {block.kind === "context" && <RowExpandToggle data={data} objId={block.id} />}
       {isOpening && !collapsed && (
         <button
@@ -2495,10 +2764,10 @@ function TrayBlock({ data }: { data: BlockNodeData }) {
   return (
     <div
       data-onboarding="tray"
-      className="nodrag flex items-center gap-2 overflow-hidden px-4 studio-glass-flush relative rounded-none border-0"
+      className={cn("nodrag flex items-center gap-2 overflow-hidden relative border-0", data.boxed ? "px-1" : "px-4 studio-glass-flush rounded-none")}
       style={{ width: data.width ?? BLOCK_W, height: data.fillHeight ?? TRAY_H }}
     >
-      {data.flush && <PieceSeams top={data.seamTop} left={data.seamLeft} />}
+      {data.flush && !data.boxed && <PieceSeams top={data.seamTop} left={data.seamLeft} />}
       {/* Under 它能做 the chips say what the AI could also do; the
           「还可以加」 in front of them said it again. */}
       {tray?.items.map((item) => (
@@ -2522,6 +2791,9 @@ function BlockNodeInner({ data, selected }: NodeProps<BlockFlowNode>) {
   const { t } = useTranslation("editor");
   const { block, collapsed, rows, hiddenCount, selectedId, focusIds } = data;
   if (block.kind === "tray") return <TrayBlock data={data} />;
+  // Butted against its neighbours as a region of the tile's sheet; a boxed block is laid by the tile
+  // the same way but looks like a sheet of its own.
+  const butted = !!data.flush && !data.boxed;
   const headId = block.head?.id;
   const headSelected = Boolean(headId && selectedId === headId);
   const headDimmed = Boolean(focusIds && headId && !focusIds.has(headId));
@@ -2546,12 +2818,13 @@ function BlockNodeInner({ data, selected }: NodeProps<BlockFlowNode>) {
         // Inside a module the blocks are one surface: no corner, no lift.
         // A sheet's edge is the glass's own hairline. The kind's colour is on its head only
         // (studio-material.css); a second, coloured outline around the whole sheet boxed it in.
-        data.flush ? "studio-glass-flush relative rounded-none" : "studio-glass rounded-2xl",
+        // The AIs' column is no sheet of its own: each AI in it is (ai-block.tsx).
+        block.kind === "ais" && data.ais?.asBlocks ? "!overflow-visible border-transparent" : butted ? "studio-glass-flush relative rounded-none" : data.flush ? "studio-glass-box relative rounded-xl" : "studio-glass rounded-2xl",
         hollow && "border-dashed bg-transparent shadow-none",
         // Selected: the lamp's light, not a painted ring.
         // A block of its own wears the lamp's ring; a region inside a module is lit from within (a square
         // gold box round a row of the sheet read as an error outline).
-        (selected || headSelected) && (data.flush ? "relative z-[1] bg-white/[0.035] shadow-[inset_2px_0_0_rgba(240,198,116,0.9)]" : "studio-lamp-ring relative z-[1]"),
+        (selected || headSelected) && (butted ? "relative z-[1] bg-white/[0.035] shadow-[inset_2px_0_0_rgba(240,198,116,0.9)]" : "studio-lamp-ring relative z-[1]"),
         headDimmed && "opacity-35",
         headRow?.recent && "ring-2 ring-[rgba(240,198,116,0.6)]",
         headRow?.turn === "added" && "ring-2 ring-emerald-400/70",
@@ -2571,7 +2844,7 @@ function BlockNodeInner({ data, selected }: NodeProps<BlockFlowNode>) {
       onMouseEnter={headId && block.kind !== "frontend" && block.kind !== "scene" ? () => data.onRowHover(headId) : undefined}
       onMouseLeave={headId && block.kind !== "frontend" && block.kind !== "scene" ? () => data.onRowHover(null) : undefined}
     >
-      {data.flush && <PieceSeams top={data.seamTop} left={data.seamLeft} />}
+      {butted && <PieceSeams top={data.seamTop} left={data.seamLeft} />}
       {data.loose && <LooseBanner onShareAll={data.loose.onShareAll} readOnly={data.readOnly} />}
       {/* Context wears the same head as the shelves above it (owner, 10/7):
           its own quiet title line read as a footnote. The AIs stay a line or
@@ -2735,6 +3008,8 @@ export type FrameChrome = {
   width: number;
   height: number;
   open: boolean;
+  /** Its blocks are sheets of their own: open, the tile is the tray they stand in, not their sheet. */
+  boxed?: boolean;
   onToggle: () => void;
   onFocus?: () => void;
   /** The graph id the frame's own page opens for (a situation's or AI's
@@ -2848,6 +3123,9 @@ export type GateNodeData = {
   /** The AIs of this place, by name, the ones answering the player first:
    *  shown on the title, and on the name above the frame when zoomed out. */
   speakers?: Array<{ name: string; answers: boolean }>;
+  /** The card's AIs stand as blocks in a column of their own: its open tile does not name them again
+   *  on its title. Folded, and on the name shown when zoomed out, the names are all there is to read. */
+  speakersInColumn?: boolean;
   /** The pointer is on a chip that names this frame as a source. */
   aiLit?: boolean;
   /** An installed resource pack's frame: its colour, the line under its
@@ -3121,7 +3399,7 @@ function SpeakerChips({ speakers, max = 3 }: { speakers: Array<{ name: string; a
 
 export function GateNode({ data, selected }: NodeProps<GateFlowNode>) {
   const { t } = useTranslation("editor");
-  const { g, frame, title, tint, activationLabel, onShowOpening, note, live, turn, recent, dimmed, context, ai, onReceiveHover, placeGives, aiLit, readByGame, life, speakers } = data;
+  const { g, frame, title, tint, activationLabel, onShowOpening, note, live, turn, recent, dimmed, context, ai, onReceiveHover, placeGives, aiLit, readByGame, life, speakers, speakersInColumn } = data;
   const enabled = readByGame || !g || g.data.enabled !== false;
   // A place, as opposed to an AI: its border is drawn dashed.
   const place = !!g && !ai;
@@ -3163,7 +3441,7 @@ export function GateNode({ data, selected }: NodeProps<GateFlowNode>) {
         place && "border-dashed",
         // Open, the frame is the sheet of glass its blocks are regions of;
         // shut, it is a solid tile of the same glass.
-        frame.open ? "studio-glass-frame" : "studio-glass",
+        frame.open ? (frame.boxed ? "studio-glass-tray" : "studio-glass-frame") : "studio-glass",
         // Dimmed, never drained: a switched-off module keeps the tint its
         // own rows are marked with, or you cannot tell which module the
         // greyed-out block on the board belongs to.
@@ -3222,9 +3500,10 @@ export function GateNode({ data, selected }: NodeProps<GateFlowNode>) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1 leading-tight">
             <FrameTitle title={title} onRename={frame.onRename} drillId={frame.drillId} />
+            {g && !data.pack && <BoardClubLock objectId={g.id} place="frame" />}
             {/* On a phone-width frame three chips squeeze the title to "This …";
                 one and a count leave it readable. */}
-            {!ai && speakers && speakers.length > 0 && <SpeakerChips speakers={speakers} max={frame.width < 420 ? 1 : 3} />}
+            {!ai && speakers && speakers.length > 0 && !(speakersInColumn && frame.open) && <SpeakerChips speakers={speakers} max={frame.width < 420 ? 1 : 3} />}
             {ai?.gives && (
               <span className={cn("ml-auto shrink-0 truncate pl-2 text-[11px]", ai.givesWarn ? "text-amber-300/80" : "text-pink-200/80")}>{ai.gives}</span>
             )}

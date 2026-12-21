@@ -19,6 +19,7 @@
  */
 
 import { clubLockFor } from "../lib/club-lock.js";
+import { clubFilterDef } from "../lib/member-parts-gate.js";
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { and, desc, eq, lt } from "drizzle-orm";
@@ -148,14 +149,15 @@ realtimeVideoRoutes.all("/realtime-video/fal-proxy", async (c) => {
 async function loadWorldSchema(userId: string, sessionId: string) {
   const db = await readOwn(userId);
   const [row] = await db
-    .select({ schema: worlds.schema, name: worlds.name, thumbnailUrl: worlds.thumbnailUrl, worldId: worlds.id })
+    .select({ schema: worlds.schema, name: worlds.name, thumbnailUrl: worlds.thumbnailUrl, worldId: worlds.id, creatorId: worlds.creatorId, clubLocked: worlds.clubLocked })
     .from(playSessions)
     .innerJoin(worlds, eq(worlds.id, playSessions.worldId))
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, userId)))
     .limit(1);
   // A club world the player no longer holds is not filmed on: the same lock as its turns.
   if (row && await clubLockFor(userId, row.worldId)) return null;
-  return row ?? null;
+  // Characters kept for the creator's club are not described to the director for a player below their rank.
+  return row ? { ...row, schema: await clubFilterDef(row.schema, { id: row.worldId, creatorId: row.creatorId, clubLocked: row.clubLocked }, userId, { sessionId }) } : null;
 }
 
 type Entry = { name?: string; role?: string; content?: string; enabled?: boolean };

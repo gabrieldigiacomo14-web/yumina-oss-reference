@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import { Bell, Loader2, Megaphone, Pencil, Send, Star, Trash2, X } from "lucide-react";
+import { Bell, Languages, Loader2, Megaphone, Pencil, Send, Star, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FieldError } from "@/components/ui/field-error";
 import { MAX_WORLD_UPDATE_CONTENT, MAX_WORLD_UPDATE_TITLE, type MaterialChangeReason } from "@yumina/shared";
@@ -14,6 +14,16 @@ import {
 } from "@/features/library/world-update-history-data";
 import { useEditorStore } from "@/stores/editor";
 import { syncHeldWorldUpdateNote, type HeldNote } from "./world-update-note";
+import {
+  GroupSubmitChoice,
+  GroupSubmitResultList,
+  OtherLanguageNotices,
+  translateNoticeFor,
+  useDraftVersions,
+  useLanguageGroup,
+  type OtherNote,
+} from "./submit-group";
+import { groupOthers, type GroupSubmitResult } from "./submit-group-types";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -270,11 +280,14 @@ export function UpdateNoticeTimeline({
   note,
   onChange,
   disabled,
+  afterEditor,
 }: {
   worldId: string;
   note: HeldNote;
   onChange: Dispatch<SetStateAction<HeldNote>>;
   disabled?: boolean;
+  /** Under this update's notice: its other languages, when they go along. */
+  afterEditor?: ReactNode;
 }) {
   const { t } = useTranslation("editor");
   const [items, setItems] = useState<WorldUpdateItem[] | null>(null);
@@ -303,6 +316,7 @@ export function UpdateNoticeTimeline({
           </p>
         </div>
         <UpdateNoticeEditor worldId={worldId} note={note} onChange={onChange} disabled={disabled} />
+        {afterEditor}
       </TimelineNode>
 
       {items === null ? (
@@ -362,6 +376,20 @@ export function SubmitUpdateDialog({
   const [busy, setBusy] = useState<null | "notice" | "skip">(null);
   const [error, setError] = useState<string | null>(null);
   const [coverBroken, setCoverBroken] = useState(false);
+  const submitPendingEditGroup = useEditorStore((s) => s.submitPendingEditGroup);
+  // The card's other languages with changes go along unless unticked. Their
+  // notice is this one translated, shown for checking before anything is sent.
+  const group = useLanguageGroup(true);
+  const [together, setTogether] = useState(true);
+  const [otherNotes, setOtherNotes] = useState<Record<string, OtherNote> | null>(null);
+  const [translating, setTranslating] = useState(false);
+  const [results, setResults] = useState<GroupSubmitResult[] | null>(null);
+  // Versions never live go out with this update when ticked (first publish, no notice).
+  const drafts = useDraftVersions(worldId, true);
+  const withDrafts = !!drafts && drafts.picked.length > 0;
+  const others = group ? groupOthers(group, worldId) : null;
+  const sendTogether = together && !!others && others.submittable.length > 0;
+  const groupCount = sendTogether && others ? others.submittable.length + 1 : 0;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
@@ -374,7 +402,45 @@ export function SubmitUpdateDialog({
 
   // With the notice, or without one (跳过): a note left over from before is
   // taken off in the second case, so 跳过 never sends an old notice.
+  const translateOthers = async () => {
+    if (!others) return;
+    setTranslating(true);
+    setError(null);
+    try {
+      setOtherNotes(await translateNoticeFor(worldId, note, others.submittable));
+    } finally {
+      setTranslating(false);
+    }
+  };
+
+  const submitTogether = async (withNotice: boolean) => {
+    if (!others) return;
+    // First press with a notice: translate it and let the creator check each
+    // language. Nothing is sent until the second press.
+    if (withNotice && otherNotes === null) {
+      await translateOthers();
+      return;
+    }
+    setBusy(withNotice ? "notice" : "skip");
+    setError(null);
+    try {
+      const notes: Record<string, HeldNote | null> = { [worldId]: withNotice ? note : null };
+      for (const v of others.submittable) {
+        const other = otherNotes?.[v.worldId];
+        notes[v.worldId] = withNotice && other?.title.trim() ? { ...other, isMajor: note.isMajor } : null;
+      }
+      const sent = await submitPendingEditGroup({ worldIds: [worldId, ...others.submittable.map((v) => v.worldId)], notes });
+      if (sent) setResults(withDrafts && drafts ? [...sent, ...await drafts.send()] : sent);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const submit = async (withNotice: boolean) => {
+    if (sendTogether) {
+      await submitTogether(withNotice);
+      return;
+    }
     setBusy(withNotice ? "notice" : "skip");
     setError(null);
     try {
@@ -385,7 +451,13 @@ export function SubmitUpdateDialog({
         setError(t("updateNotify.failed"));
         return;
       }
-      if (await submitPendingEdit()) onClose();
+      if (!await submitPendingEdit()) return;
+      if (!withDrafts || !drafts) { onClose(); return; }
+      const self = useEditorStore.getState().variants.find((v) => v.id === worldId);
+      setResults([
+        { worldId, name: worldName, language: self?.language ?? null, variantLabel: self?.variantLabel ?? null, outcome: "submitted" },
+        ...await drafts.send(),
+      ]);
     } finally {
       setBusy(null);
     }
@@ -426,16 +498,61 @@ export function SubmitUpdateDialog({
           </button>
         </header>
 
+        {results ? (
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+            <p className="mb-1 text-sm font-semibold text-foreground">{t("submitGroup.resultsTitle", { defaultValue: "Submitted" })}</p>
+            <GroupSubmitResultList results={results} />
+          </div>
+        ) : (
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
-          <UpdateNoticeTimeline worldId={worldId} note={note} onChange={setNote} disabled={!!busy} />
+          {group && (
+            <GroupSubmitChoice
+              variants={group}
+              currentId={worldId}
+              together={together}
+              onTogether={setTogether}
+              disabled={!!busy || translating}
+              className="mb-5"
+              drafts={drafts}
+            />
+          )}
+          <UpdateNoticeTimeline
+            worldId={worldId}
+            note={note}
+            onChange={setNote}
+            disabled={!!busy || translating}
+            afterEditor={sendTogether && others && (otherNotes || translating) ? (
+              <OtherLanguageNotices
+                variants={others.submittable}
+                notes={otherNotes ?? {}}
+                onChange={(id, next) => setOtherNotes((all) => ({ ...(all ?? {}), [id]: next }))}
+                onRetranslate={() => void translateOthers()}
+                translating={translating}
+                disabled={!!busy}
+                canRetranslate={!!note.title.trim()}
+              />
+            ) : null}
+          />
           <FieldError id="submit-update-error" message={error} />
         </div>
+        )}
 
+        {results ? (
+          <footer className="flex justify-end border-t border-white/[0.06] px-5 py-3.5 sm:px-6">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              {t("submitGroup.done", { defaultValue: "OK" })}
+            </button>
+          </footer>
+        ) : (
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] px-5 py-3.5 sm:px-6">
           <button
             type="button"
             onClick={() => void submit(false)}
-            disabled={!!busy}
+            disabled={!!busy || translating}
             className="studio-dlg-quiet inline-flex h-10 items-center gap-2 rounded-lg bg-white/[0.06] px-4 text-sm font-medium text-foreground/85 transition-colors hover:bg-white/[0.1] disabled:opacity-50"
           >
             {busy === "skip" && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -444,13 +561,18 @@ export function SubmitUpdateDialog({
           <button
             type="button"
             onClick={() => void submit(true)}
-            disabled={!!busy || !note.title.trim()}
+            disabled={!!busy || translating || !note.title.trim()}
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
           >
-            {busy === "notice" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            {t("submitUpdate.submitWithNotice", { defaultValue: "Submit with notice" })}
+            {busy === "notice" || translating ? <Loader2 className="h-4 w-4 animate-spin" /> : sendTogether && !otherNotes ? <Languages className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+            {!sendTogether
+              ? t("submitUpdate.submitWithNotice", { defaultValue: "Submit with notice" })
+              : otherNotes
+                ? t("submitGroup.submitCountWithNotice", { defaultValue: "Submit {{count}} languages with notice", count: groupCount })
+                : t("submitGroup.translateFirst", { defaultValue: "Translate the notice, then check" })}
           </button>
         </footer>
+        )}
       </div>
     </div>
   );

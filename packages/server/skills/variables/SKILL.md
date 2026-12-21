@@ -5,128 +5,84 @@ description: Create and manage game state variables (stats, inventory, flags, re
 
 # Skill: Variables
 
-## Categories
+## Types
 
-| Category | Purpose | Typical type | Example |
-|----------|---------|-------------|---------|
-| stat | Core character attributes | number | HP, mana, stamina, XP |
-| inventory | Item collections | json (array) | Equipment, quest items |
-| resource | Consumable numbers, min 0 | number | Gold, food, ammo |
-| flag | Boolean toggles | boolean | Quest complete, NPC met |
-| relationship | NPC affinity/reputation | number (-100–100) | Trust, fear, romance |
-| custom | Anything else | string/number | Location, scene ID, phase |
+| Type | For | Notes |
+|------|-----|-------|
+| `number` | stats, resources, affinity | Set `min`/`max`: every write is clamped to them. |
+| `boolean` | flags | behaviorRules say exactly what sets and clears it. |
+| `string` | location, phase, mood | List the allowed values in behaviorRules, or give `options` so precise tracking can pick one. |
+| `json` | inventories, rosters, nested state | `defaultValue` `[]` or `{}`. Never precise-tracked: the story AI writes it with directives. |
 
-## behaviorRules — CRITICAL
+JSON operations: `merge` (into an object), `push` (onto an array), `delete` (an object key, or an array index as a number), and dot-paths for nested fields (`factions.ember_court.affinity`, `inventory[0].qty`). Use separate variables instead of one JSON object when each value needs its own behaviorRules, min/max, precise tracking or interface part.
 
-behaviorRules tell the gameplay AI when and how to change the variable. Without them, the AI won't update variables. Write them as specific instructions.
+`formula` (numbers; the variable panel calls it 用别的变量算出它 / Work it out from other variables): worked out by the engine after every change, e.g. `min(40, 40 - len({dead-names}))`; the AI reads it and never writes it. Use it instead of asking the AI to keep a derived number in step. `persist: "player"`: kept across every playthrough of the card (clears, endings, collected CGs).
 
-**Do NOT write directive syntax** (e.g., `[health: subtract X]`) in behaviorRules — the engine automatically teaches the AI directive format. Focus on **semantics**: what triggers changes, how much, and what thresholds mean narratively.
+## behaviorRules
 
-**Also note:** the engine does NOT pass variable `type`, `min`, `max`, or `description` to the AI — only the behaviorRules text. So write boundary values explicitly (e.g., "never below 0", "max 100", "0 = death").
+behaviorRules tell the story AI, and the precise-tracking judge, when and how much the variable changes. The AI is shown each readable variable's id, name, value and behaviorRules; never its `type`, `min`, `max` or `description`. So write the bounds into the rules ("never below 0", "max 100", "0 = death").
 
-**Bad vs Good**:
+Describe meaning, not syntax: the engine teaches the AI the `[id: op value]` directive format itself.
 
 | Bad | Good |
 |-----|------|
 | "Changes during combat. Use [hp: subtract X]." | "Decrease 5-15 on minor injuries, 20-40 on major wounds. Increase 10-25 on rest/healing. 0 = death (narrate dramatically). Never below 0 or above 100." |
 | "Goes up sometimes" | "Increase 5-10 when player helps NPC. Decrease 10-20 on betrayal. At 80+ they confide secrets. At -50 they become hostile." |
-| "Track items" | "Add items as JSON objects with name and qty. Remove by filtering. Max 10 — force drop choice if full." |
+| "Track items" | "Array of { name, qty }. Push new items; remove a used-up item by its index. Max 10: if full, make the player drop one first." |
+| "time-of-day changes" | "One of: morning, noon, afternoon, evening, night. Advance when the player rests or travels." |
 
-Always include: **specific ranges**, **what triggers changes**, **edge cases** (min/max), **narrative consequences** at thresholds.
+Include the ranges, what triggers a change, the bounds, and what each threshold means in the story. A JSON variable's rules describe its shape (keys and allowed values), or the AI writes inconsistent objects. Vary sizes by severity (minor ±5, major ±20); symmetric ±5 for everything reads as mechanical.
 
-More examples:
-- "0 = death. 1-20 = barely alive. 20-40 = wounded. 60-80 = minor scratches. 80-100 = healthy."
-- "Set to true when player completes Chapter 1 quest. Never set back to false."
-- "Below 20 = NPCs hostile. 20-50 = neutral. 50+ = trusted, special dialogue."
+## aiAccess: what the story AI may do
 
-## AI access & activation — variable gating
-
-Two orthogonal per-variable controls decide what the gameplay AI sees and when a variable is "in play". Use them instead of behaviorRules prose like "don't touch this" — the engine enforces them.
-
-### aiAccess — what the AI may do
-
-| Value | In `<game-state>` | AI can write | Use for |
+| Value | In `<game-state>` | Story AI's directives | Use for |
 |-------|------------------|--------------|---------|
-| `write` (default) | yes | yes | State only the AI can judge: affinity, mood, narrative outcomes |
-| `read` | yes, marked `(read-only)` | no — its directives are dropped | Engine-owned state the AI narrates but never changes: phase, rating, settlement results. Drive it from behaviors or the custom UI |
-| `none` | no | no | Ledgers, counters, bookkeeping. Still fully usable in conditions, behaviors and the custom UI |
+| `write` (default) | yes | applied | What only the AI can judge: affinity, mood, story outcomes |
+| `read` | yes, marked `(read-only)` | dropped | State the AI narrates but never changes: phase, rating, settlement results |
+| `none` | no | dropped | Ledgers, counters, hidden hands, interface state |
 
-Design rule: **the AI should only write what only the AI can judge.** Everything mechanical (phase machines, settlement math, reward ledgers) belongs to behaviors + `read`/`none` variables. Cards with many `none` variables also pay far fewer prompt tokens — every `write`/`read` variable is echoed into the prompt EVERY turn.
+aiAccess gates only the story-facing AIs: the card's narrator, a scenario's narrator and group voices (their `[id: …]` directives), plus precise tracking (`read`/`none` are never judge-tracked) and a reply rule's `fields` route. It does not gate:
+- behaviors, including code behaviors (`ctx.set`);
+- the interface (`api.setVariable`, set-variable and choice parts);
+- a called AI's output fields routed to a variable (`output[].to: { kind: "variable" }`): the creator routed them, so they are written whatever the variable's aiAccess. Only the AI's `writes.variables` narrows them (rules skill, Data pieces);
+- a reply rule that routes a block into a named variable.
 
-`read`/`none` variables usually need no behaviorRules (nothing to teach the AI about updating); a `read` variable's behaviorRules, if present, should explain how to NARRATE it, not how to change it.
+A called AI's `sees.variables` also shows it `none` variables. A worker the turn wakes writes variables only through `output` fields routed to them, the same way (only `writes.variables` narrows them). It writes after the reply is saved, so the reply AI sees the change next turn at the earliest. Without `output` its answer is a note other AIs read.
 
-### precise — 精准追踪 (on by default for new variables)
+So "AI writes this from structured output" is fine on a `read` or `none` variable. Use `read`/`none` instead of behaviorRules prose like "never change this": prose is a hope, aiAccess is enforced. The AI should write only what only the AI can judge; phase machines, settlement math and reward ledgers belong to behaviors with `read`/`none` variables. `read`/`none` variables need no update rules; a `read` variable's behaviorRules, if any, say how to narrate it. Every `write`/`read` variable is in the prompt each turn by default (`settings.variablesToAi`), so `none` also saves tokens.
 
-A new `number`/`boolean` variable, and a `string` with `options`, is created with `precise: true`: after each reply a small decision model reads the turn and sets the value (numbers move at most `deltaDown`/`deltaUp` per turn — default 15% of max−min, or 10 without a range; strings pick one of `options`). The narrator sees it as read-only, so the value moves reliably even on models that forget directives. Its behaviorRules still matter — the judge reads them to decide how much it moves.
+## precise: 精准追踪
 
-Pass `precise: false` for a value something else owns: a counter a behavior ticks, a choice the player makes in the UI. `read`/`none`/internal/formula/json/setup variables are never precise-tracked. Give a string variable `options` when it has a small fixed set of states (mood, stage) so it can be tracked too.
+On by default for a new `number` or `boolean` variable and a `string` with `options`. After each reply a small decision model reads the turn and its behaviorRules and sets the value: a number moves at most `deltaDown`/`deltaUp` per turn (the variable panel's 每回合最多降 / 每回合最多涨) (default 15% of max−min, or 10 without a range; the two together at most 254), a string picks one of `options`. The story AI then sees the variable as read-only, so it moves even on models that forget directives.
 
-### activation — when the variable is in play
+Pass `precise: false` for a value something else owns (a counter a behavior ticks, a pick the player makes in the interface) or one that must jump further than its window in one turn. `read`, `none`, `internal`, `formula` and `json` variables are never precise-tracked; `scope: "setup"` variables are not by default.
 
-Same shape as a worldbook's activation. Omit = always active.
+## Activation: when the variable is in play
 
-- `{ "mode": "manual" }` — gated by the variable's `enabled` default (set `enabled: false` to start off) plus runtime toggles: a behavior THEN effect on path `@vars.enabled.<id>` with a boolean value flips it.
-- `{ "mode": "conditions", "conditions": [...], "conditionLogic": "all" }` — active while conditions match. `valueRef` works, and self-gating is legal ("show rage only while > 0" — conditions read raw values, so no circularity).
-- `{ "mode": "greeting", "greetingIds": [...] }` — active only in sessions started from those openings. The first-class way to give each route its own variable set.
+Same shape as a worldbook's activation; omit for always.
+- `{ "mode": "manual" }`: in play while its enable gate is on: `enabled` (default true) until a behavior sets `@vars.enabled.<id>` to true/false. The gate applies to every mode.
+- `{ "mode": "conditions", "conditions": [...], "conditionLogic": "all" }`: in play while the conditions hold. `valueRef` works, and a variable may gate on itself ("show rage only while > 0").
+- `{ "mode": "greeting", "greetingIds": [...] }`: only in sessions started from those openings.
 
-An **inactive** variable leaves `<game-state>` and the player UI and rejects AI writes, but **keeps its value** — conditions, behaviors and the custom UI still read it. To also reset it, have a behavior `set` it explicitly.
+An inactive variable leaves `<game-state>` and the player's panel and rejects the story AI's writes, but keeps its value: conditions, behaviors and the interface still read it. To reset it too, have a behavior `set` it.
 
-### worldbookId — module membership
+`worldbookId` puts the variable in a situation (worldbook); omit for the always-on Core. While that situation is inactive the variable is inactive, on top of its own activation and enable gate. Prefer it to per-variable conditions when a whole mechanic switches on and off together (lore skill).
 
-`worldbookId` puts the variable in a situation (worldbook); omit = the always-on Core. While that worldbook is inactive the variable behaves like an inactive variable above, and this gate stacks with its own `activation`/`enabled` (AND). Prefer it over per-variable conditions when a whole mechanic should switch on and off together (see the lore skill).
+Example, a dungeon: `phase` is `aiAccess: "read"` (behaviors advance it, the AI narrates it); `stream-score` has `{ mode: "conditions" }` on `phase` so it appears only mid-broadcast; the reward ledger is `none`, with the settlement math in behaviors.
 
-### set — a named group
+## Sets
 
-`set` files the variable in a named set: `"set": { "id": "tavern-stats", "name": "Tavern stats" }` the first time, `"set": "tavern-stats"` after that. The first call that names a set creates it on the card (`variableSets`). A set is grouping only. It does not gate the variable, keep it between playthroughs or change who may write it; those stay `worldbookId`, `persist` and `aiAccess`. Use it when several variables belong together (a shop's stock, a character's stats): a custom AI is then shown all of them in one word, `"sees": { "variables": ["tavern-stats"] }`, and a variable added to the set later is shown too. The same word limits what an AI may change: a shopkeeper with `"writes": { "variables": ["coins"] }` may change only Coins, and `"writes": { "variables": ["tavern-stats"] }` lets it change the whole set and nothing else.
-
-Example — dungeon flow: `phase` is `aiAccess: "read"` (behaviors advance it, the AI narrates it); `stream-score` is `{ mode: "conditions" }` on `phase` so it only appears mid-broadcast; the reward ledger is `aiAccess: "none"` with the settlement math in behaviors; a curated `usable-items` summary stays `write` if the AI must reference items in prose.
-
-## Variable Types
-
-### Number
-Most common. Set `min`/`max` to prevent impossible states. Always add behaviorRules.
-
-### Boolean
-For flags and toggles. behaviorRules should specify exactly what event sets/clears them.
-
-### String
-For constrained text values. Specify allowed values in behaviorRules:
-> "One of: tavern, forest, castle, dungeon. Changes when the player moves to a new location."
-
-### JSON (objects and arrays)
-For complex structured data — inventories, factions, companion rosters, nested state.
-
-```json
-{ "id": "factions", "type": "json", "defaultValue": {} }
-{ "id": "inventory", "type": "json", "defaultValue": [] }
-```
-
-**JSON supports these operations:**
-- merge — merge into object
-- push — append to array
-- delete — remove key
-- dot-path addressing — `factions.ember_court.affinity` for nested fields
-
-**When to use JSON vs separate variables:**
-- JSON: naturally nested data (faction tree, inventory with metadata, player roster)
-- Separate variables: each value needs its own behaviorRules, min/max, or UI component binding
-
-JSON variables still need behaviorRules — explain the **structure** and **when to change**:
-> "Object keyed by faction ID. Each faction has: affinity (number, -100 to 100), discovered (boolean), rank (string). Increase affinity 5-10 on cooperation, decrease 10-20 on betrayal. At affinity 50+ the faction offers trade deals."
+`set` files the variable in a named group: `"set": { "id": "tavern-stats", "name": "Tavern stats" }` the first time (this creates the set on the card), `"set": "tavern-stats"` after that, `""` to take it out. A set is grouping only; gating, persistence and who may write stay `worldbookId`, `persist` and `aiAccess`. Its id stands for every variable in it in a custom AI's `sees.variables` and `writes.variables`, including variables added later.
 
 ## Per-opening starting values (routes)
 
-`defaultValue` is the baseline starting value. When a card has multiple openings (greetings), each opening can OVERRIDE a variable's starting value for that route — e.g. opening "Mayu route" starts `route = "mayu"`, opening "Misa route" starts `route = "misa"`. This is the clean way to make openings behave as scenario/route presets (a condition-mode worldbook or conditional entry then keys off the seeded value).
+`defaultValue` is the baseline. Each opening (greeting) can override starting values for its route through `initialVariables` on the greeting (`write_entry`), e.g. `{ "route": "mayu" }`; the editor edits them under **Variables → Per-opening values**. The chosen opening is tracked as `activeGreetingId` (safe across revert and branch). See the lore skill, "Building routes".
 
-- Stored on the greeting as `initialVariables`; seeded into session state when that opening is chosen (tracked as engine `activeGreetingId`, revert/branch safe).
-- The single edit surface is the editor's **Variables → Per-opening values** matrix (the First Message panel mirrors it read-only). As the build AI, set them with `write_entry` on the greeting (`initialVariables`).
-- See the **lore** skill ("Building routes") for the full route model.
+Choosing an opening resets session state to that opening's snapshot. A value the interface wrote before the pick (the cast chosen on a start screen) is wiped unless the variable has `scope: "setup"`, the only scope kept across an opening switch, revert and branch. See world-design Pattern 7.
 
-> ⚠ **Choosing an opening RESETS session state to that opening's snapshot.** Any variable a pre-game UI screen already wrote (e.g. the cast the player picked before choosing the opening) is wiped back to its default the moment the opening is selected — UNLESS the variable carries `scope: "setup"`. Setup-scoped variables are the only ones the engine preserves across an opening switch (and across revert/branch). So: a variable written by the frontend at session start and meant to persist for the whole session MUST be `{ ..., "scope": "setup" }`; without it, "I picked X on the start screen" is forgotten. See world-design Pattern 7.
+## Multiplayer variables (每个玩家各一份)
 
-## Multiplayer Variables (每个玩家各一份)
-
-In a story-mode multiplayer room (see the multiplayer skill) all players share the host's session, so one game state. Anything that belongs to one player gets `perPlayer: true`; every player then has their own value of it:
+In a story-mode multiplayer room (multiplayer skill) all players share the host's session and one game state. Anything that belongs to one player gets `perPlayer: true`, and every player has their own value:
 
 ```json
 { "id": "hp", "name": "HP", "type": "number", "defaultValue": 100, "min": 0, "max": 100, "perPlayer": true }
@@ -134,34 +90,25 @@ In a story-mode multiplayer room (see the multiplayer skill) all players share t
 
 - Every player starts from `defaultValue`. Playing alone, it is an ordinary variable.
 - The interface reads and writes the viewer's own value (`api.variables.hp`, `api.setVariable("hp", …)`).
-- The AI sees `hp (per player): Mira=80 | 骑士 (Tao)=55` and changes one player's with `[hp@Tao: …]`; the plain id is the host's. The platform teaches the AI this itself: behaviorRules say what the value means, as for any variable, never the `@` syntax.
-- Behaviors that read or change a per-player variable run once for each player, on that player's value: with "hp ≤ 0 → alive = false", whoever's hp hits 0 goes down. After a reply they run for the host and then every friend (a notice they raise starts with the player's name); a button press runs them only for whoever pressed it. Each player has their own cooldowns and fire counts, and a "player says …" trigger hears only that player's own lines. A shared variable they change (a death count) adds up across players. Behaviors that touch no per-player variable run once.
+- The AI sees `hp (per player): Mira=80 | 骑士 (Tao)=55` and changes one player's with `[hp@Tao: …]`; the plain id is the host's. The platform teaches this syntax; behaviorRules only say what the value means.
+- Behaviors that use it run once per player on that player's value (rules skill, "Multiplayer").
 - `{{hp}}` in entries reads the host's value.
-- It is not secret: a card's code can read every seat (`api.variables.__players`). Hidden roles and secret hands belong in a custom-mode rules file.
+- It is not secret: card code can read every seat (`api.variables.__players`). Hidden roles and secret hands belong in a custom-mode rules file.
 - A formula variable cannot be per player.
 
-Good uses: a character sheet (name, class, background, stats), each player's bag and gold, how much an NPC likes each player (one 好感度 per player in a multiplayer romance), each player's personal goal or quest step, which route or place each player is on, and the flag that says their character is made (gates the interface's creation screen).
+Good uses: a character sheet (name, class, stats), each player's bag and gold, an NPC's affinity toward each player, each player's quest step or route, and the flag that says their character is made (gates the creation screen). Shared state (time, place, world events, NPC states) stays in ordinary variables. A rules-mode game keeps its state in its rules file.
 
-Shared state (time, place, world events, quest progress, NPC states) stays in ordinary variables. A rules-mode game keeps its state in its rules file, not in variables.
+## Anti-patterns
 
-## Anti-Patterns (avoid these)
+- **A `write` variable with no behaviorRules**: neither the AI nor the judge knows when to move it. Write rules, or make it `read`/`none` if behaviors or the interface own it.
+- **A duplicate of existing state**: if `hp` exists and the creator asks for "a health stat", extend `hp`.
+- **A number nothing reacts to**: if no entry, behavior or interface part uses it, skip it or tie a threshold to it.
 
-- **AI-writable variable with no behaviorRules** — the gameplay AI will not touch it. The variable becomes dead state. Write rules for every `aiAccess: "write"` variable. (Variables mutated only by behaviors/UI should be `read` or `none` instead — those need no update rules.)
-- **behaviorRules prose as access control** — "the AI must never change this" is a hope, not a gate. Use `aiAccess: "read"` or `"none"`; the engine drops the writes.
-- **behaviorRules that describe the tool syntax** — e.g. "Use `[hp: subtract X]` to decrease." The engine already teaches directive format automatically. Describe semantics (ranges, thresholds, narrative meaning), not syntax.
-- **Creating a variable that duplicates existing state** — before writing, check the inventory. If `hp` exists and the user says "add a health stat", extend the existing one, don't create `health-points`.
-- **Stats with no narrative consequence** — if no entry, behavior, or component reacts to the variable, the number is decorative. Either tie it to a threshold behavior or skip the variable entirely.
-- **Symmetric +5/-5 updates for all events** — feels mechanical. Vary magnitudes by severity (minor event: +/-5; major event: +/-20+).
-- **JSON variables without a schema in behaviorRules** — the AI will add inconsistent shapes. Always describe the object keys and allowed values.
-- **String enums without the enum in behaviorRules** — "time-of-day changes" is useless. Say "One of: morning, noon, afternoon, evening, night."
+## Checklist
 
-## Validation Checklist (before writing)
-
-- [ ] ID is kebab-case English, no spaces, no special chars except `-` and `_` (the display name can be in any language)
-- [ ] Type is appropriate (number for stats, boolean for flags, json for collections, string for enums)
-- [ ] Min/max set for numbers (unless explicitly unbounded)
-- [ ] defaultValue matches the type (100 not "100" for number; [] not {} for an array)
-- [ ] behaviorRules exists for `aiAccess: "write"` variables (specific ranges + triggers + edge cases — see the rule above)
-- [ ] aiAccess matches the owner: AI-judged → `write`; engine-owned but narrated → `read`; pure bookkeeping → `none`
-- [ ] At least ONE place in the world reacts to the variable (else dead state)
-- [ ] ID not already in use (check inventory)
+- [ ] ID is kebab-case English (`-` and `_` only); the display name can be any language, and the ID is not already used
+- [ ] Type fits; numbers have min/max; `defaultValue` matches the type (100 not "100"; `[]` not `{}` for an array)
+- [ ] `write` variables have behaviorRules with ranges, triggers and bounds
+- [ ] aiAccess matches the owner: AI-judged `write`, engine-owned but narrated `read`, bookkeeping `none`
+- [ ] Precise tracking fits: a window wide enough for the biggest swing, or `precise: false`
+- [ ] Something in the card reacts to it

@@ -9,8 +9,11 @@ import {
   __resetNoteDraft,
   editReplyAction,
   getNoteDraft,
+  isNoteKept,
   restoreTurnNote,
+  setKeptNoteReporter,
   setNoteDraft,
+  setNoteKept,
   settleTurnNote,
   takeTurnNote,
 } from "../../../sandbox/chat/player-note-draft";
@@ -182,4 +185,60 @@ test("the composer and the host leave the note to the shared path", () => {
   assert.match(host, /regenerateMessage\(args\[0\] as string, undefined, undefined, regenNote\)/);
   assert.match(host, /store\.regenerateMessage\(reply\.replyId, undefined, undefined, editNote\)/);
   assert.match(host, /store\.continueLastMessage\(undefined, undefined, editNote\)/);
+});
+
+test("a kept note goes with every turn, by every path, and stays in the field", async () => {
+  setNoteDraft("write in second person");
+  setNoteKept(true);
+  api().sendMessage("Hi");
+  assert.deepEqual(last().args, ["Hi", undefined, { note: "write in second person" }]);
+  api().sendMessage("Again");
+  assert.deepEqual(last().args, ["Again", undefined, { note: "write in second person" }]);
+  api().continueLastMessage();
+  assert.deepEqual(last().args, [{ note: "write in second person" }]);
+  api().regenerateMessage("a1");
+  assert.deepEqual(last().args, ["a1", { note: "write in second person" }]);
+  const saved = api().editMessage("u1", "Hi there.");
+  assert.deepEqual(last().args, ["u1", "Hi there.", { note: "write in second person" }]);
+  resolveApiCall(last().callId, true);
+  await saved;
+  assert.equal(getNoteDraft(), "write in second person");
+  assert.equal(isNoteKept(), true);
+  // A card's own note joins it for that turn only.
+  api().sendMessage("Go", undefined, { note: "card: stay in the tavern" });
+  assert.deepEqual(last().args[2], { note: "write in second person\n\ncard: stay in the tavern" });
+  api().sendMessage("Go");
+  assert.deepEqual(last().args[2], { note: "write in second person" });
+});
+
+test("a kept note: a failed turn has nothing to put back, and un-keeping sends it once more then closes", () => {
+  setNoteDraft("slow down");
+  setNoteKept(true);
+  takeTurnNote();
+  setNoteDraft("slow down, please");
+  restoreTurnNote();
+  assert.equal(getNoteDraft(), "slow down, please", "the failed send never overwrites the kept note");
+  setNoteKept(false);
+  api().sendMessage("Hi");
+  assert.deepEqual(last().args[2], { note: "slow down, please" });
+  assert.equal(getNoteDraft(), null);
+  api().sendMessage("Hi");
+  assert.equal(last().args[2], undefined);
+});
+
+test("the host hears each change the player makes to a kept note, and nothing for a note written once", () => {
+  const reported: Array<string | null> = [];
+  setKeptNoteReporter((note) => reported.push(note));
+  setNoteDraft("once only");
+  api().sendMessage("Hi");
+  assert.deepEqual(reported, []);
+  setNoteDraft("slow");
+  setNoteKept(true);
+  setNoteDraft("slow down ");
+  api().sendMessage("Hi");
+  setNoteKept(false);
+  setNoteKept(true);
+  setNoteDraft(null);
+  assert.deepEqual(reported, ["slow", "slow down", null, "slow down", null]);
+  assert.equal(isNoteKept(), false, "removing a kept note stops keeping it");
 });

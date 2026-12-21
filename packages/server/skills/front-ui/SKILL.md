@@ -5,92 +5,64 @@ description: Design a hand-written card frontend (the rootComponent) — one Rea
 
 # Skill: Front UI Design
 
-Interface requests the ui-doc parts can express (opening cards, forms, meters, lists, popups, buttons, restyles) go through `edit_ui_doc` — `load_skill("ui-doc")` — so the creator keeps editing them without code. This skill is for hand-written frontends: code the parts cannot express, or a card whose frontend is already code.
+Interface requests the ui-doc parts can express (opening cards, forms, meters, lists, popups, buttons, restyles) go through `edit_ui_doc` (`load_skill("ui-doc")`), so the creator keeps editing them without code. This skill is for hand-written frontends: what the parts cannot express, or a card whose frontend is already code.
 
-Every world's visual layer is a single **rootComponent** — a virtual filesystem of `.tsx` files rooted at an entry file (typically `index.tsx`). There's no message-vs-app distinction; you compose what you want inside the entry file using the platform's building blocks.
+A card's visual layer is one **rootComponent**: a virtual filesystem of `.tsx` files with an entry file (usually `index.tsx`), compiled at runtime and run in a sandboxed iframe. There is no separate message view and app view; the entry file composes everything from the platform's building blocks.
 
-## Composition Patterns by Intent
+## Composition patterns
 
-| User wants... | Entry file pattern |
+| Creator wants… | Entry file |
 |---|---|
-| Default chat with platform rendering | `<Chat />` |
-| Custom message bubble styling | `<Chat renderBubble={Bubble} />` (put `Bubble` in a sibling file) |
-| Chat + persistent widgets alongside | `<><Sidebar /><Chat /></>` or a flex/grid layout |
-| Full takeover (no default chat) | Your own JSX — don't import `<Chat>`; render `api.messages` yourself |
-| Custom messages + overlay widgets | `<><HUD /><Chat renderBubble={Bubble} /></>` |
-| Interactive greeting / character creation | Custom bubble at `messageIndex === 0`; use `renderBubble` to branch |
-| Tabbed dashboard / management sim | Custom app JSX (no `<Chat>`); read `api.variables` for state |
+| Default chat | `<Chat />` |
+| Custom message bubbles | `<Chat renderBubble={Bubble} />` (`Bubble` in a sibling file) |
+| Chat + persistent widgets | `<><Sidebar /><Chat /></>` or a flex/grid layout |
+| Custom bubbles + overlay widgets | `<><HUD /><Chat renderBubble={Bubble} /></>` |
+| Interactive greeting / character creation | `renderBubble`; spot the opening as in the tsx skill's Pattern: Interactive Greeting |
+| Full takeover, tabbed dashboard, management sim | Your own JSX without `<Chat>`; read `api.messages` and `api.variables` |
 
-All UI is React-based TSX compiled at runtime. Components run inside a sandboxed iframe for security.
+A sibling file does nothing until the entry mounts it, and `validate_world` proves syntax, not visibility. Treat unreachable-file warnings as a wiring check, and look at the result with `screenshot_ui` when the look matters.
 
-## Verify visible changes
+## Chat building block
 
-A sibling file does nothing until the entry mounts it, and `validate_world` proves syntax, not visibility (the sandbox rules in the system prompt). Treat unreachable-file warnings as a wiring check, and look at the result with `screenshot_ui` when the look matters.
+`<Chat />` is the full built-in chat (messages, input, streaming, editing, swipes, checkpoints, auto-scroll). Keep it and style around it: `renderBubble` for each message, `aboveInput` for a bar above the input box, `children` for a header. Props and what each bubble receives are in the tsx skill (**Customizing Message Bubbles**). Build from `<MessageList>` and `<MessageInput>` only when you need full control of the input area.
 
-## Chat Building Block
+## Full takeover (no `<Chat>`)
 
-`<Chat />` renders the full built-in chat: message list, text input, streaming, message editing, swipes, checkpoints, auto-scroll, read-only mode. Customize with props:
+Without `<Chat>` in the entry file, the component must provide:
 
-- `<Chat renderBubble={function(msg) { return <div>{msg.contentHtml}</div>; }} />` — each message renders through your function. `msg` has: `contentHtml` (+ `content` alias), `rawContent`, `role`, `messageIndex`, `isStreaming`, `stateSnapshot`, `variables`, `renderMarkdown`
-- `<Chat className="..." >` accepts `children` rendered above the message list (e.g. a header bar)
-- For full control: use `<MessageList>` and `<MessageInput>` separately
-
-This avoids rebuilding the entire chat UI from scratch. Use `<Chat />` alone when you just need widgets around the standard chat. Add `renderBubble` when you also need custom message styling.
-
-### Theming the built-in input box
-
-The input box is ONE surface: `.play-composer-card` holds the textarea AND the toolbar under it (`+`, model pill, Memory, send). Theme it as one piece or leave it alone.
-
-- Style `.play-composer-card` (background, border, radius, glow). Never give `textarea` / `.play-composer-textarea` / `.play-composer-grow` its own border, background or shadow — the box splits into a themed top half and an unthemed toolbar. The platform flattens a boxed textarea at runtime anyway.
-- If you change the card's background, set the text colours for it in the same rule, so typed text, placeholder and toolbar labels stay readable (4.5:1). Redefine the tokens on the card instead of colouring single elements: a light card needs `--color-foreground`, `--color-muted-foreground`, `--color-accent`, `--color-border`, `--color-popover` and `--color-popover-foreground` set to dark-ink values.
-- Over a scene image, keep the card at least 60% opaque or add `backdrop-filter: blur(...)`; a transparent card puts text straight on the art.
-
-```css
-.my-chat .play-composer-card {
-  background: rgba(255, 250, 240, .94); border: 1px solid #c9a25e; box-shadow: 0 0 14px #c9a25e55;
-  --color-foreground: #2b2620; --color-muted-foreground: #6b6257; --color-accent: #efe6d4;
-  --color-border: #d8ccb4; --color-popover: #fffaf0; --color-popover-foreground: #2b2620;
-}
-```
-
-## Full Takeover (no `<Chat>`)
-
-To take over the viewport entirely — no platform chat at all — don't render `<Chat>` in the entry file. Then the component must implement:
-
-| Hidden element | What the component must do instead |
+| Missing piece | What to do instead |
 |---|---|
-| MessageList | Read `api.messages` and render messages yourself |
-| MessageInput | Provide your own `<input>` / `<textarea>`, call `api.sendMessage(text)`. Players expect the built-in input's two tools there too: Write for me (`await api.composeAssist({ text })` fills your box, never sends; hide it when `!api.composeAssistAllowed`) and Note to the AI (`api.sendMessage(text, undefined, { note })`) |
-| Session memory | The shared Settings panel reaches Memory even with a custom composer; an enabled Session Memory extension appears under Extensions there. |
-| Greeting display | The greeting is `api.messages[0]` (first assistant message) — render it. Multiple greetings are built-in: create multiple `role: "greeting"` entries and use `api.switchGreeting(index)` to navigate |
-| Streaming text | Check `api.isStreaming`, render `api.streamingContent` |
-| Session header | Optionally add your own title/controls |
+| Message list | Render `api.messages` |
+| Input | Your own `<input>` / `<textarea>` calling `api.sendMessage(text)`. Players expect the built-in input's two tools there too: Write for me (`await api.composeAssist({ text })` fills your box and never sends; hide it when `!api.composeAssistAllowed`) and Note to the AI (`api.sendMessage(text, undefined, { note })`) |
+| Session memory | Nothing: the shared Settings panel reaches Memory even with a custom composer, and an enabled Session Memory extension appears under Extensions there |
+| Greeting | It is `api.messages[0]` only when `!api.hasEarlierMessages`; add an Earlier messages button that calls `api.loadEarlierMessages()`. Several openings = several `role: "greeting"` entries; `api.switchGreeting(index)` moves between them |
+| Streaming | Show `api.streamingContent` while `api.isStreaming` |
 
-## 拆积木 — style knobs for a hand-written frontend
+## 拆积木: style knobs for a hand-written frontend
 
 When the creator asks to 拆积木 / make a hand-written frontend visually editable, follow `write_ui_knob_groups`' description: rewrite the chosen constants to `K["<id>"]` with `edit_custom_ui` (each file imports the root `_knobs` by its relative path: `"./_knobs"` at the root, `"../_knobs"` one folder down), tag each region with `data-knob-group`, and install the groups last in the same reply, values exactly the literals removed.
 After that, a colour, text or size a knob covers changes with `set_ui_knobs`, never by editing code; only structural changes edit code.
 
-## Platform Conventions (do NOT reimplement)
+## Platform conventions (do not reimplement)
 
-### State & persistence: pick the store by what the state IS
+### State & persistence: pick the store by what the state is
 
-Most UI does NOT need persistence — it should just render every time. Choose a store by the **nature** of the state, not by a vague "should this survive":
+Most UI needs no persistence and should just render every time.
 
-| State is… | Use | Survives re-entry / reload? | In the LLM prompt? |
+| State is… | Use | Survives re-entry / reload? | In the AI prompt? |
 |---|---|---|---|
-| **Player input or real progress** — entered name, chosen route/origin, starting stats, story flags the rules/branching depend on, day/sim counters | `api.setVariable(k,v)` / `api.variables[k]` | Yes — saved per-session, server-side | Yes (aiAccess `write`/`read`) |
-| **UI state that must persist but the AI never needs** — a seen-tutorial flag, a UI-only counter | a variable with `aiAccess: "none"` | Yes — saved with the session | No |
-| **Progress across every playthrough** — clears, unlocked endings, collected CGs | a variable with `persist: "player"` | Yes — a new chat starts from the saved value | per its aiAccess |
-| **Transient / cosmetic UI** — open tab, scroll, hover, expand/collapse, whether a cutscene is currently playing | React `useState` | No (resets on remount) — and that's fine | No |
-| **Non-critical cross-session UI cache** — remembered theme, last-open tab | `api.storage` (localStorage) | Per-browser, per-world; `set` can drop | No |
+| **Player input or real progress**: entered name, chosen route/origin, starting stats, story flags rules or branching depend on, day counters | `api.setVariable(k,v)` / `api.variables[k]` | Yes, saved with the session on the server | Yes (aiAccess `write`/`read`) |
+| **UI state that must persist but the AI never needs**: a seen-tutorial flag | a variable with `aiAccess: "none"` | Yes | No |
+| **Progress across every playthrough**: clears, unlocked endings, collected CGs | a variable with `persist: "player"` | Yes; a new chat starts from the saved value | per its aiAccess |
+| **Transient UI**: open tab, scroll, hover, expand/collapse, a cutscene playing | React `useState` | No (resets on remount), which is fine | No |
+| **Non-critical cross-session UI cache**: remembered theme, last-open tab | `api.storage` (localStorage) | Per browser and world; `set` can drop | No |
 
-> Every `write`/`read` variable is rendered into `<game-state>` on every turn (~10–20 tokens each); `aiAccess: "none"` and internal variables are not. Keep AI-visible variables to state the **story / rules** care about, and never mint per-animation / per-popup / per-tooltip "played" flags.
+Every `write`/`read` variable is rendered into `<game-state>` on every turn (~10–20 tokens each); `aiAccess: "none"` variables are not. Keep AI-visible variables to state the story or rules care about, and never mint per-animation, per-popup or per-tooltip "played" flags.
 
-**The one real persistence bug to prevent: never re-collect what the player already gave you.** If the player typed a name or picked a route/origin, store it in a variable and gate that input screen on whether the variable is set — so re-entering the session never re-asks:
+**Never re-collect what the player already gave you.** Store a typed name or a picked route in a variable and gate the input screen on it, so re-entering the session never asks again:
 
 ```js
-// Onboarding / input — gate on a PERSISTED variable (reliable, survives re-entry)
+// Gate onboarding on a persisted variable (survives re-entry)
 if (!api.variables["player_name"] && Object.keys(api.variables).length) return <Setup onDone={save} />;
 function save(name, routeIdx) {
   // Choosing an opening resets the session to that opening's snapshot; a
@@ -101,81 +73,75 @@ function save(name, routeIdx) {
 }
 ```
 
-> Without `scope: "setup"` (variables skill) a value written before the switch is wiped by it, and a later opening switch, rewind or branch resets it to the default; setup scope carries it through all of them. A "pick your cast" screen works the same way (world-design Pattern 7).
+Without `scope: "setup"` (variables skill) a value written before the switch is wiped by it, and a later opening switch, rewind or branch resets it to the default. A "pick your cast" screen works the same way (world-design Pattern 7).
 
-Do **not** gate player input on `useState` (resets on remount) or on `api.storage` + `api.sessionId` (`sessionId` is `""` on the first render so the key drifts, and `localStorage` writes can drop) — both cause the "re-asks every time you re-enter" bug.
+Do **not** gate player input on `useState` (resets on remount) or on `api.storage` + `api.sessionId` (`sessionId` is `""` on the first render so the key drifts, and storage writes can drop): both cause the "asks again every time I re-enter" bug.
 
-**Cosmetic intros/animations are NOT this bug — replaying them is the author's choice.** A title splash or opening cinematic with no input should just live in `useState` and play per mount; replaying on reload is fine, and some authors want it. Only suppress it across re-entries if the author explicitly asks — and prefer deriving that from an answer you already store (e.g. "if `player_name` is set, skip the intro") over minting a dedicated flag. A single one-time boolean is acceptable if truly needed (it's per-session: a fresh session replays, re-entry doesn't); just don't let the pattern spread to every animation.
+Cosmetic intros with no input are not this bug. A title splash or opening cinematic lives in `useState` and plays per mount; replaying on reload is fine and some authors want it. Suppress it across re-entries only if the author asks, preferably by deriving it from an answer you already store ("if `player_name` is set, skip the intro"). One per-session boolean is acceptable if truly needed; don't let the pattern spread to every animation.
 
 ### A second AI: declare it, then `api.callAi`
 
-An NPC, a shopkeeper, a judge, a fortune teller: declare the AI on the card (`write_worldbook` with `host` and `station: { kind: "worker", trigger: { on: "ui" }, task, sees, output, onError }`) and call it by name with `api.callAi("<name>", input)`. The card holds its job, model, what it sees, its answer fields and its fallback; the answer comes back checked as `{ text, fields, fallback }`. The code holds no prompt. This is the default for any AI call that is part of the game: the creator can see and tune it on the canvas. See the `tsx` skill, **Pattern: A second AI the card declares**.
+An NPC, shopkeeper, judge or fortune teller: declare the AI on the card (`write_worldbook` with `host` and `station: { kind: "worker", trigger: { on: "ui" }, task, sees, output, onError }`) and call it with `api.callAi("<name>", input)`, which resolves `{ text, fields, fallback }`. The card holds its job, model, what it sees, its answer fields and its fallback, so the creator can see and tune it on the canvas; the code holds no prompt. This is the default for any AI call that is part of the game (tsx skill, **Pattern: A second AI the card declares**).
 
-### Raw side calls and pictures for the model
-
-`api.ai.complete` only when a declared AI cannot do the job (streamed text, image input, a message list the code builds); its options, `context: "session"` and image attachments are in the `tsx` skill (SDK table, the `ai.complete` rows; when to use it: "A raw side call"). Showing an `<img>` or storing a URL does not let the model see a picture: pass the bytes as attachments (`api.sendMessage(text, attachments)`).
+`api.ai.complete` only when a declared AI cannot do the job (streamed text, image input, a message list the code builds); see the tsx skill's `ai.complete` row and **Pattern: A raw side call**. Showing an `<img>` or storing a URL does not let the model see a picture: pass the bytes as attachments (`api.sendMessage(text, attachments)`).
 
 ### Frontend-controlled lore: `<LoreButton>` / `<LoreSlot>`
 
-When the PLAYER should turn a piece of lore (or a whole knowledge base) on/off from the UI — a "show advanced rules" toggle, a route picker, a codex chip — use these **ambient globals** (no import; the sandbox injects them):
+When the player should switch a piece of lore on or off from the UI (a "show advanced rules" toggle, a route picker, a codex chip), use these globals (no import):
 
-- `<LoreSlot id="slot-id" />` — invisible. While mounted, the entry bound to `slot-id` (bound in the editor's **Custom UI → Bindings**, or via `write_lore_binding`) becomes eligible for AI injection; unmounting deactivates it. Renders nothing — it's a pure switch. The other helpers below all render a `<LoreSlot>` internally when active, so you rarely write this directly.
-- `<LoreButton slotId="combat-rules" label="Combat rules" icon="⚔️" description?="…" variant?="chip"|"card" />` — a single player-facing **toggle**: click to turn the slot on, click again to turn it off.
-- `<LoreSwitch slotId="secret-codex" onLabel="Open" offLabel="Close" onIcon?="📖" offIcon?="📕" />` — **two explicit buttons** for one slot: one turns the lore ON, the other OFF (vs. LoreButton's single toggle). Use when you want a deliberate open/close pair.
-- `<LorePanel title="Codex" slots={["a","b"]}>…</LorePanel>` — a collapsible group; put `<LoreButton>`/`<LoreSwitch>` inside; shows an active-count badge.
-- `<LoreGroup slots={[{ id, label, icon }]} />` — an exclusive (radio) group: at most one slot active at a time. Good for mutually-exclusive routes the player toggles live.
+- `<LoreSlot id="slot-id" />`: renders nothing. While mounted, the entry bound to `slot-id` (bound in the editor's **Custom UI → Bindings** or with `write_lore_binding`) can enter the prompt; unmounting turns it off. The helpers below render one internally, so you rarely write it directly.
+- `<LoreButton slotId="combat-rules" label="Combat rules" icon?="⚔️" description?="…" variant?="chip"|"card" />`: one toggle.
+- `<LoreSwitch slotId="secret-codex" onLabel?="Open" offLabel?="Close" onIcon?="📖" offIcon?="📕" />`: two buttons for one slot, one on and one off.
+- `<LorePanel title="Codex" slots={["a","b"]}>…</LorePanel>`: a collapsible group for `<LoreButton>`/`<LoreSwitch>`, with an active-count badge.
+- `<LoreGroup slots={[{ id, label, icon? }]} />`: radio group, at most one slot active. Good for mutually exclusive routes the player toggles live.
 
-All of these persist on/off in a `__lore_{slotId}` game variable, so a player's choice survives reloads and branch switches.
+Each persists its state in a `__lore_{slotId}` variable, so the choice survives reloads and branch switches.
 
-**Gating is real, not cosmetic.** The slot→entry wiring lives in `loreUiBindings` (a binding table set with `write_lore_binding`), separate from the TSX. A bound entry is **excluded from the prompt entirely until its slot is active** — even if the entry is `alwaysSend`. So a "secret" the player must unlock should be a bound entry behind a `<LoreButton>`/`<LoreSwitch>`; do NOT rely on prose like "only reveal after the player clicks" (the model would see it immediately). This complements worldbooks (which gate by activation mode); use these when the **player**, not a variable or opening, should control visibility. See the **lore** skill for the worldbook/route model.
+The gating is real: a bound entry is left out of the prompt until its slot is active, even if it is always-send. So a secret the player must unlock is a bound entry behind a `<LoreButton>`/`<LoreSwitch>`, not prose like "only reveal after the player clicks" (the model would see it at once). Use these when the player, not a variable or opening, controls visibility; worldbooks gate by activation (lore skill).
 
-### Fullscreen / immersive mode belongs to the platform
+### Fullscreen belongs to the platform
 
-A rootComponent world may enter immersive mode on load (browser fullscreen + hidden sidebar/header), depending on the player's preference; phones get theater mode. Do NOT call `document.documentElement.requestFullscreen()`, `element.requestFullscreen()`, or track fullscreen state yourself from TSX — you will fight the platform's own state machine and cause the "video stops when I click" / "audio leaks after exit" class of bugs. The shared Settings panel holds Full screen and Support the maker. Build a pause menu only on request, and leave Escape to the platform and its dialogs.
+A rootComponent card may enter immersive mode on load (browser fullscreen, hidden sidebar and header) depending on the player's preference; phones get theater mode. Never call `requestFullscreen()` or track fullscreen state in TSX: fighting the platform's state causes "video stops when I click" and "audio leaks after exit". The shared Settings panel holds Full screen and Support the maker. Build a pause menu only on request, and leave Escape to the platform and its dialogs.
 
-### Binary assets: `api.fetchAsset()`, and why images are different
+### Assets: images vs `api.fetchAsset()`
 
-The sandbox cannot make network requests at all (`connect-src 'none'`). Images and media still work because the browser gives `<img>`/`<audio>`/`<video>` a privileged loading path that is not a fetch. There is no `<model>` tag, so binary formats have no equivalent.
+The sandbox cannot make network requests (`connect-src 'none'`). `<img>`/`<audio>`/`<video>` still load because the browser does not treat them as fetches; there is no such tag for binary formats.
 
-So there are two rules, and mixing them up wastes a lot of time:
-
-- **Images** — `<img src={api.resolveAssetUrl("@asset:...")}/>`. No fetch involved. If the image becomes a **WebGL texture** or you need `getImageData()`, set `img.crossOrigin = "anonymous"` — reading pixels from a cross-origin image requires CORS, and the sandbox is always cross-origin to the asset host.
-- **Everything else** (`.glb`, large JSON, sprite atlas, binary tables) — `await api.fetchAsset(ref)`. The parent fetches and hands the bytes over.
+- **Images**: `<img src={api.resolveAssetUrl("@asset:...")}/>`. For a WebGL texture or `getImageData()`, set `img.crossOrigin = "anonymous"`: the sandbox is always cross-origin to the asset host.
+- **Everything else** (`.glb`, large JSON, sprite atlas, binary tables): `await api.fetchAsset(ref)`; the parent fetches and hands over the bytes.
 
 ```js
 const r = await api.fetchAsset("@asset:...");
-if (!r.ok) return;              // "bad-ref" | "http-404" | "too-large" | "unavailable"
-loader.parse(r.bytes, "", onLoad);   // e.g. a GLB — parse(), never load(url)
+if (!r.ok) return;              // r.error: "bad-ref" | "http-404" | "too-large" | "unavailable" | a network message
+loader.parse(r.bytes, "", onLoad);   // e.g. a GLB: parse(), never load(url)
 ```
 
-It takes an asset id, never a URL — a card reads its own assets and nothing else. 32MB ceiling per call. 3D scenes: `tsx-3d` skill.
+It takes an asset ref, never a URL: a card reads only its own assets. 32 MB per call. 3D scenes: `tsx-3d` skill.
 
-**Never let a missing asset be fatal.** Keep the flat colour / placeholder the material or component already had and carry on: a deleted asset or an offline moment should look worse, never render a black screen.
+**A missing asset is never fatal.** Keep the flat colour or placeholder and carry on: a deleted asset or an offline moment should look worse, never render a black screen.
 
 ### Supporting the creator: `api.openSupport()`
 
-A fullscreen takeover covers the play header's heart button; the shared Settings panel still offers Support the maker. A dedicated support button, only on request, calls `await api.openSupport()` and shows the `reason` when it returns `{opened:false}` (the creator testing their own card always gets `"self"`) — `tsx` skill SDK table. **Never build your own tip/payment/donation UI**: you cannot take money, and a fake one is a scam surface.
+A fullscreen takeover covers the play header's heart button; the shared Settings panel still offers Support the maker. A dedicated support button, only on request, calls `await api.openSupport()` and shows the `reason` when it returns `{opened:false}` (the creator testing their own card always gets `"self"`). **Never build your own tip, payment or donation UI**: a card cannot take money, and a fake one is a scam surface.
 
-### Audio: prefer `api.playAudio()` over `<audio>` / `<video muted={false}>`
+### Audio: `api.playAudio()`, not `<audio>`
 
-`api.playAudio(trackId, opts)` runs in the **parent window**, not your sandboxed iframe. It survives component re-mounts and handles fade/chain/ducking. Browser autoplay rules still apply: blocked playback retries on a later user gesture. Leaving the world stops its audio, and audio commands from its hidden interface are ignored. Use it for BGM and SFX.
+`api.playAudio(trackId, opts)` plays in the parent window, so it survives component remounts and handles fades, chains and ducking (audio skill for the full API). Autoplay rules still apply: blocked playback retries on a later user gesture. Leaving the card stops its audio, and audio commands from a hidden interface are ignored. Define tracks with `write_audio` first.
 
 ```js
 React.useEffect(function() {
-  api.playAudio("main-theme", { fadeDuration: 2 });
+  api.playAudio("main-theme", { fadeDuration: 2 });   // seconds
   return function() { api.stopAudio("main-theme", 1); };
 }, []);
 ```
 
-Define the audio track with the `write_audio` tool first.
+### Video: muted autoplay, unmute on a gesture, clean up
 
-### Video: muted autoplay + unmute-on-gesture + explicit cleanup
+`<video>` is right for cinematic visuals (menu backgrounds, cutscenes). Three rules:
 
-A `<video>` tag IS the right choice for cinematic visuals (menu backgrounds, cutscenes). Three rules to avoid bugs:
-
-1. **Start muted** — `<video autoPlay muted loop playsInline>`. Chrome blocks unmuted autoplay without user engagement; sandboxed iframes have no engagement signal. Muted autoplay always works.
-2. **Unmute on the first user gesture, never before** — any menu button's `onClick` can flip `videoRef.current.muted = false`. Do NOT try to unmute in `useEffect` / `loadedmetadata` / `onPlay`; the browser silently pauses the video when you do, and it looks like "the video is frozen."
-3. **Clean up on unmount** — detached `<video>` elements keep their audio track alive in Chrome until GC runs. Always:
+1. **Start muted**: `<video autoPlay muted loop playsInline>`. Chrome blocks unmuted autoplay without user engagement, and a sandboxed iframe has none.
+2. **Unmute only in a user gesture**: a button's `onClick` can set `videoRef.current.muted = false`. Unmuting in `useEffect` / `loadedmetadata` / `onPlay` makes the browser pause the video silently ("the video is frozen").
+3. **Clean up on unmount**, or players hear ghost audio after navigating away (Chrome keeps a detached video's audio alive until GC):
 
 ```js
 React.useEffect(function() {
@@ -185,5 +151,3 @@ React.useEffect(function() {
   };
 }, []);
 ```
-
-Without this cleanup, players hear ghost audio seconds after navigating away.

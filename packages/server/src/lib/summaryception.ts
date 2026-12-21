@@ -25,6 +25,7 @@ import { enqueueKeyedJob } from "./job-chain.js";
 import { buildSummaryLanguageInstruction, correctSummaryLanguageOnce, resolveSummaryOutputLanguage, type SessionSummaryLanguage } from "./summary-language.js";
 import {
   estimateMessagesTokens,
+  estimateMessageTokens,
   estimateTextTokens,
   formatMessagesForStoryCompaction,
   normalizeSessionSummaryRecentTailTokens,
@@ -34,6 +35,7 @@ import {
   splitMessagesIntoCompactionChunks,
   type StoryMessageRow,
 } from "./session-compaction-core.js";
+import { forEachCooperatively } from "./cooperative-tokens.js";
 import { DEFAULT_STORY_SUMMARY_MODEL } from "./session-compaction.js";
 import { BRIEF_RECAP_LINE, withBrevityLine } from "./background-model-defaults.js";
 import { chatRunModel } from "./role-model.js";
@@ -906,6 +908,14 @@ export async function recapRunModel(
 }
 
 /** The language, model and transcript one run works from. */
+/** Counts each message once, letting other requests run in between; the window
+ *  and the price below then read the counts kept on these same objects. Opening
+ *  the memory panel on a very long story used to count it all in one go and
+ *  froze the server for a minute (2026-12-19). */
+async function countTokensCooperatively(rows: StoryMessageRow[], model: string): Promise<void> {
+  await forEachCooperatively(rows, (message) => { estimateMessageTokens(message, model); });
+}
+
 async function resolveRunInputs(args: SummaryceptionCompactionArgs) {
   const row = await loadSession(args.sessionId, args.userId);
   if (!row) throw new Error("Session not found");
@@ -913,6 +923,7 @@ async function resolveRunInputs(args: SummaryceptionCompactionArgs) {
   const keepModel = run.keepModel;
   const model = args.runModel?.trim() || run.model;
   const transcriptRows = await loadSummaryceptionRows(args.sessionId);
+  await countTokensCooperatively(transcriptRows, model);
   const relevantRows = transcriptRows.filter((message) => message.role === "user" || message.role === "assistant");
   // One resolved language per run, detected from the transcript's own recent
   // text (never from earlier snippets — a legacy English snippet must not pin
@@ -1753,6 +1764,7 @@ export async function estimateRecapBackfill(args: {
     modelId: inputs.model,
   });
   const setAside = args.setAside ? await loadSetAsideRows(args.sessionId) : [];
+  await countTokensCooperatively(setAside, inputs.model);
   const backlog = [
     ...setAside,
     ...(window?.compactable ?? []).filter((message) => message.role === "user" || message.role === "assistant"),

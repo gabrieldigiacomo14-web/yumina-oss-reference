@@ -3,7 +3,7 @@ import test from "node:test";
 import type { OfficialGeneration } from "../ai-gateway/generate.js";
 import { GatewayError } from "../ai-gateway/errors.js";
 import {
-  WorldCallFailed, callWorldAi, listWorldAis, openWorldFor, playWorldTurn, quietWorldTurn, streamWorldTurn, worldAiSchema, worldOpenSchema, worldQuietSchema, worldTurnSchema,
+  WorldCallFailed, addWorldMemory, callWorldAi, listWorldAis, openWorldFor, playWorldTurn, quietWorldTurn, streamWorldTurn, worldAiSchema, worldMemorySchema, worldOpenSchema, worldQuietSchema, worldTurnSchema,
   type WorldHost, type WorldModelCall,
 } from "./world.js";
 
@@ -91,6 +91,47 @@ test("an AI the card declares is called by name: its answer is checked, its fiel
   // A model that fails every try: the card's own fallback line, marked as one.
   const dozing = await callWorldAi(scripted([new Error("down")]).host, { card: CARD, req });
   assert.deepEqual([dozing.answer?.text, dozing.answer?.fallback], ["The mushroom dozes.", true]);
+});
+
+test("a game adds lines to a memory the card declares, and an AI that names it reads the last of them", async () => {
+  const GAME = {
+    ...CARD,
+    memories: [{ id: "table-talk", name: "Table talk", kind: "transcript" }],
+    worldbooks: [
+      ...CARD.worldbooks,
+      { id: "judge", name: "Judge", activation: { mode: "always" }, host: "card", order: 2, station: { kind: "worker", trigger: { on: "ui" }, task: "Mark what was said.", say: "none", sees: { memories: [{ id: "table-talk", limit: 2 }] }, onError: { retries: 0 } } },
+      { id: "dealer", name: "Dealer", activation: { mode: "always" }, host: "card", order: 3, station: { kind: "worker", trigger: { on: "ui" }, task: "Say one line.", say: "none", addsTo: ["table-talk"], onError: { retries: 0 } } },
+    ],
+  };
+  const line = (session: unknown, who: string, text: string, data?: unknown) =>
+    addWorldMemory({ card: GAME, req: worldMemorySchema.parse({ card: { world: GAME }, memory: "table-talk", line: { who, text, ...(data !== undefined ? { data } : {}) }, ...(session ? { session } : {}) }) });
+
+  // No model, no session yet: the first line starts one.
+  const one = line(null, "Player", "I call.", { seat: 2, pot: 40 });
+  assert.deepEqual(one.line, { who: "Player", text: "I call.", data: { seat: 2, pot: 40 } });
+  const two = line(one.session, "Bull", "You are bluffing.");
+  const three = line(two.session, "Player", "Try me.");
+
+  // The judge is handed the last two, oldest first, with nothing of the first.
+  const { host, calls } = scripted(["Noted."]);
+  const judged = await callWorldAi(host, { card: GAME, req: worldAiSchema.parse({ card: { world: GAME }, ai: "Judge", input: "review", session: three.session }) });
+  const sent = calls[0]!.messages.map((m) => m.content).join("\n");
+  assert.match(sent, /Table talk, the latest 2 lines, oldest first:\nBull: You are bluffing\.\nPlayer: Try me\./);
+  assert.doesNotMatch(sent, /I call/);
+  assert.equal(judged.answer?.text, "Noted.");
+
+  // An AI that adds its words to the memory does so as it answers; one that names none is sent none of it.
+  const dealt = scripted(["Cards down."]);
+  const dealer = await callWorldAi(dealt.host, { card: GAME, req: worldAiSchema.parse({ card: { world: GAME }, ai: "Dealer", session: judged.session }) });
+  assert.doesNotMatch(dealt.calls[0]!.messages.map((m) => m.content).join("\n"), /oldest first/);
+  const again = scripted(["Noted again."]);
+  await callWorldAi(again.host, { card: GAME, req: worldAiSchema.parse({ card: { world: GAME }, ai: "Judge", session: dealer.session }) });
+  assert.match(again.calls[0]!.messages.map((m) => m.content).join("\n"), /Player: Try me\.\nDealer: Cards down\./);
+
+  // A memory the card does not declare, and a line with no words, are refused in the API's shape.
+  assert.throws(() => addWorldMemory({ card: GAME, req: worldMemorySchema.parse({ card: { world: GAME }, memory: "nowhere", line: { text: "hi" } }) }), (e: unknown) => e instanceof GatewayError && e.status === 400 && e.code === "invalid_request");
+  assert.throws(() => addWorldMemory({ card: CARD, req: worldMemorySchema.parse({ card: { world: CARD }, memory: "table-talk", line: { text: "hi" } }) }), (e: unknown) => e instanceof GatewayError && e.status === 400);
+  assert.equal(worldMemorySchema.safeParse({ card: { world: GAME }, memory: "table-talk", line: { text: "" } }).success, false);
 });
 
 test("the engine's refusals come back in the API's shape", async () => {

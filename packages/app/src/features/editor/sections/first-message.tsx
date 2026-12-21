@@ -23,6 +23,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { DOCS_URLS } from "@/lib/docs-urls";
 import { useEditorStore } from "@/stores/editor";
+import { ClubLockButton } from "@/edition/slots";
 import { DebouncedTextarea } from "../components/debounced-field";
 import { ImageInsertButton, useImageInsert } from "../components/image-insert";
 import { useTemplateContentPlaceholder } from "../template-placeholders";
@@ -42,6 +43,7 @@ export function FirstMessageSection({ compact, onOpenGuide }: { compact?: boolea
   const setActiveSection = useEditorStore(s => s.setActiveSection);
   const pendingFocus = useEditorStore(s => s.pendingFocus);
   const clearPendingFocus = useEditorStore(s => s.clearPendingFocus);
+  const serverWorldId = useEditorStore(s => s.serverWorldId);
 
   const greetings = worldDraft.entries
     .filter((e) => e.role === "greeting")
@@ -235,6 +237,7 @@ export function FirstMessageSection({ compact, onOpenGuide }: { compact?: boolea
                       {t("firstMessage.macrosPlain", { user: "{{user}}", char: "{{char}}" })}
                     </p>
                   </div>
+                  <ClubLockButton worldId={serverWorldId} kind="entries" id={activeGreeting.id} />
                 </div>
               </div>
             )}

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { FieldError } from "@/components/ui/field-error";
 import { handleRateLimitToast } from "@/lib/rate-limit-error";
 import { useTranslation } from "react-i18next";
@@ -20,6 +21,9 @@ import { confirmAction } from "@/components/ui/global-confirm-dialog";
 import { useEditorStore } from "@/stores/editor";
 import { useWorldsStore } from "@/stores/worlds";
 import { SubmitUpdateDialog } from "./submit-update-dialog";
+import { GroupSubmitChoice, GroupSubmitResultDialog, useDraftVersions, useLanguageGroup } from "./submit-group";
+import { TranslateVariantDialog } from "./translate-variant-dialog";
+import { groupOthers, type GroupSubmitResult } from "./submit-group-types";
 import type { MaterialChangeReason } from "@yumina/shared";
 import {
   DropdownMenu,
@@ -147,6 +151,21 @@ export function ReviewStateControl({
   // notice for players (and manages past ones) before the changes go to review.
   const [noticeDialog, setNoticeDialog] = useState(false);
   const worldName = useEditorStore((s) => s.worldDraft.name);
+  const submitPendingEditGroup = useEditorStore((s) => s.submitPendingEditGroup);
+  // The card's other languages, asked for when the menu opens on changes not yet sent.
+  const heldEditable = !!pendingEdit && pendingEdit.status !== "pending";
+  const group = useLanguageGroup(open && heldEditable);
+  // A live card's versions not live yet can go out with its update.
+  const drafts = useDraftVersions(serverWorldId, open && heldEditable && worldIsPublished);
+  // Other languages with changes go along unless the creator unticks them.
+  const [together, setTogether] = useState(true);
+  const [groupResults, setGroupResults] = useState<GroupSubmitResult[] | null>(null);
+  // "Update translations" opens the translate window from here, wherever this control sits (Studio,
+  // the List editor, Simple mode, the phone sheets).
+  const [translateAll, setTranslateAll] = useState(false);
+  const language = useEditorStore((s) => s.language);
+  const variants = useEditorStore((s) => s.variants);
+  const existingLanguages = useMemo(() => new Set(variants.map((v) => v.language ?? "").filter(Boolean)), [variants]);
 
   if (readOnlyInspect) return null;
 
@@ -292,6 +311,42 @@ export function ReviewStateControl({
     }
   }
 
+  const others = group && serverWorldId ? groupOthers(group, serverWorldId) : null;
+  const sendTogether = together && !!others && others.submittable.length > 0;
+
+  const withDrafts = !!drafts && drafts.picked.length > 0;
+
+  /** 立即提交: this language alone, or with the others that have changes, and the ticked versions not live yet. */
+  async function submitHeld() {
+    if (!serverWorldId || ((!sendTogether || !others) && !withDrafts)) {
+      await runStoreAction(submitPendingEdit, "review.submitFailed");
+      return;
+    }
+    setBusy(true);
+    setActionError(null);
+    try {
+      let results: GroupSubmitResult[];
+      if (sendTogether && others) {
+        const sent = await submitPendingEditGroup({ worldIds: [serverWorldId, ...others.submittable.map((v) => v.worldId)] });
+        if (!sent) return;
+        results = sent;
+      } else {
+        if (!await submitPendingEdit()) return;
+        const self = variants.find((v) => v.id === serverWorldId);
+        results = [{ worldId: serverWorldId, name: worldName, language: language ?? null, variantLabel: self?.variantLabel ?? null, outcome: "submitted" }];
+      }
+      if (withDrafts && drafts) results = [...results, ...await drafts.send()];
+      setOpen(false);
+      setGroupResults(results);
+    } catch {
+      setActionError(t("review.submitFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const languageCount = (sendTogether && others ? others.submittable.length + 1 : 1) + (withDrafts && drafts ? drafts.picked.length : 0);
+  const groupCount = languageCount > 1 ? languageCount : 0;
+
   function rejectionBlock(reason: string | null | undefined, detail: string | null | undefined) {
     if (!reason && !detail) return null;
     return (
@@ -329,6 +384,8 @@ export function ReviewStateControl({
     onAction: () => void;
     /** Held changes on a live card: 「写公告再提交」 beside the plain submit. */
     noticeLabel?: string;
+    /** Offer the card's other languages along with this one. */
+    group?: boolean;
     onNotice?: () => void;
     /** Optional second (lower-emphasis) action rendered next to the primary. */
     secondaryLabel?: string;
@@ -429,9 +486,12 @@ export function ReviewStateControl({
         title: t("review.pendingEdit.rejectedTitle", { defaultValue: "Update changes rejected" }),
         rejection: true,
         hint: t("review.pendingEdit.rejectedHint"),
-        actionLabel: canAutoPublish ? t("review.pendingEdit.publishBtn") : t("review.pendingEdit.resubmitBtn", { defaultValue: "Resubmit for review" }),
+        actionLabel: groupCount
+          ? t("submitGroup.submitCount", { defaultValue: "Submit {{count}} languages", count: groupCount })
+          : canAutoPublish ? t("review.pendingEdit.publishBtn") : t("review.pendingEdit.resubmitBtn", { defaultValue: "Resubmit for review" }),
         actionIcon: Send,
-        onAction: () => runStoreAction(submitPendingEdit, "review.submitFailed"),
+        onAction: () => void submitHeld(),
+        group: true,
         noticeLabel: t("submitUpdate.withNotice", { defaultValue: "Add a notice" }),
         onNotice: () => { setOpen(false); setNoticeDialog(true); },
         ...settingsEntry,
@@ -444,10 +504,12 @@ export function ReviewStateControl({
         title: t("review.pendingEdit.heldTitle", { defaultValue: "Unpublished changes" }),
         body: t(canAutoPublish ? "review.pendingEdit.autoPublishBody" : "review.pendingEdit.heldBody"),
         reasons: true,
-        hint: t("review.pendingEdit.settingsHint"),
-        actionLabel: canAutoPublish ? t("review.pendingEdit.publishBtn") : t("submitUpdate.submitNow", { defaultValue: "Submit now" }),
+        actionLabel: groupCount
+          ? t("submitGroup.submitCount", { defaultValue: "Submit {{count}} languages", count: groupCount })
+          : canAutoPublish ? t("review.pendingEdit.publishBtn") : t("submitUpdate.submitNow", { defaultValue: "Submit now" }),
         actionIcon: Send,
-        onAction: () => runStoreAction(submitPendingEdit, "review.submitFailed"),
+        onAction: () => void submitHeld(),
+        group: true,
         noticeLabel: t("submitUpdate.withNotice", { defaultValue: "Add a notice" }),
         onNotice: () => { setOpen(false); setNoticeDialog(true); },
         ...settingsEntry,
@@ -474,7 +536,13 @@ export function ReviewStateControl({
   }
 
   // Live + nothing pending (or pre-first-save) → the plain green Publish button.
-  if (!view) return renderPlainPublish();
+  if (!view) {
+    // A language that went live straight away leaves nothing to show here but
+    // the results of what was just sent.
+    return groupResults
+      ? <>{renderPlainPublish()}{createPortal(<GroupSubmitResultDialog results={groupResults} onClose={() => setGroupResults(null)} />, document.body)}</>
+      : renderPlainPublish();
+  }
 
   const tone = TONE[view.tone];
   const Icon = view.icon;
@@ -527,6 +595,18 @@ export function ReviewStateControl({
               <p className="mt-2 text-[11px] text-muted-foreground/60">{view.hint}</p>
             )}
             {draftExtra && !isLive && status !== "pending_review" && draftExtra(() => setOpen(false))}
+            {view.group && group && serverWorldId && (
+              <GroupSubmitChoice
+                variants={group}
+                currentId={serverWorldId}
+                together={together}
+                onTogether={setTogether}
+                disabled={busy}
+                className="mt-3"
+                onUpdateTranslations={() => { setOpen(false); setTranslateAll(true); }}
+                drafts={drafts}
+              />
+            )}
             <div className={cn("mt-3 gap-2", view.noticeLabel ? "grid grid-cols-2" : "flex flex-wrap items-center")}>
               <button
                 type="button"
@@ -580,12 +660,30 @@ export function ReviewStateControl({
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
-    {noticeDialog && serverWorldId && (
+    {/* On the phone this control sits in the publish sheet, whose button
+        styles would otherwise reach into the dialogs. */}
+    {groupResults && createPortal(
+      <GroupSubmitResultDialog results={groupResults} onClose={() => setGroupResults(null)} />,
+      document.body,
+    )}
+    {serverWorldId && (
+      <TranslateVariantDialog
+        open={translateAll}
+        onClose={() => setTranslateAll(false)}
+        startAll
+        worldId={serverWorldId}
+        currentLanguage={language}
+        existingLanguages={existingLanguages}
+        destination={window.location.pathname.startsWith("/app/studio") ? "/app/studio/$worldId" : "/app/worlds/$worldId/edit"}
+      />
+    )}
+    {noticeDialog && serverWorldId && createPortal(
       <SubmitUpdateDialog
         worldId={serverWorldId}
         worldName={worldName || world?.name || ""}
         onClose={() => setNoticeDialog(false)}
-      />
+      />,
+      document.body,
     )}
     </>
   );

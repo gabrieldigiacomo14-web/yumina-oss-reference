@@ -221,7 +221,8 @@ describe("@yumina.io/games", () => {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       sent.push({ path, body });
       const session = { version: 1, state: { variables: { trust: ++n } }, history: [] };
-      const out = path === "/worlds/open" ? { session, events: [{ type: "line", speaker: null, voice: null, text: "Rain on the windows." }], ais: [{ id: "story", name: "Story" }] }
+      const out = path === "/worlds/memory" ? { session, line: { who: "Player", text: "Evening." } }
+        : path === "/worlds/open" ? { session, events: [{ type: "line", speaker: null, voice: null, text: "Rain on the windows." }], ais: [{ id: "story", name: "Story" }] }
         : path === "/worlds/turns" ? { session, events: [{ type: "line", speaker: "Mira", voice: "mira", text: "Cocoa. Sit." }] }
         : { session, answer: { text: "Great luck", fields: { number: 7 }, fallback: false }, skipped: null, events: [] };
       return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
@@ -235,6 +236,12 @@ describe("@yumina.io/games", () => {
     const called = await world.callAi("Fortune Mushroom", "Will it rain?");
     expect(called.answer?.fields.number).toBe(7);
     expect(sent.map((s) => s.path)).toEqual(["/worlds/open", "/worlds/turns", "/worlds/ai"]);
+    // A line for a memory the card lets the game write to: the session goes with it and comes back.
+    const kept = await world.addToMemory("table-talk", { who: "Player", text: "Evening.", data: { seat: 2 } });
+    expect(kept.line).toEqual({ who: "Player", text: "Evening." });
+    expect(sent[3]).toMatchObject({ path: "/worlds/memory", body: { card: { id: "card-1" }, memory: "table-talk", line: { who: "Player", text: "Evening.", data: { seat: 2 } }, session: { state: { variables: { trust: 3 } } } } });
+    expect(world.session?.state.variables.trust).toBe(4);
+    sent.pop();
     expect(sent[0]!.body.session).toBeUndefined();
     expect(sent[1]!.body).toMatchObject({ card: { id: "card-1" }, text: "Evening.", language: "en", scene: { scene: "the bar" }, session: { state: { variables: { trust: 1 } } } });
     expect(sent[2]!.body).toMatchObject({ ai: "Fortune Mushroom", input: "Will it rain?", session: { state: { variables: { trust: 2 } } } });
@@ -463,7 +470,7 @@ describe("@yumina.io/games", () => {
       peer.hear({ type: "conversation.item.input_audio_transcription.completed", item_id: "i1", transcript: " Morning! " });
       peer.channel.onmessage?.({ data: "not json" });
       expect(events).toEqual([
-        { k: "speech" }, { k: "partial", id: "i1", text: "Morn" }, { k: "partial", id: "i1", text: "Morning!" },
+        { k: "speech", id: "i1" }, { k: "partial", id: "i1", text: "Morn" }, { k: "partial", id: "i1", text: "Morning!" },
         { k: "pause" }, { k: "final", id: "i1", text: "Morning!" },
       ]);
 
@@ -494,6 +501,29 @@ describe("@yumina.io/games", () => {
       expect(h.calls.filter((c) => c.url.endsWith("/listen"))[1]!.body).toMatchObject({ language: "ja", variant: "live" });
       again.stop();
       await again.ended;
+    });
+
+    it("reports the speech a long session carries a minute at a time, and the rest when it ends (the player pays for it)", async () => {
+      const h = host();
+      const mic = browserMic();
+      let now = 2_000_000;
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      const yumina = client(h);
+      const events: ListenEvent[] = [];
+      const hearing = yumina.listen({ onEvent: (e) => events.push(e), variant: "gpt" });
+      await vi.waitFor(() => expect(events).toHaveLength(1));
+      const peer = mic.peers[0]!;
+      const talk = (id: string, ms: number) => { peer.hear({ type: "input_audio_buffer.speech_started", item_id: id }); now += ms; peer.hear({ type: "input_audio_buffer.speech_stopped", item_id: id }); };
+      const reports = () => h.calls.filter((c) => c.url.endsWith("/listen/usage")).map((c) => c.body);
+      talk("a", 40_000);
+      await settled();
+      expect(reports()).toEqual([]);
+      talk("b", 25_000);
+      await vi.waitFor(() => expect(reports()).toEqual([{ model: "gpt-4o-mini-transcribe", speechMs: 65_000 }]));
+      talk("c", 3_000);
+      hearing.stop();
+      await hearing.ended;
+      await vi.waitFor(() => expect(reports()).toEqual([{ model: "gpt-4o-mini-transcribe", speechMs: 65_000 }, { model: "gpt-4o-mini-transcribe", speechMs: 3_000 }]));
     });
 
     it("says why it could not listen: the browser refused, there is no microphone, or the host turned it down", async () => {

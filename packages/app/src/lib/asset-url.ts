@@ -169,6 +169,22 @@ export function isMotionCoverRef(ref: string | null | undefined): boolean {
 }
 
 /**
+ * Whether a gallery entry is a video, not a picture. A card's trailer comes
+ * back from the server as `/cdn/key/<encoded storage key>`, so the extension
+ * is read from the address when it has one and from the key inside it when not.
+ */
+export function isGalleryVideoUrl(ref: string | null | undefined): boolean {
+  if (!ref) return false;
+  const path = ref.split(/[?#]/)[0]!;
+  if (/\.(mp4|webm)$/i.test(path)) return true;
+  const match = /\/cdn\/key\/([A-Za-z0-9_-]+)$/.exec(path);
+  if (!match) return false;
+  try {
+    return /\.(mp4|webm)$/i.test(atob(match[1]!.replace(/-/g, "+").replace(/_/g, "/")));
+  } catch { return false; }
+}
+
+/**
  * Whether an image ref points at an animated cover. API payloads carry covers
  * as `/cdn/key/<base64url key>`, so the key (and its extension) is decoded
  * from the path. Static WebP covers are not marked and return false, so they

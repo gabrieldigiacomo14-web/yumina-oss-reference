@@ -5,6 +5,7 @@ import { MAX_AUTO_VERSIONS_PER_WORLD } from "@yumina/shared";
 import type { db } from "../db/index.js";
 import { user, worlds, worldPendingEdits, worldReviewSubmissions, worldVersions } from "../db/schema.js";
 import { estimateWorldCopyTokens } from "./world-copy-material.js";
+import { estimateWorldTurnTokens } from "./world-turn-tokens.js";
 import { canEdit, getWorldAccess, mayWithdrawSubmission, notifySubmissionWithdrawn, type WorldAccess } from "./world-collaborators.js";
 import { versionAssetRefs } from "./world-version-asset-refs.js";
 
@@ -267,7 +268,7 @@ export async function restoreVersionDraft(tx: VersionExecutor, args: {
     await tx.insert(worldPendingEdits).values(values).onConflictDoUpdate({ target: worldPendingEdits.worldId, set: values });
     await tx.update(worlds).set({ updatedAt }).where(eq(worlds.id, world.id));
   } else {
-    await tx.update(worlds).set({ ...material, isNsfw: material.ageRating !== "all", totalTokens: estimateWorldCopyTokens(material.schema), updatedAt })
+    await tx.update(worlds).set({ ...material, isNsfw: material.ageRating !== "all", totalTokens: estimateWorldCopyTokens(material.schema), turnTokens: estimateWorldTurnTokens(material.schema), updatedAt })
       .where(eq(worlds.id, world.id));
   }
   // What the caller announces once this commits (open editors pull the
@@ -302,7 +303,7 @@ export async function makeVersionLive(tx: VersionExecutor, args: {
   if (sameVersionMaterial(world, material)) return { changed: false, world };
   const now = new Date();
   const [updated] = await tx.update(worlds).set({
-    ...material, isNsfw: material.ageRating !== "all", totalTokens: estimateWorldCopyTokens(material.schema), updatedAt: now,
+    ...material, isNsfw: material.ageRating !== "all", totalTokens: estimateWorldCopyTokens(material.schema), turnTokens: estimateWorldTurnTokens(material.schema), updatedAt: now,
   }).where(eq(worlds.id, world.id)).returning();
   if (!updated) throw new Error("World could not be updated");
   // Preserve the current working content even if there was no material hold.

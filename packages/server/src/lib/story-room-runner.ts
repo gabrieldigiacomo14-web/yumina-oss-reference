@@ -242,7 +242,7 @@ async function syncSeatNames(
   personas: ReadonlyMap<string, { name: string }>,
 ): Promise<void> {
   try {
-    const worldDef = await loadSessionWorldDef(room.worldId, room.hostUserId);
+    const worldDef = await loadSessionWorldDef(room.worldId, room.hostUserId, { sessionId: room.sessionId });
     if (!worldDef || !perPlayerVariables(worldDef).length) return;
     const label = (m: (typeof members)[number]) => ({ userId: m.userId, name: m.name, role: m.roleName || personas.get(m.userId)?.name || null });
     const host = members.find((m) => m.userId === room.hostUserId);

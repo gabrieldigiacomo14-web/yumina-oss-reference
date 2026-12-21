@@ -29,6 +29,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { navigateBackSafely } from "@/lib/safe-back";
 import { CARD_CODE_REQUEST_HEADERS } from "@yumina/shared";
+import { CARD_CODE_SOURCE_HEADERS, hydrateCardCode } from "@/lib/card-code-fetch";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -78,7 +79,13 @@ export function PlaythroughReplayView({ playthroughId, returnContext }: { playth
         const res = await fetch(`${apiBase}/api/worlds/${detail.worldId}`, { credentials: "include", headers: CARD_CODE_REQUEST_HEADERS });
         if (cancelled) return;
         if (res.ok) {
-          const { data } = await res.json();
+          let { data } = await res.json();
+          // A big card's compiled interface comes as a CDN ref (lib/card-code-fetch.ts).
+          if (!(await hydrateCardCode(data?.schema))) {
+            const again = await fetch(`${apiBase}/api/worlds/${detail.worldId}`, { credentials: "include", headers: CARD_CODE_SOURCE_HEADERS });
+            if (again.ok) ({ data } = await again.json());
+          }
+          if (cancelled) return;
           setSchema(data?.schema ?? null);
           setWorldCover(absoluteImageUrl(data?.thumbnailUrl as string | null | undefined));
         }

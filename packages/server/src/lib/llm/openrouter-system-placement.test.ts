@@ -74,7 +74,7 @@ test("normalizeSystemPlacement: leading system run is exempt (OpenRouter hoists 
   assert.deepEqual(normalizeSystemPlacement([], C5), []);
 });
 
-// Sonnet 5 is STUDIO_RECOMMENDED_MODEL and the agent loop works today — this
+// Sonnet 5.5 is STUDIO_RECOMMENDED_MODEL (Sonnet 5 before) and the agent loop works today — this
 // normalization must be a provable no-op there. The agent's only system message
 // is `llmMessages[0]` (agent.ts), followed by user/assistant/tool turns.
 test("normalizeSystemPlacement: the Studio agent's tool loop is untouched", () => {
@@ -87,6 +87,7 @@ test("normalizeSystemPlacement: the Studio agent's tool loop is untouched", () =
     { role: "user", content: "now translate it" },
   ];
   assert.equal(normalizeSystemPlacement(agentLoop, C5), agentLoop);
+  assert.equal(normalizeSystemPlacement(agentLoop, "anthropic/claude-sonnet-5.5"), agentLoop);
 });
 
 // Order matters: the prefill fix must run BEFORE placement normalization.

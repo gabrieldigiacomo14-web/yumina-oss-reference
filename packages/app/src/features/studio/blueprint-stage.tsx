@@ -196,6 +196,7 @@ export function BlueprintStage({
   // left column of them left the canvas half the screen.
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [drawer, setDrawer] = useState<StageDrawer | null>(null);
+  const centreFrame = useRef<HTMLDivElement | null>(null);
   /** The publish dialog's 去设置封面: the overview page opens on the cover
    *  field. `visit` remounts it so a second click focuses again. */
   const [coverFocus, setCoverFocus] = useState<{ cover: CoverSettingsTarget; visit: number } | null>(null);
@@ -712,7 +713,7 @@ export function BlueprintStage({
         </div>
         )}
 
-        <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div ref={centreFrame} className="relative min-h-0 flex-1 overflow-hidden">
         {/* The canvas gets a way to take the whole frame.
             The right column is 32vw — the right size for a conversation with
             the assistant, and 500px of nothing when there is not one yet. The

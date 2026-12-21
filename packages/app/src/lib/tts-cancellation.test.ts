@@ -49,7 +49,7 @@ const { build } = createRequire(require.resolve("vite"))("esbuild") as {
 const stubs: Record<string, string> = {
   sonner: "export const toast=globalThis.__ttsHarness.toast;",
   "@/lib/i18n": 'export default {language:"en",t:(key,fallback)=>fallback};',
-  "@/stores/audio": "export const useAudioStore=globalThis.__ttsHarness.audio;",
+  "@/stores/audio": "export const useAudioStore=globalThis.__ttsHarness.audio;export const preloadVoiceClip=()=>{};",
   "@/stores/user-profile":
     "export const useUserProfileStore={getState:()=>({profile:{preferences:{ttsEnabled:true}}})};",
   "@/stores/chat":

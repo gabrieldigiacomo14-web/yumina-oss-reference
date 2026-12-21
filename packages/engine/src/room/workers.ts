@@ -3,7 +3,9 @@ import { computeActiveWorldbookIds } from "../lorebook/worldbook.js";
 import { isAnyModule, resolveStation, workerModules } from "../lorebook/station.js";
 import { loreFor } from "../lorebook/lore-for.js";
 import type { ChatMessage } from "../prompts/prompt-builder.js";
-import type { GameState, WorldDefinition, Worldbook } from "../types/index.js";
+import type { AiOutputField, GameState, WorldDefinition, Worldbook } from "../types/index.js";
+import { fieldsInstruction } from "./ai-call.js";
+import { expandVariableRefs } from "../state/variable-sets.js";
 import type { RunRecord } from "./run-scopes.js";
 
 /**
@@ -97,7 +99,8 @@ export function dueWorkers(args: {
       continue;
     }
     if (trigger.on === "after") {
-      if (args.answeredBy && args.answeredBy === trigger.from) due.push({ book, cause: { on: "after", bookId: trigger.from } });
+      // "*": whichever AI answered — the card's own or a situation's.
+      if (args.answeredBy && (isAnyModule(trigger.from) || args.answeredBy === trigger.from)) due.push({ book, cause: { on: "after", bookId: args.answeredBy } });
       continue;
     }
     // A worker whose activation just came on but has no trigger stays quiet:
@@ -117,17 +120,25 @@ export function buildWorkerPrompt(args: {
   task: string;
   context: string;
   languageInstruction: string;
+  /** The variables it sees (`station.sees.variables`), as `name: value` lines (`workerSeenValues`). */
+  values?: string[];
+  /** Its answer's fields (`station.output`): set, it answers in JSON and each field goes where it is routed. */
+  fields?: AiOutputField[];
 }): ChatMessage[] {
+  const fields = args.fields ?? [];
   return [
     {
       role: "system",
       content: [
         `You are a background module of an interactive-fiction card. You never address the player.`,
-        `Your output is written into ANOTHER module's context, so write only what that module should know.`,
+        fields.length
+          ? `Your answer sets values in the game, and other modules may read it.`
+          : `Your output is written into ANOTHER module's context, so write only what that module should know.`,
         args.persona ? `Who you are:\n${args.persona}` : "",
         args.lore ? `The story:\n${args.lore}` : "",
+        args.values?.length ? `Current values:\n${args.values.join("\n")}` : "",
         `Your task: ${args.task}`,
-        "Write plain prose. No headings, no lists, no JSON, no meta-commentary about being an AI.",
+        fields.length ? fieldsInstruction(fields) : "Write plain prose. No headings, no lists, no JSON, no meta-commentary about being an AI.",
         "Do not invent events that are not in the material below.",
         args.languageInstruction,
       ]
@@ -141,6 +152,23 @@ export function buildWorkerPrompt(args: {
   ];
 }
 
+/** The variables a worker sees (`station.sees.variables`, sets expanded), as `name: value` lines. */
+export function workerSeenValues(world: Pick<WorldDefinition, "variables" | "variableSets">, state: GameState, seen: string[] | undefined): string[] {
+  return expandVariableRefs(world, seen)
+    .map((id) => {
+      const v = (world.variables ?? []).find((x) => x.id === id);
+      return v ? `${v.name}: ${JSON.stringify(state.variables?.[id] ?? v.defaultValue)}` : null;
+    })
+    .filter((line): line is string => line !== null);
+}
+
+/** A worker's answered fields as the text other modules read: one `name: value` line each. */
+export function workerFieldsText(fields: AiOutputField[], values: Record<string, unknown>): string {
+  return fields
+    .filter((f) => values[f.name] !== undefined)
+    .map((f) => `${f.name}: ${typeof values[f.name] === "string" ? values[f.name] : JSON.stringify(values[f.name])}`)
+    .join("\n");
+}
 
 /** A worker's own entries, joined: who it is. */
 export function workerPersona(world: Pick<WorldDefinition, "entries">, bookId: string): string {

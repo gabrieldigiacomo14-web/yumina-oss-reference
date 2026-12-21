@@ -102,3 +102,45 @@ describe("world turn: the AIs behind the scenes", () => {
     expect(new Set(times.slice(1, 3)).size).toBe(2);
   });
 });
+
+describe("world turn: an AI behind the scenes with fields", () => {
+  const fieldsCard = {
+    name: "Town",
+    entries: [{ content: "A small town." }],
+    variables: [
+      { id: "loc", name: "NPC location", type: "string", defaultValue: "tavern" },
+      { id: "runs", name: "runs", type: "number", defaultValue: 0 },
+    ],
+    worldbooks: [{ id: "director", name: "Director", activation: { mode: "always" }, host: "card", order: 0, station: {
+      kind: "worker", trigger: { on: "turns", every: 1 }, task: "Move the NPC.", sees: { variables: ["loc"] },
+      output: [
+        { name: "loc", type: "choice", options: ["tavern", "square"], to: { kind: "variable", variableId: "loc" } },
+        { name: "runs", type: "number", to: { kind: "variable", variableId: "runs", op: "add" } },
+      ],
+    } }],
+  };
+  const turn = (answer: string) => {
+    const calls: WorldCall[] = [];
+    let step = startWorldTurn({ card: fieldsCard, session: null, text: "Hello.", now: 1_000 });
+    while (!step.done && step.call) {
+      calls.push(step.call);
+      step = continueWorldTurn(JSON.parse(JSON.stringify(step)), step.call.voice ? answer : "Hi.");
+    }
+    return { step, calls };
+  };
+
+  it("asks for its fields, sees its variables, and writes each field where it is routed", () => {
+    const { step, calls } = turn("{\"loc\":\"square\",\"runs\":1}");
+    expect(text(calls[1]!)).toContain("Answer with ONLY one JSON object");
+    expect(text(calls[1]!)).toContain("NPC location: \"tavern\"");
+    expect(step.session.state.variables.loc).toBe("square");
+    expect(step.session.state.variables.runs).toBe(1);
+    expect(step.session.runs?.workers?.[0]).toMatchObject({ status: "ready", text: "loc: square\nruns: 1" });
+  });
+
+  it("an answer that is not the fields writes nothing", () => {
+    const { step } = turn("the NPC wanders");
+    expect(step.session.state.variables.loc).toBe("tavern");
+    expect(step.session.runs?.workers?.[0]).toMatchObject({ status: "failed" });
+  });
+});

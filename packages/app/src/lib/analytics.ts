@@ -254,6 +254,16 @@ export type HubEventMap = {
     /** "menu" = the toolbar's add menu, "block" = a block's own "+". */
     via: "menu" | "block";
   };
+  /**
+   * An AI's block in the board's column: picked (a click), its settings opened from it, a lorebook
+   * given to it or taken back on the block, its model changed on the block. `ai` is the row's kind.
+   */
+  studio_ai_block: {
+    world_id: string;
+    // "pick_from_box": picked by its pill on a box it uses (`ai` is then the box's kind).
+    action: "pick" | "pick_from_box" | "open" | "knows_add" | "knows_stop" | "model" | "go_to" | "frame_column";
+    ai: string;
+  };
   /** A slot was taken out of the board's "Add" tray (or the packs page opened from it). */
   studio_tray_pick: {
     world_id: string;
@@ -284,7 +294,7 @@ export type HubEventMap = {
   /** A switch in the board's View menu was used. `on` is the state it was switched to. */
   studio_view_toggle: {
     world_id: string;
-    item: "wires" | "lock" | "tidy" | "legend" | "estimate" | "rail" | "ai-table" | "ai-calls" | "ai-lineup" | "list-pin";
+    item: "wires" | "lock" | "tidy" | "legend" | "estimate" | "rail" | "ai-table" | "ai-calls" | "ai-lineup" | "list-pin" | "map";
     on: boolean;
   };
   /**

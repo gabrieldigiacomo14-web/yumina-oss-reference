@@ -100,7 +100,11 @@ export async function applyIncomingToWorld(args: {
     { preserveServerState: true },
   );
   const saved = await useEditorStore.getState().saveDraft();
+  if (!saved) throw new ApplyChangesError("save");
+  // The server has the import. Something local can still move while the save is
+  // in flight (a uiDoc recompile scheduled by loadWorld), which leaves the draft
+  // dirty: save that too, but don't call the import failed over it.
+  if (useEditorStore.getState().isDirty) await useEditorStore.getState().saveDraft().catch(() => false);
   const after = useEditorStore.getState();
-  if (!saved || after.isDirty) throw new ApplyChangesError("save");
   return { heldForReview: after.worldStatus === "published" && !!after.pendingEdit };
 }

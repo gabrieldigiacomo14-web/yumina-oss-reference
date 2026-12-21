@@ -111,6 +111,9 @@
       "errors": {
         "confirmationMismatch": "El texto de confirmación no coincide con tu cuenta.",
         "pendingEarnings": "Hay ingresos de creador pendientes de liquidación. Contacta con soporte antes de eliminar tu cuenta.",
+        "clubOpen": "Tu club sigue abierto. Ciérralo primero; cuando se acabe el tiempo pagado de tus miembros, podrás eliminar tu cuenta.",
+        "clubPaidUntil": "Tu club se está cerrando. El tiempo pagado de tu último miembro termina el {{time}}; después podrás eliminar tu cuenta.",
+        "clubPaid": "Tu club se está cerrando. Cuando termine el tiempo pagado de tu último miembro, podrás eliminar tu cuenta.",
         "billing": "El servicio de pagos no pudo cancelar una suscripción y la eliminación se detuvo. Inténtalo más tarde; si persiste, contacta con soporte para revisar la suscripción.",
         "creatorAccount": "No se pudo cerrar tu cuenta de cobros de creador. Contacta con soporte antes de eliminarla.",
         "notReady": "La eliminación de cuentas se está preparando. Inténtalo de nuevo en unos minutos.",
@@ -131,13 +134,13 @@
         "request": "La solicitud de confirmación no es válida. Actualiza la página e inténtalo de nuevo."
       },
       "preflight": {
+        "rewardYumeLost": "Tienes {{count}} Yume de premios de eventos. Se perderán al borrar tu cuenta.",
         "title": "Problemas que resolver antes de eliminar la cuenta",
         "loading": "Comprobando los requisitos…",
         "failed": "No se pudieron comprobar los requisitos. Reintenta antes de continuar.",
         "retry": "Comprobar de nuevo",
+        "closeClub": "Cerrar el club",
         "emailAllowed": "Estos problemas impiden la eliminación definitiva, pero puedes recibir el correo de confirmación. Enviarlo no elimina la cuenta ni cancela suscripciones.",
-        "emailBlocked": "Resuelve los problemas anteriores antes de solicitar el correo de confirmación. Tu cuenta sigue disponible.",
-        "scope": "Estos son los problemas detectados hasta ahora. La confirmación final vuelve a comprobarlos, incluidas las suscripciones y los pagos en el servicio de pagos.",
         "records": "Registros vinculados: {{records}}. Su existencia no implica una suscripción activa ni una configuración de cobros completada.",
         "recordKinds": {
           "customer": "cliente de pagos",
@@ -320,7 +323,8 @@
       "title": "Apariencia del juego",
       "description": "Elige el modo oscuro o claro para la interfaz de juego predeterminada. Se guarda en este navegador.",
       "dark": "Oscuro",
-      "light": "Claro"
+      "light": "Claro",
+      "showClock": "Mostrar la hora"
     },
     "turnImages": {
       "title": "Ilustraciones de la historia",
@@ -448,6 +452,10 @@
     "halloween": {
       "title": "Decoración de temporada",
       "description": "Durante Halloween el mushie y el logo se disfrazan, y a veces pasa volando un murciélago. Las pantallas de cada mundo no cambian."
+    },
+    "christmas": {
+      "title": "Decoración de Navidad",
+      "description": "Durante la semana de Navidad, Santa cruza la pantalla al abrir el sitio, cae nieve despacio y cuelgan luces y adornos arriba. Las pantallas de las tarjetas nunca cambian."
     },
     "thanksgiving": {
       "title": "Decoración festiva",

@@ -8,7 +8,7 @@ import type { BlockKind } from "@yumina/engine";
  *  guide, which stays docked at the bottom of the canvas. Finishing them
  *  unlocks the rest — one lesson per subject, taken in any order, each
  *  bringing its own block onto the same three. */
-export const LEARNING_RELEASE = "blueprint-tour-21";
+export const LEARNING_RELEASE = "blueprint-tour-23";
 export const LEARNING_PANEL_EVENT = "yumina:studio-learn-panel";
 export const LEARNING_CANVAS_EVENT = "yumina:studio-learn-canvas";
 export const LEARNING_TARGET_EVENT = "yumina:studio-learn-target";
@@ -49,7 +49,7 @@ export const LEARNING_LESSONS = [
   { id: "knowledge", revision: 9, part: "more", panel: "lorebook", stage: ["opening", "lore", "frontend"], focus: ["lore"] },
   { id: "looks", revision: 10, part: "more", panel: "frontend", stage: ["opening", "lore", "frontend"], focus: ["frontend"] },
   { id: "modules", revision: 15, part: "more", panel: "modules" },
-  { id: "ais", revision: 10, part: "more", panel: "modules" },
+  { id: "ais", revision: 12, part: "more", panel: "modules" },
   { id: "canvas", revision: 16, part: "more", panel: "blueprint" },
   { id: "ship", revision: 16, part: "more", panel: "playtest" },
 ] as const satisfies readonly { id: string; revision: number; part: LearningPart; panel: string; stage?: readonly BlockKind[]; focus?: readonly BlockKind[]; canvasTarget?: string }[];

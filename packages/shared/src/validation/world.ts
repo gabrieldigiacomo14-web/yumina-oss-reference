@@ -45,6 +45,19 @@ export const updateWorldSchema = z.object({
     behaviorIds: z.array(z.string().max(200)).max(2000).optional(),
     ui: z.boolean().optional(),
   }).nullable().optional(),
+  // Parts only the creator's club gets, each with the rank it needs
+  // (club-parts.ts, server lib/member-parts.ts). null clears every mark.
+  clubLocked: z.object({
+    entries: z.record(z.string().max(200), z.string().max(200)),
+    folders: z.record(z.string().max(200), z.string().max(200)),
+    worldbooks: z.record(z.string().max(200), z.string().max(200)).optional(),
+    variables: z.record(z.string().max(200), z.string().max(200)).optional(),
+    behaviors: z.record(z.string().max(200), z.string().max(200)).optional(),
+    voices: z.record(z.string().max(200), z.string().max(200)).optional(),
+    // a file by its asset id, or by its address
+    assets: z.record(z.string().max(500), z.string().max(200)).optional(),
+    loras: z.record(z.string().max(200), z.string().max(200)).optional(),
+  }).nullable().optional(),
   allowReviews: z.boolean().optional(),
   allowSessionSharing: z.boolean().optional(),
   allowCommunityCitations: z.boolean().optional(),

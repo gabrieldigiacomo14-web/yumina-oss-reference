@@ -140,6 +140,17 @@ describe("what a collaborator can't take from the creator", { concurrency: false
     assert.equal((await db.select().from(assets).where(eq(assets.id, file!.id))).length, 1);
   });
 
+  it("a signed-in stranger can't list or open a published card's saved versions", async () => {
+    const read = mount(worldVersionRoutes, [["GET", "/:id/versions"], ["GET", "/:id/versions/:versionId"]]);
+    const [creator, stranger] = await people("Creator", "Stranger");
+    const w = await card(creator!, { status: "published" });
+    await db.update(worlds).set({ isPublished: true, allowEdit: false }).where(eq(worlds.id, w));
+    const [v] = await db.insert(worldVersions).values({ worldId: w, createdBy: creator!, name: "Live", schema: { secret: "source" }, source: "live" }).returning();
+    assert.equal((await read(stranger!, "GET", `/${w}/versions`)).status, 404);
+    assert.equal((await read(stranger!, "GET", `/${w}/versions/${v!.id}`)).status, 404);
+    assert.equal((await read(creator!, "GET", `/${w}/versions/${v!.id}`)).status, 200);
+  });
+
   it("covers and gallery pick only from this card, your own or public library, or the card's bound folders", async () => {
     const [creator, editor, stranger] = await people("Creator", "Editor", "Stranger");
     const w = await card(creator!);

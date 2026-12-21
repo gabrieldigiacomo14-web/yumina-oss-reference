@@ -178,3 +178,18 @@ test("Qwen4 35B does not think unless the player turns it on", async () => {
     }
   }
 });
+
+test("Muse Ember 1.1 plays at minimal effort when the turn names none or asks for 「关闭」", async () => {
+  for (const [reasoningEffort, expected] of [[undefined, "minimal"], ["none", "minimal"], ["low", "low"]] as const) {
+    const mock = withMockedFetch([() => sseReply("ok")]);
+    try {
+      await collect(new OpenRouterProvider("fixture:" + crypto.randomUUID()).generateStream({
+        model: "meta/muse-ember-1.1", messages: [{ role: "user" as const, content: "hi" }], maxTokens: 1000, stream: true, reasoningEffort,
+      }));
+      const [body] = mock.bodies();
+      assert.deepEqual(body!.reasoning, { effort: expected });
+    } finally {
+      mock.restore();
+    }
+  }
+});

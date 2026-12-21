@@ -9,7 +9,7 @@ import { worldDetailFacts } from "@/lib/world-detail-info";
 export function WorldDetailFacts({
   world,
 }: {
-  world: { totalTokens?: number | null; approxTime?: string | null; createdAt?: string | null };
+  world: { totalTokens?: number | null; turnTokens?: number | null; approxTime?: string | null; createdAt?: string | null; publishedAt?: string | null };
 }) {
   const { t, i18n } = useTranslation("library");
   return (

@@ -113,6 +113,14 @@ describe("a called AI's answer fields", () => {
     expect(out.say).toBe("Forty.");
   });
 
+  it("an empty answer adds nothing to a list", () => {
+    const toList = { name: "clue", type: "text" as const, to: { kind: "variable" as const, variableId: "clues", op: "push" as const } };
+    expect(routeFields([toList], { clue: "" }).effects).toEqual([]);
+    expect(routeFields([toList], { clue: "  " }).effects).toEqual([]);
+    expect(routeFields([{ ...toList, type: "list" as const }], { clue: ["a glove", "", null] }).effects).toEqual([{ variableId: "clues", operation: "push", value: "a glove" }]);
+    expect(routeFields([toList], { clue: "a glove" }).effects).toEqual([{ variableId: "clues", operation: "push", value: "a glove" }]);
+  });
+
   it("an AI that names nothing writes as before", () => {
     const world = card([free]);
     const named = writesOf(world, "free");

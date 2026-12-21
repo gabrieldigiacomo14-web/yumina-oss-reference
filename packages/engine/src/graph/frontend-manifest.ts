@@ -78,9 +78,14 @@ const FAMILY_PATTERNS: Array<[FrontendApiFamily, RegExp]> = [
  *  api.sendMessage, or the stock chat components by name (a hand-written
  *  file imports them, so their own sendMessage is not in its text). A card
  *  whose interface does neither is never answered by the story AI. In doubt
- *  it says yes: the board then shows the story AI as it always did. */
+ *  it says yes: the board then shows the story AI as it always did.
+ *
+ *  The stock chat counts when it is used as a component (`<Chat`, `createElement(Chat`, `jsx(Chat`,
+ *  or taken off the API), never as a word: a streamer's line "Chat, is this real~" in a game's
+ *  dialogue made three games with no chat look as if they had one. */
+const STOCK_CHAT = /<(?:Chat|ChatCanvas|MessageInput)\b|\b(?:createElement|jsxs?|jsxDEV)\s*\(\s*(?:\w+\.)*(?:Chat|ChatCanvas|MessageInput)\b|\.(?:Chat|ChatCanvas|MessageInput)\b|\{[^{}"'`]*\b(?:Chat|ChatCanvas|MessageInput)\b[^{}"'`]*\}\s*=|\bimport\s*\{[^}]*\b(?:Chat|ChatCanvas|MessageInput)\b/;
 export function interfaceSendsChat(files: Record<string, string>): boolean {
-  return Object.values(files).some((src) => typeof src === "string" && /\bsendMessage\b|\bcontinueLastMessage\b|\bregenerateMessage\b|\bMessageInput\b|\bChatCanvas\b|\bChat\b/.test(src));
+  return Object.values(files).some((src) => typeof src === "string" && (/\bsendMessage\b|\bcontinueLastMessage\b|\bregenerateMessage\b/.test(src) || STOCK_CHAT.test(src)));
 }
 
 /** Where a pattern first appears in the files: for a row that opens the code there. */

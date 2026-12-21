@@ -47,6 +47,7 @@ import { normalizeSessionSummaryImplementation } from "../lib/summaryception-cor
 import { resolveMemorySystemSettings, sessionWorldRequiresStorySummary } from "../lib/memory-systems.js";
 import { getUninstalledExtensions, isExtensionInstalled } from "../lib/extensions.js";
 import { getMemorySystemSettings } from "../lib/memory-systems-core.js";
+import { cooperativePause } from "../lib/cooperative-tokens.js";
 import { estimateRecapBackfill, fillSetAsideRecap, skipRecapBackfill } from "../lib/summaryception.js";
 import { summaryJobs, summaryJobKey } from "../lib/summary-job-store.js";
 import { isActiveSummaryJob } from "../lib/summary-job-core.js";
@@ -1094,6 +1095,21 @@ async function sessionRecap(userId: string, row: MemoryRow, settings: ReturnType
   };
 }
 
+/** The newest reply's prompt size and context limit, as its turn saved them
+ *  on the shown swipe (routes/messages.ts). Reads the two numbers only, not
+ *  the swipes. Group voices without them are skipped. */
+async function lastPromptUsage(sessionId: string): Promise<{ tokens: number; limit: number } | null> {
+  const active = sql`${messages.swipes} -> COALESCE(${messages.activeSwipeIndex}, 0)`;
+  const rows = await db.select({
+    tokens: sql<number | null>`(${active} ->> 'promptTokens')::int`,
+    limit: sql<number | null>`(${active} ->> 'contextLimit')::int`,
+  }).from(messages)
+    .where(and(eq(messages.sessionId, sessionId), eq(messages.role, "assistant"), eq(messages.status, "complete")))
+    .orderBy(desc(messages.createdAt), desc(messages.id)).limit(5);
+  const hit = rows.find((r) => Number(r.tokens) > 0 && Number(r.limit) > 0);
+  return hit ? { tokens: Number(hit.tokens), limit: Number(hit.limit) } : null;
+}
+
 async function memoryOverview(c: Context<AppEnv>, sessionId: string, input?: { storyMemory?: unknown; recapShare?: unknown }): Promise<MemoryOverview | null> {
   const currentUser = c.get("user");
   const [row] = await db.select(memoryRowColumns).from(playSessions)
@@ -1133,6 +1149,8 @@ async function memoryOverview(c: Context<AppEnv>, sessionId: string, input?: { s
   let recent = 0;
   let cursor: { at: string | null; id: string } | null = null;
   let read = 0;
+  // A large story memory makes this window thousands of messages: let other requests run in between.
+  const pause = cooperativePause();
   scan: while (read < OVERVIEW_MAX_ROWS) {
     const size = read === 0 ? Math.min(100, OVERVIEW_MAX_ROWS) : OVERVIEW_MAX_ROWS - read;
     const after: SQL | undefined = !cursor ? undefined
@@ -1154,6 +1172,7 @@ async function memoryOverview(c: Context<AppEnv>, sessionId: string, input?: { s
       if (recent > 0 && used + tokens > storyMemoryTokens) break scan;
       used += tokens;
       recent += 1;
+      await pause();
     }
     read += page.length;
     if (page.length < size) break;
@@ -1171,6 +1190,7 @@ async function memoryOverview(c: Context<AppEnv>, sessionId: string, input?: { s
   const backfill = layeredOn && unseen > 0
     ? await estimateRecapBackfill({ sessionId, userId: currentUser.id, storyMemoryTokens, recapBudgetTokens: recap.budgetTokens, setAside: skipped > 0 }).catch(() => null)
     : null;
+  const lastPrompt = await lastPromptUsage(sessionId).catch(() => null);
   return {
     totalMessages: total,
     storyMemoryTokens,
@@ -1181,6 +1201,7 @@ async function memoryOverview(c: Context<AppEnv>, sessionId: string, input?: { s
     unseenMessages: unseen,
     skippedMessages: skipped,
     avgMessageTokens: recent > 0 ? Math.round(used / recent) : 0,
+    lastPrompt,
     pinned: normalizePinnedMemory(row.sessionMemoryPinned),
     pinnedMaxChars: MAX_PINNED_MEMORY_CHARS,
     extensionActive: recap.installed || recap.authorRequired,

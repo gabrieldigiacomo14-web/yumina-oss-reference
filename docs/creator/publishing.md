@@ -72,7 +72,7 @@ One card can have a version per language. Open the language menu next to the car
 
 **Translate with AI** (in the language menu next to the card's name in the Studio top bar, or ask the Studio assistant) makes an English, Chinese, Spanish, Korean, Indonesian or Russian version for you. It translates the opening, lore, variable rules, keywords and the interface's labels, and keeps variable ids, directives and the values the interface checks unchanged. It shows the price first (up to a set number of mushies; you pay what it actually cost, and nothing if it fails), runs for a few minutes in the background and leaves a **draft**: open it, check the spots it lists, then publish it like any version.
 
-After you change the original, translate again into a language that already has a version: it is marked **Update**. Run it from the original. An unpublished version is overwritten; a published one gets it as an update waiting for you to submit, and players keep the live one until it passes review. The old text is kept in Version History first.
+After you change the original, translate again into a language that already has a version: it is marked **Update**. Run it from the original, or click **Needs update** beside that version in the language menu, where each version also shows whether it is live. It translates only what changed in the original since that version was last translated, and charges only for that; the rest, including your edits in that version, stays. **Update all language versions** does every language at once. An unpublished version is overwritten; a published one gets it as an update waiting for you to submit, and players keep the live one until it passes review. The old text is kept in Version History first.
 
 ## Taking a card down
 

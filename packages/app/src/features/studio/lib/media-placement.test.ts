@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ASSISTANT_MEDIA_KINDS, MEDIA_KIND_PLACEMENTS } from "@yumina/shared";
-import { mediaDragKindMime, mediaDropPlacement, placementBlockId } from "./media-placement";
+// The store graph reads Vite's import.meta.env while it loads; this stands in for it under Node, so what
+// depends on it is imported after it (the same helper stores/library-refresh.test.ts and stores/models.test.ts use).
+import "@/lib/vite-env.test-helpers";
+const { mediaDragKindMime, mediaDropPlacement, placementBlockId } = await import("./media-placement");
 
 const cast = ["mira", "oren"];
 

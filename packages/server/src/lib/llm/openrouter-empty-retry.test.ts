@@ -92,10 +92,10 @@ test("an empty completion excludes the provider that served it on retry", async 
     const chunks = await collect(new OpenRouterProvider("k").generateStream(params()));
     const [first, second] = mock.bodies();
 
-    assert.equal(first!.provider, undefined, "deepseek carries no routing preference on the first try");
+    assert.deepEqual(first!.provider, { sort: "price" }, "deepseek asks for its cheapest host on the first try");
     assert.deepEqual(
       second!.provider,
-      { ignore: ["deepinfra"] },
+      { sort: "price", ignore: ["deepinfra"] },
       "the retry must not re-roll the endpoint that just returned nothing",
     );
 
@@ -115,8 +115,8 @@ test("a second empty completion excludes both providers", async () => {
   try {
     await collect(new OpenRouterProvider("k").generateStream(params()));
     const [, second, third] = mock.bodies();
-    assert.deepEqual(second!.provider, { ignore: ["deepinfra"] });
-    assert.deepEqual(third!.provider, { ignore: ["deepinfra", "novita"] });
+    assert.deepEqual(second!.provider, { sort: "price", ignore: ["deepinfra"] });
+    assert.deepEqual(third!.provider, { sort: "price", ignore: ["deepinfra", "novita"] });
   } finally {
     mock.restore();
   }
@@ -130,7 +130,7 @@ test("an unidentifiable provider leaves the retry exactly as it was", async () =
   try {
     const chunks = await collect(new OpenRouterProvider("k").generateStream(params()));
     const [, second] = mock.bodies();
-    assert.equal(second!.provider, undefined, "no slug means a plain retry, never garbage routing");
+    assert.deepEqual(second!.provider, { sort: "price" }, "no slug means a plain retry, never garbage routing");
     assert.equal(
       chunks.filter((c) => c.type === "text").map((c) => c.content).join(""),
       "the story continues",
@@ -191,15 +191,15 @@ test("caller-ignored hosts are sent on the first try and kept alongside retry ex
   try {
     await collect(new OpenRouterProvider("k").generateStream(params({ ignoreProviders: ["gmicloud"] })));
     const [first, second] = mock.bodies();
-    assert.deepEqual(first!.provider, { ignore: ["gmicloud"] });
-    assert.deepEqual(second!.provider, { ignore: ["gmicloud", "deepinfra"] });
+    assert.deepEqual(first!.provider, { sort: "price", ignore: ["gmicloud"] });
+    assert.deepEqual(second!.provider, { sort: "price", ignore: ["gmicloud", "deepinfra"] });
   } finally {
     mock.restore();
   }
   const nonStream = withMockedFetch([() => nonStreamReply("summary")]);
   try {
     await collect(new OpenRouterProvider("k").generateStream(params({ ignoreProviders: ["gmicloud"], stream: false })));
-    assert.deepEqual(nonStream.bodies()[0]!.provider, { ignore: ["gmicloud"] });
+    assert.deepEqual(nonStream.bodies()[0]!.provider, { sort: "price", ignore: ["gmicloud"] });
   } finally {
     nonStream.restore();
   }
@@ -235,8 +235,8 @@ test("a CamelCase display name is excluded by its real slug, not a lower-cased g
   try {
     await collect(new OpenRouterProvider("k").generateStream(params()));
     const [, second, third] = mock.bodies();
-    assert.deepEqual(second!.provider, { ignore: ["open-inference"] });
-    assert.deepEqual(third!.provider, { ignore: ["open-inference", "atlas-cloud"] });
+    assert.deepEqual(second!.provider, { sort: "price", ignore: ["open-inference"] });
+    assert.deepEqual(third!.provider, { sort: "price", ignore: ["open-inference", "atlas-cloud"] });
   } finally {
     mock.restore();
   }
@@ -250,8 +250,8 @@ test("v4-flash skips OpenInference from the first attempt and keeps it skipped o
   try {
     await collect(new OpenRouterProvider("k").generateStream(params({ model: "deepseek/deepseek-v4-flash" })));
     const [first, second] = mock.bodies();
-    assert.deepEqual(first!.provider, { ignore: ["open-inference"] });
-    assert.deepEqual(second!.provider, { ignore: ["atlas-cloud", "open-inference"] });
+    assert.deepEqual(first!.provider, { sort: "price", ignore: ["open-inference"] });
+    assert.deepEqual(second!.provider, { sort: "price", ignore: ["atlas-cloud", "open-inference"] });
   } finally {
     mock.restore();
   }

@@ -239,7 +239,8 @@
     "lastPlayed": "마지막 플레이",
     "lastEdited": "마지막 편집",
     "created": "생성일",
-    "tokens": "토큰",
+    "tokens": "내용 토큰",
+    "turnTokens": "턴당 토큰",
     "estTime": "예상 시간",
     "share": "공유하기",
     "inviteTesters": "친구를 초대해 테스트하기",
@@ -286,6 +287,7 @@
     "totalPlaytime": "총 플레이 시간",
     "openGallery": "갤러리 열기 (이미지 {{count}}개)",
     "galleryImageAlt": "갤러리 이미지 {{index}} / {{total}}",
+    "galleryVideoAlt": "갤러리 동영상 {{index}} / {{total}}",
     "updateHistory": "업데이트 기록",
     "updateHistorySaveFirst": "월드를 저장하면 업데이트 기록을 볼 수 있어요.",
     "updateHistoryLoading": "업데이트 기록을 불러오는 중이에요...",
@@ -918,7 +920,7 @@
         "gptImage2": "이전 세대 · 느림",
         "flux2Pro": "가성비",
         "flux2Max": "더 자세히",
-        "flux3": "최신 · 풍부한 장면",
+        "flux31": "최신 · 풍부한 장면",
         "qwenImage3": "저렴함 · 느림",
         "qwenImage3Pro": "디테일 풍부 · 느림",
         "grokImagine": "가장 저렴 · 빠름",
@@ -1918,7 +1920,12 @@
           "hunyuan": {
             "name": "Hunyuan 3D 3.1 Pro",
             "maker": "Tencent",
-            "facts": "가까이서 볼 때 가장 선명해요 · 약 4분"
+            "facts": "약 4분"
+          },
+          "hunyuan36": {
+            "name": "Hunyuan 3D 3.6",
+            "maker": "Tencent",
+            "facts": "얼굴이 가장 선명해요 · 약 5분"
           },
           "rodin": {
             "name": "Rodin Gen-2.5",
@@ -1936,7 +1943,7 @@
             "facts": "가장 빨라요, 약 40초 · 가까이서 보면 살짝 흐릿해서 초안용으로 좋아요"
           },
           "meshy": {
-            "name": "Meshy 7.1",
+            "name": "Meshy 7.5",
             "maker": "Meshy",
             "facts": "약 2분"
           }
@@ -2006,6 +2013,11 @@
           "name": "효과음",
           "desc": "텍스트로 짧은 소리를 만들어요.",
           "placeholder": "예: 문이 삐걱 열리는 소리"
+        },
+        "scene-audio": {
+          "name": "장면 오디오",
+          "desc": "여러 목소리, 배경 소리, 음악을 한 파일로.",
+          "placeholder": "누가 무슨 말을, 어디서, 배경 소리와 음악"
         },
         "voice": {
           "name": "음성",
@@ -2476,6 +2488,7 @@
         "voice": "목소리",
         "music": "음악",
         "sfx": "효과음",
+        "scene": "장면 오디오",
         "bgm": "배경음악",
         "song": "보컬 있는 노래",
         "mine": "내 목소리",
@@ -2575,6 +2588,20 @@
       },
       "emptyStudio": "아직 아무것도 없어요",
       "moreActions": "더보기",
+      "own": {
+        "pin": "프로필 맨 위에 고정",
+        "unpin": "고정 해제",
+        "hide": "프로필에서 숨기기",
+        "show": "프로필에 표시",
+        "remove": "광장에서 삭제",
+        "pinned": "고정됨",
+        "hidden": "숨김",
+        "pinnedProfile": "프로필에 고정됨",
+        "hiddenProfile": "프로필에서 숨김",
+        "removeTitle": "광장에서 삭제할까요?",
+        "removeBody": "좋아요와 댓글도 함께 삭제돼요. 파일은 내 에셋 라이브러리에 그대로 남아요.",
+        "removeBodyStory": "좋아요와 댓글도 함께 삭제돼요. 이미지는 원래 채팅에 그대로 남아요."
+      },
       "resizeSettings": "드래그해서 설정 너비 조절",
       "tools": "도구",
       "copyRef": "참조 복사",
@@ -2806,6 +2833,7 @@
         },
         "engineTag": {
           "lyria": "추천",
+          "lyria4": "최신",
           "bgm-mureka": "전곡",
           "song-mureka": "추천",
           "song": "길이 지정",
@@ -2850,7 +2878,8 @@
         "empty": {
           "voice": "아직 음성이 없어요",
           "music": "아직 음악이 없어요",
-          "sfx": "아직 효과음이 없어요"
+          "sfx": "아직 효과음이 없어요",
+          "scene": "아직 장면이 없어요"
         },
         "emptyBody": "왼쪽에 한 줄을 적으면 시작할 수 있어요",
         "kind": {
@@ -2945,6 +2974,8 @@
         "noSaved": "아직 저장한 게 없어요. 광장을 둘러보세요",
         "morePlaza": "광장에서 더 많은 목소리를 찾아보세요",
         "dramaHint": "대괄호 안의 지시는 읽지 않고 그대로 연기해요",
+        "per100": "{{count}} 버섯코인 / 100자",
+        "modelTag": { "s3": "추천", "drama": "연기 강조" },
         "scenesLead": "체험하기",
         "scene": {
           "line": {
@@ -2973,6 +3004,8 @@
           }
         },
         "sfxPh": "소리를 설명해 보세요. 예: 낡은 나무 문이 천천히 삐걱거리며 열린다",
+        "scenePh": "누가 무슨 말을 하는지, 장소, 배경 소리, 음악을 적어 주세요. 예:\n밤의 선술집, 장작 타는 소리, 잔잔한 류트.\n마라(도적, 심드렁하게): 누가 찌르기 전에 앉아.\n카엘(젊은 기사, 긴장해서): 소문보다 키가 작네요.",
+        "sceneRule": "길이만큼 청구되고, 더 짧게 나오면 차액을 돌려드립니다.",
         "loopOn": "반복",
         "loopOff": "반복 안 함",
         "sfxIdea": {
@@ -3221,8 +3254,7 @@
         "textOnly": "텍스트만",
         "seconds": "최대 {{count}}초",
         "sound": "소리 포함",
-        "lastFrame": "첫 프레임과 마지막 프레임",
-        "wait": "약 {{time}}"
+        "lastFrame": "첫 프레임과 마지막 프레임"
       },
       "connectAi": "AI 연결",
       "lora": {
@@ -3431,6 +3463,7 @@
       "assistant": {
         "free": "무료",
         "usedUp": "오늘 다 썼어요",
+        "copyAll": "모두 복사",
         "perReply": "회당 약 {{low}}~{{high}}",
         "newChat": "새 대화",
         "view": "크게 보기",

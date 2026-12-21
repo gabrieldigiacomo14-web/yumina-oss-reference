@@ -1,0 +1,126 @@
+/* The walk in to The Feast Table (feast-walk.tsx): it covers the event page (not the top bar or the side bar).
+   Every moving part only changes transform and opacity; the snow is one canvas. */
+.fw {
+  position: absolute; inset: 0; z-index: 60; overflow: hidden;
+  background: linear-gradient(180deg, #121A2E 0%, #26324D 45%, #9FB0CB 78%, #D4DEEC 100%);
+  contain: strict;
+}
+.fw > * { position: absolute; pointer-events: none; }
+.fw-world { inset: 0; transform-origin: 50% 60%; will-change: transform; }
+.fw-img { position: absolute; left: 0; top: 0; width: 5120px; height: 2880px; max-width: none; transform-origin: 0 0; will-change: transform; user-select: none; }
+
+/* the sky above the painting: its top edge colour, going on up (moved with it, in painting pixels) */
+.fw-sky { position: absolute; left: -4000px; top: -6000px; width: 11840px; height: 6360px; transform-origin: 4000px 6000px; will-change: transform;
+  background: linear-gradient(180deg, #0E1A33, #10213F 60%, #112241 94.3%, rgba(17, 34, 65, 0)); }
+/* the front door: cut from the painting, it swings inwards on its left hinge over the open doorway behind it */
+/* (the eye that sees the door turn is where you stand: in front of the doorway, at a Mushie's eye height, low
+   down near the bottom of the door, so its bottom edge stays on the floor; Jack, Dec 7: seen from the hinge corner it twisted into odd shapes) */
+.fw-doorway { position: absolute; left: 0; top: 0; transform-origin: 0 0; perspective: 1100px; perspective-origin: 55% 86%; will-change: transform; }
+.fw-doorway > img, .fw-door > img:first-child { display: block; width: 100%; height: 100%; max-width: none; user-select: none; }
+/* the room stands 140 px back behind the doorway (scaled up so it still fills it from where you stand) */
+.fw-doorway__inside { position: absolute; inset: 0; transform-origin: 55% 86%; transform: translateZ(-140px) scale(1.1273); }
+/* the doorway's inner sides and top: the depth of the log wall, from its front back to the room, lit warm from inside */
+.fw-reveal { position: absolute; display: block; }
+.fw-reveal--left { left: 0; top: 0; width: 140px; height: 100%; transform-origin: 0 50%; transform: rotateY(90deg);
+  background: linear-gradient(90deg, #3A2214, #6E4426 55%, #A9703C); }
+.fw-reveal--right { right: 0; top: 0; width: 140px; height: 100%; transform-origin: 100% 50%; transform: rotateY(-90deg);
+  background: linear-gradient(270deg, #3A2214, #6E4426 55%, #B87A40); }
+.fw-reveal--top { left: 0; top: 0; width: 100%; height: 140px; transform-origin: 50% 0; transform: rotateX(-90deg);
+  background: linear-gradient(180deg, #2E1B10, #5A3720 60%, #8E5C32); }
+.fw-doorway { overflow: hidden; }
+/* (a Mushie is small: under half the door's height) */
+/* (.fw-doorway > .fw-host: the plain "> img" rule above stretched it to the whole door, huge and squashed) */
+.fw-doorway > .fw-host { position: absolute; left: 124px; bottom: 44px; height: 315px; width: auto; max-width: none; opacity: 0; transform-origin: 50% 100%; will-change: transform, opacity; }
+.fw-host-shadow { position: absolute; left: 120px; bottom: 26px; width: 310px; height: 48px; border-radius: 50%; opacity: 0; will-change: transform, opacity;
+  background: radial-gradient(closest-side, rgba(60, 28, 10, 0.75), rgba(60, 28, 10, 0.3) 60%, rgba(60, 28, 10, 0)); }
+/* (it turns on its hinges, down its left edge) */
+/* (will-change: transform only: with opacity in it the browser flattened everything on the door into one sheet, so the
+   wreath and the knob could never stand out from it; Dec 8) */
+.fw-door { position: absolute; inset: 0; transform-origin: 0 50%; transform-style: preserve-3d; backface-visibility: hidden; will-change: transform; }
+/* the 3D wreath: 345 x 386 on the door, centred where the painted one hung; its face is turned back towards you */
+.fw-wreath3d { position: absolute; left: 52px; top: 52px; width: 345px; height: 386px; transform-style: preserve-3d; }
+.fw-wreath3d__shadow { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; filter: blur(7px) brightness(0); opacity: 0.5; transform: translate3d(9px, 16px, 0.5px); }
+.fw-wreath3d__face { position: absolute; inset: 0; transform-origin: 50% 6%; transform-style: preserve-3d; }
+.fw-wreath3d__frame { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+.fw-door__edge { position: absolute; top: 0; right: 0; width: 26px; height: 100%; transform-origin: 100% 50%; transform: rotateY(-90deg); background: linear-gradient(90deg, #3E2416, #6B4128 60%, #4A2C1A); }
+/* the 3D knob: 105 px across, its plate centred where the painted knob was (400, 442 on the door) */
+.fw-knob3d { position: absolute; left: 347px; top: 389px; width: 106px; height: 106px; transform-style: preserve-3d; }
+.fw-knob3d__face { position: absolute; inset: 0; transform-style: preserve-3d; }
+.fw-knob3d__frame { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+.fw-door__shade { position: absolute; inset: 0; opacity: 0; background: linear-gradient(90deg, rgba(20, 10, 4, 0.5), rgba(20, 10, 4, 0.9)); }
+
+/* the warm lights through the snow: soft round glows (scaled from 120 px) */
+.fw-glow { left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%; opacity: 0; will-change: transform, opacity; }
+/* (plain, not screen-blended: over the white of the blizzard a screen blend washed the warm light out) */
+.fw-glow--window, .fw-glow--lamp {
+  background: radial-gradient(closest-side, rgba(255, 196, 110, 0.85), rgba(255, 160, 70, 0.35) 45%, rgba(255, 160, 70, 0)); }
+.fw-glow--door { background: radial-gradient(closest-side, rgba(255, 206, 130, 0.8), rgba(255, 170, 90, 0.3) 50%, rgba(255, 170, 90, 0)); mix-blend-mode: screen; }
+
+/* the blizzard's fog over everything, and banks of blown snow sweeping across */
+.fw-fog { inset: 0; opacity: 0.9; background: linear-gradient(180deg, rgba(168, 184, 210, 0.97), rgba(204, 216, 234, 0.99) 55%, rgba(226, 234, 245, 1)); }
+.fw-bank { left: 0; top: 0; width: 900px; height: 360px; margin: -180px 0 0 -450px; border-radius: 50%; opacity: 0; will-change: transform, opacity;
+  background: radial-gradient(closest-side, rgba(236, 242, 250, 0.7), rgba(226, 234, 246, 0.3) 55%, rgba(226, 234, 246, 0)); }
+/* the snow at your feet (looking down): soft drifts in blue shadow, and your footprints leading back */
+.fw-ground { left: -10%; right: -10%; top: 0; height: 60%; opacity: 0; will-change: transform, opacity;
+  background:
+    radial-gradient(ellipse 30% 14% at 22% 30%, rgba(150, 170, 205, 0.35), rgba(150, 170, 205, 0) 70%),
+    radial-gradient(ellipse 40% 16% at 75% 52%, rgba(150, 170, 205, 0.3), rgba(150, 170, 205, 0) 70%),
+    radial-gradient(ellipse 50% 22% at 40% 80%, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, rgba(232, 238, 247, 0) 0%, #E8EEF7 16%, #EEF2F9 100%); }
+.fw-ground i { position: absolute; width: 3.2%; height: 6.5%; border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 40%, rgba(96, 116, 160, 0.75), rgba(130, 150, 190, 0.35) 60%, rgba(150, 170, 205, 0) 75%); }
+.fw-ground i:nth-child(1) { left: 44%; top: 78%; }
+.fw-ground i:nth-child(2) { left: 52%; top: 64%; width: 2.6%; height: 5.2%; }
+.fw-ground i:nth-child(3) { left: 45.5%; top: 52%; width: 2.1%; height: 4.2%; }
+.fw-ground i:nth-child(4) { left: 51%; top: 42%; width: 1.7%; height: 3.4%; }
+/* the doorway's warm light, and the flash going through it */
+.fw-warm { inset: 0; opacity: 0; background: radial-gradient(ellipse 50% 60% at 50% 58%, rgba(255, 200, 120, 0.7), rgba(255, 170, 90, 0.22) 50%, rgba(255, 170, 90, 0)); }
+.fw-flash { inset: 0; opacity: 0; background: radial-gradient(circle at 50% 55%, #FFF4DC, #FFD592 55%, #F0B060); }
+.fw-black { inset: 0; background: #0B0E17; }
+.fw-snow { inset: 0; width: 100%; height: 100%; }
+
+/* the bell: two rings going out when it is pressed (scaled with the painting) */
+.fw-ding { left: 0; top: 0; width: 0; height: 0; opacity: 0; }
+.fw-ding i { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; border-radius: 50%; border: 5px solid rgba(255, 222, 150, 0.95); opacity: 0; }
+.fw-ding--on i { animation: fw-ding 1s ease-out forwards; }
+.fw-ding--on i + i { animation-delay: 0.25s; }
+@keyframes fw-ding { 0% { opacity: 1; transform: scale(0.4); } 100% { opacity: 0; transform: scale(2.6); } }
+
+/* your paws (sized from the screen in feast-walk.tsx); the arm runs off the bottom of the screen */
+.fw-paw { left: 0; top: 0; transform-origin: 50% 1.3%; will-change: transform; }
+.fw-paw svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 6px 10px rgba(10, 14, 30, 0.3)); }
+
+/* (top right: at the bottom they sat where the right hand comes up) */
+.fw-skips { right: 18px; top: 14px; display: flex; gap: 8px; pointer-events: auto; z-index: 2; }
+/* Two little Christmas tags (Jason: the dark boxes looked plain): cream and berry red, a gold edge,
+   a cap of snow on top and an arrow that nudges on hover */
+.fw-skip {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  padding: 9px 16px 8px; border-radius: 9999px; cursor: pointer;
+  background: linear-gradient(180deg, #FFF8EA 0%, #F1E2C4 100%);
+  border: 1.5px solid var(--color-gold);
+  color: #8E2A22; font-size: 13px; font-weight: 800; letter-spacing: 0.01em;
+  box-shadow: 0 3px 0 #B8924E, 0 8px 18px rgba(20, 10, 6, 0.35);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.fw-skip + .fw-skip {
+  background: linear-gradient(180deg, #C8443A 0%, #9E2B24 100%);
+  color: #FFF4E2; box-shadow: 0 3px 0 #6E1C17, 0 8px 18px rgba(20, 10, 6, 0.35);
+}
+.fw-skip::before { /* one soft layer of snow along the top, dripping a little over the edge (Jack: round dots looked fake) */
+  content: ""; position: absolute; left: 7px; right: 7px; top: -6px; height: 14px; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%2016%22%20preserveAspectRatio%3D%22none%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23ffffff%22%2F%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%23f6f9fd%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23d9e4f1%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20fill%3D%22url(%23g)%22%20d%3D%22M2%209%20C3%205%207%204%2011%204.6%20C15%202.4%2021%202.2%2026%203.6%20C31%201.6%2038%201.4%2044%203%20C50%201.2%2058%201.6%2063%203.2%20C69%201.4%2077%201.6%2082%203.4%20C88%202%2096%202.4%20101%204%20C107%203%20114%204.4%20117%207.2%20C119%208.4%20119%2010%20117%2010.4%20C113%2011%20110%2010.6%20107%2010.8%20C106%2013.4%20103%2014%20102%2011%20C94%2011.4%2086%2010.8%2078%2011.2%20C77%2014.6%2073%2015%2072.6%2011.2%20C64%2011.6%2056%2010.8%2048%2011.2%20C47%2013%2044%2013.2%2043.6%2011%20C34%2011.4%2024%2010.8%2015%2011%20C13%2012.4%2010.6%2012.4%2010%2010.6%20C6%2010.6%202.6%2010.6%202%209%20Z%22%2F%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-opacity%3D%22.9%22%20stroke-width%3D%22.8%22%20d%3D%22M8%205.2%20C14%203.6%2022%203.4%2027%204.6%20M46%203.8%20C52%202.6%2058%202.8%2062%204%22%2F%3E%3C%2Fsvg%3E") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 1.5px 0.5px rgba(70, 90, 120, 0.28));
+}
+.fw-skip::after { content: "›"; font-size: 17px; line-height: 1; margin-top: -2px; transition: transform 0.15s ease; }
+.fw-skip + .fw-skip::after { content: "»"; }
+@media (hover: hover) {
+  .fw-skip:hover { transform: translateY(-1px); }
+  .fw-skip:hover::after { transform: translateX(3px); }
+}
+.fw-skip:active { transform: translateY(2px); box-shadow: 0 1px 0 #B8924E, 0 4px 10px rgba(20, 10, 6, 0.3); }
+.fw-skip + .fw-skip:active { box-shadow: 0 1px 0 #6E1C17, 0 4px 10px rgba(20, 10, 6, 0.3); }
+.fw-skip:focus-visible { outline: 2px solid #FFF4E2; outline-offset: 3px; }
+
+/* while it plays, the page garland and its snow are put away */
+html.fw-walking .christmas-page-decor { display: none; }

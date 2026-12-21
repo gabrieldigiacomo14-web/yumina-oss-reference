@@ -10,6 +10,7 @@ import type { WorldDefinition } from "@yumina/engine";
 import { safeParseWorldDef } from "@/lib/utils";
 import { navigateToStoryReturn, type StoryReturnContext } from "@/lib/story-return";
 import { CARD_CODE_REQUEST_HEADERS } from "@yumina/shared";
+import { CARD_CODE_SOURCE_HEADERS, hydrateCardCode } from "@/lib/card-code-fetch";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -52,7 +53,12 @@ export function WorldPreview({
           headers: CARD_CODE_REQUEST_HEADERS,
         });
         if (res.ok) {
-          const { data } = await res.json();
+          let { data } = await res.json();
+          // A big card's compiled interface comes as a CDN ref (lib/card-code-fetch.ts).
+          if (!(await hydrateCardCode(data?.schema))) {
+            const again = await fetch(`${apiBase}/api/worlds/${worldId}`, { credentials: "include", headers: CARD_CODE_SOURCE_HEADERS });
+            if (again.ok) ({ data } = await again.json());
+          }
           setWorld(data);
         }
       } catch {

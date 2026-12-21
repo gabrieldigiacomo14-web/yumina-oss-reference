@@ -34,3 +34,21 @@ export function withShareInvite(url: string, code: string | null | undefined): s
     return url;
   }
 }
+
+/**
+ * Where a verification email's link lands. It carries the waiting invite code
+ * as `?ref=`, because the mail is often opened in another browser than the one
+ * the friend signed up in (sign up inside WeChat, open the mail in QQ), and
+ * this browser's storage does not follow them there. `rememberShareInvite`
+ * picks it up on arrival.
+ */
+export function verifiedCallbackPath(returnTo?: string): string {
+  const query = new URLSearchParams();
+  if (returnTo) query.set("returnTo", returnTo);
+  try {
+    const code = localStorage.getItem(PENDING_REFERRAL_KEY)?.trim().toUpperCase();
+    if (code && CODE.test(code)) query.set("ref", code);
+  } catch { /* Storage may be disabled; the link still verifies the account. */ }
+  const search = query.toString();
+  return search ? `/verified?${search}` : "/verified";
+}

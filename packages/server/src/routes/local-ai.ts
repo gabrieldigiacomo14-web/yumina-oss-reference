@@ -18,7 +18,7 @@ import {
 } from "../lib/game-link/turn.js";
 import { turnMemorySize } from "../lib/game-link/memory-size.js";
 import {
-  WORLD_MAX_BODY_BYTES, WorldCallFailed, callWorldAi, listWorldAis, openWorldFor, playWorldTurn, quietWorldTurn, streamWorldTurn, worldAiSchema, worldOpenSchema, worldQuietSchema, worldTurnSchema,
+  WORLD_MAX_BODY_BYTES, WorldCallFailed, addWorldMemory, callWorldAi, listWorldAis, openWorldFor, playWorldTurn, quietWorldTurn, streamWorldTurn, worldAiSchema, worldMemorySchema, worldOpenSchema, worldQuietSchema, worldTurnSchema,
   type WorldHost,
 } from "../lib/game-link/world.js";
 import { resolveProviderForModel, type ResolvedProvider } from "../lib/resolve-provider.js";
@@ -409,6 +409,14 @@ localAiRoutes.post("/worlds/ai", worldBody, async (c) => {
     const called = await callWorldAi(worldHost(c, userId, game, turn, "id" in req.card ? req.card.id : null), { card, req });
     return c.json({ ...called, model: turn.model, yumina: { cost: 0, balance: null, modelName: turn.model, ownKey: true } });
   });
+});
+
+/** A line for a memory the card lets the game write to. No model call, so it needs no model or key. */
+localAiRoutes.post("/worlds/memory", worldBody, async (c) => {
+  const userId = c.get("userId");
+  const req = await readBody(c, worldMemorySchema);
+  const card = await worldCard(userId, req.card);
+  return c.json(addWorldMemory({ card, req }));
 });
 
 /**

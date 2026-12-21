@@ -67,7 +67,7 @@
     "messages": "私信",
     "profile": "个人资料",
     "settings": "设置",
-    "plans": "套餐",
+    "plans": "会员",
     "creator": "创作者",
     "signIn": "登录",
     "createAccount": "创建账户",
@@ -119,7 +119,11 @@
       "saveWorldsToLibrary": "将世界保存到你的库",
       "sendMessages": "发送私信",
       "viewSensitiveContent": "查看无限制内容",
-      "writeReviews": "撰写评论"
+      "writeReviews": "撰写评论",
+      "openChristmasPresents": "拆圣诞礼物",
+      "bakeAtHearth": "在金色壁炉烤点心",
+      "hangAWish": "往树上挂愿望",
+      "spinChristmasWheel": "转圣诞转盘"
     },
     "signUpToContinue": "注册即可继续",
     "signUpFree": "免费注册",
@@ -265,7 +269,7 @@
     "mushieGiftReceived": "{{name}} 赠送了你 {{amount}} 个蘑菇币",
     "mushieGiftReceivedAnonymous": "匿名用户赠送了你 {{amount}} 个蘑菇币",
     "tipRefunded": "一笔 {{amount}} 的打赏已退款",
-    "wechatRenewalReminder": "你的方案即将到期——点击续费",
+    "wechatRenewalReminder": "你的会员即将到期——点击续费",
     "subscriptionPaymentFailed": "会员续费扣款没有成功，稍后会再试一次；点这里可以换卡。",
     "reviewSubmitted": "你的作品「{{worldName}}」已提交审核。我们会在 24 小时内通知你。",
     "reviewApprovedUnlisted": "《{{worldName}}》已通过审核。点击分享链接。",
@@ -352,7 +356,7 @@
         "many": "{{name}} 和另外 {{count}} 人用了《{{bundleName}}》"
       }
     },
-    "giftBonusExpires": "{{amount}} 奖励蘑菇于 {{date}} 到期",
+    "giftBonusExpires": "{{amount}} 奖励蘑菇币于 {{date}} 到期",
     "promptPackApproved": "你的提示词「{{packTitle}}」审核通过，已出现在提示词广场",
     "promptPackRejected": "你的提示词「{{packTitle}}」没通过审核，原因见 库 › 提示词",
     "planGiftReceived": "你收到了一份 {{days}} 天的 {{plan}} 会员礼物。",
@@ -689,8 +693,8 @@
   },
   "planAlert": {
     "cancelsOn": "你的订阅将于 {{date}} 取消，在此之前仍可使用当前权益。",
-    "downgradesOn": "你的套餐将于 {{date}} 降级。",
-    "giftExpiresOn": "你的赠送套餐将于 {{date}} 到期。",
+    "downgradesOn": "你的会员将于 {{date}} 降级。",
+    "giftExpiresOn": "你的赠送会员将于 {{date}} 到期。",
     "dismiss": "关闭"
   },
   "studioNotYours": "这个世界不是你的，只能打开自己创建的卡。",
@@ -828,13 +832,13 @@
     "allFound": "5 个南瓜都找到了！额外 +{{bonus}}，还有「南瓜猎人」徽章",
     "allFoundRow": "集齐 5 个：再得 {{bonus}} 和「南瓜猎人」徽章",
     "turnsRow": "活动期间玩 {{goal}} 回合：+{{reward}}",
-    "turnsClaimed": "领到 {{amount}} Mushies",
+    "turnsClaimed": "领到 {{amount}} 蘑菇币",
     "claim": "领取",
     "howTo": "南瓜偶尔会晃一晃，留意页面的角落",
     "mapTitle": "南瓜藏在这些地方",
     "notYet": "还没找到",
     "collected": "已经拿到的糖",
-    "heroSub": "Yumina 里藏了 5 个小南瓜，点开就有糖。全部找到再送 +500 Mushies 和限定徽章「南瓜猎人」。",
+    "heroSub": "Yumina 里藏了 5 个小南瓜，点开就有糖。全部找到再送 +500 蘑菇币和限定徽章「南瓜猎人」。",
     "heroCta": "开始找南瓜",
     "heroCtaProgress": "已找到 {{found}}/5 · 继续找",
     "heroCtaDone": "5 个全找到啦 · 看看我的糖",
@@ -850,6 +854,261 @@
       "cheer": "万圣节快乐！",
       "decor": "我只是装饰南瓜，这里没有糖哦！",
       "sleepy": "Zzz… 再睡五分钟…"
+    }
+  },
+  "christmas": {
+    "nav": "圣诞小镇",
+    "santa": {
+      "hello": "圣诞快乐！",
+      "claim": "今天的转盘还没转哦。",
+      "signIn": "登录就能转今天的转盘！",
+      "skip": "跳过"
+    },
+    "home": {
+      "title": "圣诞小镇",
+      "goEvent": "去看看"
+    },
+    "calendar": {
+      "title": "每日转盘",
+      "signInButton": "登录",
+      "playFirst": "先在任意故事里玩一回合，再回来转今天的转盘。",
+      "got": "获得 {{n}} 蘑菇币！",
+      "comeBack": "明天再来转。",
+      "lastDone": "这是最后一次了，圣诞快乐！",
+      "over": "今年的圣诞转盘已经结束。",
+      "today": "今天",
+      "missed": "已错过",
+      "canMakeUp": "可补转",
+      "makeUp": "补转一次"
+    },
+    "wheel": {
+      "spin": "转"
+    },
+    "failed": "没转成，请稍后再试。",
+    "page": {
+      "leave": "离开小镇",
+      "howTitle": "怎么玩",
+      "findStory": "找个故事玩",
+      "loadFailed": "圣诞小镇加载失败。",
+      "back": "回到小镇",
+      "ruleWheel": "在任意故事里玩一回合，每天可以转一次转盘。漏掉的，每天可以补转一次。",
+      "ruleHearth": "玩故事会得到食材。烤成点心，每份 {{n}} 蘑菇币，也会让大家的炉火更旺。",
+      "ruleFeast": "全站烤出来的点心都摆在这张桌上，来看看谁烤了什么。"
+    },
+    "hearth": {
+      "title": "金色壁炉",
+      "goTo": "去金色壁炉",
+      "step1": "玩任意故事或游戏:每天游玩满 1、3、5、10、15 分钟时各得一份食材。每天还有 {{finds}} 份藏在网站的页面里。",
+      "step2": "按下面的食谱烤点心，每烤一份得 {{n}} 蘑菇币。",
+      "step3": "每份点心都会让大家的炉火更旺。炉火到达目标时，烤过一份的人都有奖励，自动到账。",
+      "soon": "壁炉 {{date}} 点燃，到时候再来。",
+      "closed": "今年的壁炉已经熄了，谢谢你来烤点心。",
+      "closedGoals": "已达成的目标在 {{date}} 前还能领取。",
+      "signIn": "登录后就能收集食材、烤点心。",
+      "signInButton": "登录",
+      "pantry": "你的食材柜",
+      "today": "今天 {{n}}/{{cap}}",
+      "todayFull": "今天的 {{cap}} 份都齐了。",
+      "bake": "烤",
+      "bakeLabel": "烤{{treat}}",
+      "bakedNow": "烤好了{{treat}}，+{{n}} 蘑菇币。",
+      "bakedCount": "已烤：{{n}}",
+      "book": "{{all}} 种各烤一次：+{{n}} 蘑菇币",
+      "bookIntro": "食谱册：六种点心各烤一次，额外得 +{{n}} 蘑菇币。",
+      "bookDone": "食谱册集齐：+{{n}} 蘑菇币",
+      "fireTitle": "大家的炉火",
+      "goalNeed": "烤过一份的人都得 +{{reward}} 蘑菇币",
+      "missing": "食材不够。",
+      "failed": "没烤成，请稍后再试。",
+      "loadFailed": "金色壁炉加载失败。",
+      "treat": {
+        "cocoa": "热可可",
+        "gingerbread": "姜饼人",
+        "cookies": "糖霜饼干",
+        "eggnog": "蛋酒",
+        "yule": "树桩蛋糕",
+        "tart": "蔓越莓挞"
+      },
+      "ing": {
+        "flour": "面粉",
+        "sugar": "糖",
+        "butter": "黄油",
+        "egg": "鸡蛋",
+        "milk": "牛奶",
+        "cocoa": "可可",
+        "ginger": "姜",
+        "cranberry": "蔓越莓"
+      },
+      "ownTitle": "你的目标",
+      "ownGoal": "烤 {{n}} 份点心",
+      "ownReward": "+{{reward}} 蘑菇币",
+      "ownNote": "你的目标：烤出达标的那份点心时，奖励立刻到账。",
+      "nextMin": "再玩 {{n}} 分钟得下一份。",
+      "bakeAll": "全部烤好",
+      "bakedAll": "烤好 {{count}} 份，+{{n}} 蘑菇币",
+      "allDone": "全部达成",
+      "bakeOne": "烤一份点心就得 +{{reward}} 蘑菇币",
+      "glowPaid": "大家的炉火到了 {{goal}} 份，+{{n}} 蘑菇币"
+    },
+    "tabs": {
+      "presents": "每日转盘",
+      "wishes": "圣诞树",
+      "hearth": "金色壁炉",
+      "feast": "盛宴长桌"
+    },
+    "feast": {
+      "title": "盛宴长桌",
+      "count": "道菜摆在桌上",
+      "start": "回到开头",
+      "newest": "最新",
+      "yours": "你的座位",
+      "yoursCount": "你烤了 {{n}} 份。",
+      "yoursNone": "烤一份点心，它就会出现在这里。",
+      "soon": "新点心一分钟内上桌。",
+      "signIn": "登录后就有自己的座位。",
+      "findMine": "找我的座位",
+      "empty": "桌子摆好了，来烤第一份点心吧。",
+      "loadFailed": "长桌加载失败。",
+      "someone": "一位玩家",
+      "you": "你",
+      "hint": "滚动或拖动，沿着桌子看看。",
+      "tableLabel": "盛宴餐桌,{{n}} 个座位",
+      "hintTouch": "滑动看看大家。",
+      "seatsCount": "{{n}} 位烘焙者",
+      "walk": {
+        "label": "走向盛宴长桌",
+        "skip": "跳过"
+      }
+    },
+    "find": {
+      "label": "藏起来的食材！捡起来",
+      "title": "你找到了{{ingredient}}！",
+      "line": "已放进你的食材柜。",
+      "more": "今天找到 {{n}}/{{all}}。",
+      "all": "今天的 {{all}} 份都找到了。",
+      "keepLooking": "继续找",
+      "close": "关闭",
+      "failed": "没捡到，再试一次。",
+      "hiding": "今天藏在：",
+      "gathered": "金色壁炉 +1 {{ingredient}}(今天 {{n}}/{{cap}})",
+      "gatheredMany": "金色壁炉 +{{count}} 份食材(今天 {{n}}/{{cap}})"
+    },
+    "village": {
+      "close": "关闭",
+      "ask": "让 {{name}} 去",
+      "loves": "喜欢：{{what}}",
+      "notNow": "现在不行",
+      "whyNot": {
+        "campfire": "火堆边的座位都满了",
+        "build": "雪人已经堆好了",
+        "snowballs": "附近没有能一起玩的伙伴",
+        "tree": "树边现在人太多了",
+        "dance": "树边现在人太多了",
+        "sing": "合唱已经开始了",
+        "follow": "先把指针移到雪地上",
+        "catch": "需要附近有个朋友",
+        "tag": "需要附近有朋友，并且没人在玩捉人",
+        "sleep": "每间屋子都满了"
+      },
+      "who": {
+        "Maple": {
+          "trait": "开朗",
+          "likes": "滑雪橇"
+        },
+        "Pip": {
+          "trait": "冒失",
+          "likes": "和 Maple 一起滑雪橇"
+        },
+        "Clove": {
+          "trait": "温和",
+          "likes": "篝火边烤棉花糖"
+        },
+        "Dozy": {
+          "trait": "爱睡觉",
+          "likes": "在篝火边打盹"
+        },
+        "Pepper": {
+          "trait": "爱玩",
+          "likes": "打雪仗"
+        },
+        "Sprout": {
+          "trait": "调皮",
+          "likes": "恶作剧"
+        },
+        "Bramble": {
+          "trait": "勤快",
+          "likes": "堆雪人"
+        },
+        "Holly": {
+          "trait": "善良",
+          "likes": "装饰圣诞树"
+        },
+        "Juniper": {
+          "trait": "爱唱歌",
+          "likes": "跳舞和唱圣诞歌"
+        }
+      },
+      "do": {
+        "campfire": "烤棉花糖",
+        "build": "堆雪人",
+        "snowballs": "打雪仗",
+        "tree": "装饰圣诞树",
+        "dance": "跳舞",
+        "sing": "唱圣诞歌",
+        "sleep": "睡个午觉",
+        "angel": "雪天使",
+        "cocoa": "热可可",
+        "stars": "看星星",
+        "catch": "玩抛接球",
+        "tag": "玩捉人游戏",
+        "follow": "跟我来"
+      }
+    },
+    "wish": {
+      "rule": "在圣诞树上挂一条心愿或祝福，得 {{n}} 蘑菇币。每人一条，可以不署名。",
+      "placeholder": "许下心愿，献上祝福吧！",
+      "deskTitle": "许下心愿，献上祝福",
+      "deskPlaceholder": "写下你的心愿，或者想对大家说的话",
+      "deskGift": "挂上就有 {{n}} 蘑菇币",
+      "write": "写下心愿",
+      "hint": "每一颗挂件里，都是一个人的心愿。点开看看。",
+      "noName": "不署名",
+      "hang": "挂上 +{{n}}",
+      "save": "保存",
+      "change": "改一改",
+      "anon": "佚名",
+      "report": "举报",
+      "hide": "撤下",
+      "top": "回到树顶",
+      "translate": "翻译",
+      "original": "原文",
+      "hungPaid": "挂上了，+{{n}} 蘑菇币",
+      "noLinks": "这里不能写网址。",
+      "empty": "先写点什么。",
+      "playFirst": "先玩一回合故事，再来挂。",
+      "closed": "今年的圣诞树已经收起来了。",
+      "muted": "你的账号现在不能发言。",
+      "failed": "没挂上，请稍后再试。",
+      "careLink": "求助热线",
+      "care": "如果你现在很难受，可以找人说说话。"
+    },
+    "gifts": {
+      "title": "树下的礼物",
+      "tag": "礼物",
+      "packsTag": "圣诞好礼",
+      "packs": "买 Yume 送蘑菇币",
+      "once": "每档一次",
+      "onceUntil": "每档一次，到 {{date}}",
+      "until": "到 {{date}}",
+      "left": "还剩 {{time}}",
+      "days": "{{d}} 天",
+      "plus": "+{{n}} 蘑菇币",
+      "xmas": "圣诞",
+      "shop": "去商店",
+      "failed": "没领到，再点一次",
+      "here": "礼物到了：+{{n}} 蘑菇币",
+      "ruleFree": "点树下的礼物，领 {{n}} 蘑菇币。",
+      "rule": "活动期间买 Yume，每个档位第一次还多送蘑菇币，付款后直接到账。"
     }
   },
   "thanksgiving": {
@@ -1022,7 +1281,7 @@
       "s3": "下锅",
       "s3a": "选 {{min}} 到 {{max}} 样食材放进锅里。",
       "s3b": "配对了是一道菜，再放对小料是特色菜。",
-      "s3c": "配不上的会煮成乱炖，照样有蘑菇。",
+      "s3c": "配不上的会煮成乱炖，照样有蘑菇币。",
       "s4": "菜谱",
       "s4a": "没做过的菜看不到配方。",
       "s4b": "做出过一次，菜谱里就会留下，以后直接点「做菜」。",
@@ -1031,7 +1290,7 @@
       "s5b": "点别人的位子，能看他吃了什么，也能干杯。",
       "s5c": "上菜时可以敬给一张你玩过的卡，敬得多的卡会上榜。",
       "s5d": "主页没公开的人显示为「一位客人」。",
-      "s6": "奖励（蘑菇）",
+      "s6": "奖励（蘑菇币）",
       "rDish": "做出一道菜",
       "rSpecial": "做出特色菜",
       "rStew": "丰收乱炖",
@@ -1047,13 +1306,13 @@
     },
     "gift": {
       "title": "感恩节快乐",
-      "ready": "谢谢你一直在 Yumina 玩，这是给你的 {{n}} 蘑菇。",
-      "claim": "领取 {{n}} 蘑菇",
-      "claimed": "{{n}} 蘑菇已经领好了，感恩节快乐！",
-      "playFirst": "感恩节期间玩一回合，就能来领 {{n}} 蘑菇。",
-      "signIn": "登录后玩一回合，就能领 {{n}} 蘑菇。",
+      "ready": "谢谢你一直在 Yumina 玩，这是给你的 {{n}} 蘑菇币。",
+      "claim": "领取 {{n}} 蘑菇币",
+      "claimed": "{{n}} 蘑菇币已经领好了，感恩节快乐！",
+      "playFirst": "感恩节期间玩一回合，就能来领 {{n}} 蘑菇币。",
+      "signIn": "登录后玩一回合，就能领 {{n}} 蘑菇币。",
       "signInButton": "登录",
-      "got": "收到 {{n}} 蘑菇，感恩节快乐！"
+      "got": "收到 {{n}} 蘑菇币，感恩节快乐！"
     },
     "thanks": {
       "received": "你的卡收到了 {{count}} 只火鸡",
@@ -1067,12 +1326,12 @@
     },
     "turkey": {
       "title": "送火鸡",
-      "perTurkey": "每送一只 +{{n}} 蘑菇",
+      "perTurkey": "每送一只 +{{n}} 蘑菇币",
       "left": "还剩 {{n}} 只",
       "given": "已送 {{count}} 只",
       "placeholder": "想对《{{name}}》的作者说点什么（可以不写）",
-      "send": "送出 {{count}} 只，+{{n}} 蘑菇",
-      "sent": "火鸡送到了，+{{n}} 蘑菇",
+      "send": "送出 {{count}} 只，+{{n}} 蘑菇币",
+      "sent": "火鸡送到了，+{{n}} 蘑菇币",
       "noCards": "多玩几句别人的卡，就能来送火鸡",
       "allGiven": "{{n}} 只火鸡都送出去了",
       "tabGive": "送火鸡",
@@ -1178,6 +1437,7 @@
     "later": "知道了"
   },
   "storyRoom": {
+    "playerCapacity": "{{seats}} 人",
     "title": "房间",
     "online": "联机",
     "openFailed": "房间没开成",
@@ -1369,7 +1629,7 @@
     "capHit": "AI 座位到了 {{amount}} 上限",
     "raiseCap": "提高到 {{amount}}",
     "raiseCapNone": "取消上限",
-    "payerAsk": "你是房主了，AI 座位用你的蘑菇",
+    "payerAsk": "你是房主了，AI 座位用你的蘑菇币",
     "payerAccept": "好，我来付",
     "splitAsk": "大家平摊 AI，你最多付 {{amount}}",
     "splitAgree": "好，我平摊",
